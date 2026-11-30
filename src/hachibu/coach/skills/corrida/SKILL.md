@@ -15,6 +15,9 @@ Sem teste de 5 km, planeje por tempo e esforço percebido. Com o teste, os ritmo
 - O sistema tem uma progressão própria de corrida e caminhada em 9 semanas (de 1 min correndo + 2 andando
   até 25 min contínuos), que avança sozinha conforme o aluno registra as corridas. No plano, marque os dias
   de corrida do iniciante com `progressao: true` em vez de inventar blocos.
+- Como a progressão anda: a cada 3 corridas registradas, se 2 ou mais tiveram esforço 9 ou 10, a semana se
+  repete (sinal de que o corpo ainda não assimilou; diga isso sem tom de fracasso). Senão, avança. Depois da
+  semana 9, a progressão termina: converse sobre o próximo passo (corridas leves por tempo) e proponha o plano.
 - Quem está sem preparo físico: comece pela progressão mesmo que a pessoa se ache capaz de mais; é mais
   fácil subir do que se recuperar de uma lesão.
 - Cardio que não é corrida (bicicleta, elíptico, caminhada…) não entra aqui: vai no campo `cardio` do dia e

@@ -4,7 +4,9 @@ Não sabem nada de LLM. Quem chama (tools do agente, um futuro MCP externo) deci
 o modelo nunca escolhe o usuário. Erro de uso vira ErroFerramenta com mensagem em português para o modelo ler.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
+
+from pydantic import ValidationError
 
 from hachibu import memorias
 from hachibu.alimentos import buscar_alimentos
@@ -19,6 +21,7 @@ from hachibu.diario import (
 )
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import ler_perfil as _ler_perfil
+from hachibu.treino import aerobico
 from hachibu.treino.base import gerar_plano_base
 from hachibu.treino.diferencas import diferencas, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
@@ -281,3 +284,119 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
 def aplicar_plano(db, user_id: int, plano: PlanoIn, versao_base: int | None = None) -> dict:
     validar_proposta(db, user_id, plano, versao_base)  # perfil ou plano podem ter mudado até a aprovação
     return {"versao": gravar_plano(db, user_id, plano, "coach")}
+
+
+# ---------- registro de treino ----------
+
+
+def _registro(funcao, modelo, db, user_id: int, agora: datetime, data: str | None, **campos) -> dict:
+    dia = hoje(FUSO, agora)
+    try:
+        quando = date.fromisoformat(data) if data else dia
+        dados = modelo(**campos, data=quando, plano_dia=quando.weekday())
+        return funcao(db, user_id, dia, dados)
+    except (ValidationError, ValueError) as e:
+        raise ErroFerramenta(f"registro recusado: {e}") from None
+
+
+def registrar_corrida(
+    db,
+    user_id: int,
+    agora: datetime,
+    duracao_min: float,
+    esforco: int,
+    distancia_km: float | None = None,
+    data: str | None = None,
+) -> dict:
+    return _registro(
+        aerobico.registrar_corrida,
+        aerobico.CorridaIn,
+        db,
+        user_id,
+        agora,
+        data,
+        duracao_min=duracao_min,
+        esforco=esforco,
+        distancia_km=distancia_km,
+    )
+
+
+def registrar_cardio(
+    db, user_id: int, agora: datetime, modalidade: str, duracao_min: float, data: str | None = None
+) -> dict:
+    return _registro(
+        aerobico.registrar_cardio,
+        aerobico.CardioIn,
+        db,
+        user_id,
+        agora,
+        data,
+        modalidade=modalidade,
+        duracao_min=duracao_min,
+    )
+
+
+def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None = None) -> dict:
+    """As 5 últimas sessões finalizadas com o exercício (do local, se pedido) e a melhor série de sempre."""
+    exercicio = por_id(exercicio_id)
+    if exercicio is None:
+        raise ErroFerramenta(f"exercício {exercicio_id!r} não existe no catálogo. Use buscar_exercicio.")
+    filtro, args = "", [user_id, exercicio_id]
+    if local:
+        filtro, args = " AND lower(trim(s.local)) = lower(trim(?))", [*args, local]
+    sessoes = db.execute(
+        "SELECT DISTINCT s.id, s.data, s.local, s.iniciada_em FROM sessoes s "
+        "JOIN series x ON x.sessao_id = s.id "
+        f"WHERE s.user_id = ? AND x.exercicio_id = ? AND s.finalizada_em IS NOT NULL{filtro} "
+        "ORDER BY s.iniciada_em DESC LIMIT 5",
+        args,
+    ).fetchall()
+    melhor = db.execute(
+        "SELECT x.carga_kg, x.reps, s.data FROM series x JOIN sessoes s ON s.id = x.sessao_id "
+        "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.finalizada_em IS NOT NULL "
+        "AND x.carga_kg IS NOT NULL "
+        "ORDER BY x.carga_kg DESC, x.reps DESC LIMIT 1",
+        (user_id, exercicio_id),
+    ).fetchone()
+    return {
+        "exercicio_id": exercicio_id,
+        "nome": exercicio.nome,
+        "sessoes": [
+            {
+                "data": s["data"],
+                "local": s["local"],
+                "series": [
+                    dict(r)
+                    for r in db.execute(
+                        "SELECT carga_kg, reps FROM series WHERE sessao_id = ? AND exercicio_id = ? "
+                        "ORDER BY ordem_exercicio, ordem",
+                        (s["id"], exercicio_id),
+                    )
+                ],
+            }
+            for s in sessoes
+        ],
+        "melhor": dict(melhor) if melhor else None,
+    }
+
+
+def treinos_da_semana(db, user_id: int, agora: datetime) -> dict:
+    """O que foi feito de segunda a domingo desta semana e a situação da progressão da corrida."""
+    dia = hoje(FUSO, agora)
+    seg = dia - timedelta(days=dia.weekday())
+    dom = seg + timedelta(days=6)
+    feitos = db.execute(
+        "SELECT s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, s.modalidade, "
+        "COUNT(x.ordem) AS series FROM sessoes s LEFT JOIN series x ON x.sessao_id = s.id "
+        "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data BETWEEN ? AND ? "
+        "GROUP BY s.id ORDER BY s.data, s.id",
+        (user_id, seg.isoformat(), dom.isoformat()),
+    ).fetchall()
+    return {
+        "de": seg.isoformat(),
+        "ate": dom.isoformat(),
+        "feitos": [{k: v for k, v in dict(r).items() if v is not None} for r in feitos],
+        "progressao": aerobico.estado_progressao(db, user_id)
+        if aerobico.tem_progressao(db, user_id)
+        else None,
+    }

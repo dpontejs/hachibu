@@ -156,6 +156,37 @@ def criar_tools(
         aluno. Use o id devolvido no plano."""
         return rodar(f.buscar_exercicio, termo)
 
+    @tool
+    def registrar_corrida(
+        duracao_min: float, esforco: int, distancia_km: float | None = None, data: str | None = None
+    ) -> str:
+        """Registra uma corrida que o aluno CONTOU que fez (nunca invente valores; se ele não disse o
+        esforço, pergunte antes). duracao_min: tempo total; esforco: 1 a 10 (10 = máximo);
+        distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás). Devolve a progressão da
+        corrida iniciante: evento "avancou", "repetiu" ou "concluiu" e quantas corridas faltam."""
+        return rodar(f.registrar_corrida, agora(), duracao_min, esforco, distancia_km, data)
+
+    @tool
+    def registrar_cardio(
+        modalidade: Literal["bicicleta", "eliptico", "caminhada", "escada", "remo"],
+        duracao_min: float,
+        data: str | None = None,
+    ) -> str:
+        """Registra um cardio que o aluno contou que fez (não é corrida). data: AAAA-MM-DD, vazio = hoje."""
+        return rodar(f.registrar_cardio, agora(), modalidade, duracao_min, data)
+
+    @tool
+    def historico_exercicio(exercicio_id: str, local: str | None = None) -> str:
+        """Cargas e repetições das 5 últimas sessões com um exercício (id do catálogo: use buscar_exercicio)
+        e a melhor série. local: opcional, para comparar só a mesma academia."""
+        return rodar(f.historico_exercicio, exercicio_id, local)
+
+    @tool
+    def treinos_da_semana() -> str:
+        """Treinos feitos nesta semana (segunda a domingo): musculação, corrida e cardio, e a situação da
+        progressão da corrida (semana e corridas que faltam para a próxima)."""
+        return rodar(f.treinos_da_semana, agora())
+
     def aplicado(funcao, *args) -> str:
         """Depois da aprovação: diz claramente se gravou ou não (o modelo não afirma o que não houve)."""
         db = connect(db_path)
@@ -239,5 +270,9 @@ def criar_tools(
         ler_plano,
         buscar_exercicio,
         propor_plano,
+        registrar_corrida,
+        registrar_cardio,
+        historico_exercicio,
+        treinos_da_semana,
         criar_tool_carregar_skill(),
     ]

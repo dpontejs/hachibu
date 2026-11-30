@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import hoje
+from hachibu.treino.aerobico import apagar_registro
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo
 
@@ -215,9 +216,10 @@ def aberta(user_id: UserId, db: Db) -> dict:
 
 @router.get("/sessoes")
 def historico(user_id: UserId, db: Db, de: str, ate: str) -> list[dict]:
-    """Sessões finalizadas no período, com o total de séries (para marcar os dias feitos)."""
+    """Treinos feitos no período (musculação com o total de séries, corrida e cardio) para marcar os dias."""
     rows = db.execute(
-        "SELECT s.id, s.data, s.nome, s.plano_dia, s.local, COUNT(x.ordem) AS series FROM sessoes s "
+        "SELECT s.id, s.tipo, s.data, s.nome, s.plano_dia, s.local, s.duracao_min, s.distancia_km, "
+        "s.esforco, s.modalidade, COUNT(x.ordem) AS series FROM sessoes s "
         "LEFT JOIN series x ON x.sessao_id = s.id WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL "
         "AND s.data BETWEEN ? AND ? GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, de, ate),
@@ -325,6 +327,12 @@ def finalizar(id_: int, user_id: UserId, db: Db) -> dict:
 
 @router.delete("/sessoes/{id_}", status_code=204)
 def descartar(id_: int, user_id: UserId, db: Db) -> Response:
+    """Musculação: só a sessão aberta é descartada. Corrida e cardio (registrados já feitos) podem ser
+    apagados, por exemplo depois de um registro errado."""
+    row = _sessao(db, user_id, id_)
+    if row["tipo"] in ("corrida", "cardio"):
+        apagar_registro(db, user_id, row)
+        return Response(status_code=204)
     _sessao(db, user_id, id_, escrita=True)
     db.execute("DELETE FROM sessoes WHERE id = ?", (id_,))
     return Response(status_code=204)

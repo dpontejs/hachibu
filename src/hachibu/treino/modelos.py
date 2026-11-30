@@ -42,11 +42,14 @@ class CorridaPlano(BaseModel):
         return self
 
 
+Modalidade = Literal["bicicleta", "eliptico", "caminhada", "escada", "remo"]
+
+
 class CardioPlano(BaseModel):
     """Cardio que não é corrida (bicicleta, elíptico, caminhada…). Leve não conta como treino pesado."""
 
     model_config = ConfigDict(extra="forbid")
-    modalidade: Literal["bicicleta", "eliptico", "caminhada", "escada", "remo"]
+    modalidade: Modalidade
     duracao_min: int = Field(ge=5, le=120)
     intensidade: Literal["leve", "moderada"]
 
