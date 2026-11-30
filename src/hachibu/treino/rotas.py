@@ -44,6 +44,7 @@ def montar_semana(plano: PlanoIn, semana: int) -> list[dict]:
                 "exercicios": exercicios,
                 "corrida": corrida.model_dump() if corrida else None,
                 "cardio": dia.cardio.model_dump() if dia.cardio else None,
+                "atividade": dia.atividade.model_dump() if dia.atividade else None,
             }
         )
     return dias

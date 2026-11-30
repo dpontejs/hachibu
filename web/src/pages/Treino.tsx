@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import {
   api,
   mensagemDeErro,
+  type AtividadeDia,
   type CardioDia,
   type CorridaDia,
   type CorridaRegistrada,
@@ -67,11 +68,25 @@ function Cardio({ c }: { c: CardioDia }) {
   );
 }
 
+export function descreverAtividade(a: AtividadeDia): string {
+  return `${a.nome} ${a.intensidade} · ${minutos(a.duracao_min)}`;
+}
+
+function Atividade({ a }: { a: AtividadeDia }) {
+  return (
+    <div className="treino__corrida">
+      <span className="rotulo px">ATIVIDADE</span>
+      <p>{descreverAtividade(a)}</p>
+    </div>
+  );
+}
+
 function resumo(d: DiaTreino): string {
   const partes: string[] = [];
   if (d.exercicios.length) partes.push(`${d.exercicios.length} exercícios`);
   if (d.corrida) partes.push(d.corrida.tipo === "corrida_caminhada" ? `corrida ${d.corrida.duracao_min} min` : descreverCorrida(d.corrida));
   if (d.cardio) partes.push(descreverCardio(d.cardio).toLowerCase());
+  if (d.atividade) partes.push(descreverAtividade(d.atividade));
   return partes.join(" + ");
 }
 
@@ -617,13 +632,14 @@ export default function Treino() {
           HOJE · {DIAS[hojeIdx]}
         </h2>
         <h3 className="treino__nome">{hoje.nome}</h3>
-        {!hoje.exercicios.length && !hoje.corrida && !hoje.cardio && (
+        {!hoje.exercicios.length && !hoje.corrida && !hoje.cardio && !hoje.atividade && (
           <p className="mudo">Dia de descanso. Recuperar também é treino.</p>
         )}
         {feitoNoDia(hojeIdx, hojeIso, "musculacao") && (
           <p className="treino__feito px">✓ FEITO</p>
         )}
         <Exercicios d={hoje} />
+        {hoje.atividade && <Atividade a={hoje.atividade} />}
         {hoje.corrida && (
           <>
             <Corrida c={hoje.corrida} />
@@ -681,6 +697,7 @@ export default function Treino() {
                 <Exercicios d={d} />
                 {d.corrida && <Corrida c={d.corrida} />}
                 {d.cardio && <Cardio c={d.cardio} />}
+                {d.atividade && <Atividade a={d.atividade} />}
                 <Registros
                   feitas={feitas.filter((f) => f.plano_dia === d.dia && f.tipo !== "musculacao")}
                   aoApagar={(id) => void apagarRegistro(id)}

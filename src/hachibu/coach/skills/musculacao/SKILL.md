@@ -43,3 +43,9 @@ Se o aluno relatar dor, não insista no movimento: proponha uma variação sem d
 ## Limites
 - Dor aguda, articular ou que piora com o movimento: oriente a parar e procurar avaliação.
 - Mudanças no plano sempre como proposta, com aprovação do aluno.
+
+## Outras modalidades (jiu-jitsu, futebol, natação, luta, dança…)
+
+- Entram no plano no campo `atividade` do dia (`nome`, `duracao_min`, `intensidade`: leve, moderada ou intensa). O Hachibu não prescreve o treino delas: só as encaixa na semana.
+- Luta e esportes de contato com combate (rolas, sparring) são **intensos** e cansam pernas, costas e pegada: evite musculação pesada de perna ou costas no mesmo dia ou na véspera, e não ponha intervalado ou longão no dia seguinte (o sistema recusa).
+- Moderada ou intensa conta como dia de treino nos dias disponíveis do aluno, e a semana ainda precisa de 1 dia sem treino pesado.

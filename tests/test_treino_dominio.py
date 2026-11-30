@@ -7,7 +7,14 @@ import pytest
 from hachibu.metas import PerfilIn
 from hachibu.treino.base import gerar_plano_base, plano_base
 from hachibu.treino.exercicios import CATALOGO, PERNAS, buscar, por_id
-from hachibu.treino.modelos import CardioPlano, CorridaPlano, DiaPlano, ExercicioPlano, PlanoIn
+from hachibu.treino.modelos import (
+    AtividadePlano,
+    CardioPlano,
+    CorridaPlano,
+    DiaPlano,
+    ExercicioPlano,
+    PlanoIn,
+)
 from hachibu.treino.progressao import PROGRESSAO_INICIANTE, corrida_da_semana
 from hachibu.treino.validador import validar_plano
 from tests.test_metas import BASE
@@ -401,3 +408,83 @@ def test_cardio_nao_entra_no_volume_de_corrida():
 
     plano = plano_de(corrida(1, minutos=30), cardio(2, minutos=60))
     assert volume_corrida(plano, 1) == 30
+
+
+# ---------- quem não corre (0 corridas) ----------
+
+
+@pytest.mark.parametrize("dias", range(1, 8))
+@pytest.mark.parametrize("quando", ["automatico", "mesmo_dia", "dias_separados"])
+def test_quem_nao_corre_fica_sem_corrida_e_com_musculacao(dias, quando):
+    p = perfil(dias_semana=dias, corridas_semana=0, corrida_quando=quando)
+    plano, _ = gerar_plano_base(p)
+    assert not dias_com(plano, lambda d: d.corrida)
+    assert dias_com(plano, lambda d: d.exercicios)
+    assert validar_plano(plano, p) == []
+
+
+def test_perfil_aceita_zero_corridas_e_recusa_negativo():
+    assert perfil(corridas_semana=0).corridas_semana == 0
+    with pytest.raises(ValueError):
+        perfil(corridas_semana=-1)
+
+
+# ---------- outras modalidades (jiu-jitsu, futebol, natação…) ----------
+
+
+def jiu(dia: int, intensidade="intensa", minutos=60) -> DiaPlano:
+    return DiaPlano(
+        dia=dia,
+        nome="Jiu-jitsu",
+        atividade=AtividadePlano(nome="Jiu-jitsu", duracao_min=minutos, intensidade=intensidade),
+    )
+
+
+def test_atividade_intensa_conta_como_dia_de_treino():
+    # 7 dias de jiu-jitsu: nenhum descanso de verdade
+    plano = PlanoIn(dias=[jiu(i) for i in range(7)])
+    erros = validar_plano(plano, corredor(dias_semana=7))
+    assert any("sem treino pesado" in e for e in erros)
+    # e conta nos dias disponíveis
+    plano = plano_de(jiu(0), jiu(2), perna(4))
+    assert any("dias disponíveis" in e for e in validar_plano(plano, corredor(dias_semana=2)))
+    assert validar_plano(plano, corredor(dias_semana=3)) == []
+
+
+def test_atividade_leve_nao_conta_como_treino():
+    plano = PlanoIn(dias=[jiu(i, "leve") for i in range(7)])
+    assert validar_plano(plano, corredor(dias_semana=1)) == []
+
+
+def test_treino_duro_de_corrida_nao_vai_no_dia_seguinte_a_atividade_intensa():
+    erros = validar_plano(plano_de(jiu(0), corrida(1, "intervalado")), corredor())
+    assert any("intens" in e for e in erros)
+    assert validar_plano(plano_de(jiu(0), corrida(1, "leve")), corredor()) == []
+    assert validar_plano(plano_de(jiu(0, "moderada"), corrida(1, "intervalado")), corredor()) == []
+
+
+def test_atividade_vazia_do_gemini_vira_nenhuma():
+    """O schema do Gemini obriga a preencher o opcional: atividade sem nome ou sem minutos é enchimento."""
+    d = DiaPlano.model_validate(
+        {"dia": 0, "nome": "Descanso", "atividade": {"nome": " ", "duracao_min": 0, "intensidade": "leve"}}
+    )
+    assert d.atividade is None
+
+
+def test_atividade_com_valores_fora_da_faixa_e_recusada():
+    with pytest.raises(ValueError):
+        AtividadePlano(nome="Jiu-jitsu", duracao_min=300, intensidade="intensa")
+
+
+def test_plano_antigo_sem_atividade_continua_legivel():
+    d = DiaPlano.model_validate({"dia": 0, "nome": "Descanso", "exercicios": [], "corrida": None})
+    assert d.atividade is None
+
+
+def test_card_mostra_a_atividade_e_a_mudanca():
+    from hachibu.treino.diferencas import diferencas, resumo_semana
+
+    antes = plano_de(DiaPlano(dia=0, nome="Jiu-jitsu"), perna(3))
+    depois = plano_de(jiu(0), perna(3))
+    assert resumo_semana(depois)[0]["atividade"] == "Jiu-jitsu intensa · 60 min"
+    assert diferencas(antes, depois) == ["segunda: sem atividade → Jiu-jitsu intensa · 60 min"]

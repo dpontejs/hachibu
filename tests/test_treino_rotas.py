@@ -184,3 +184,30 @@ def test_plano_gravado_com_recuperacao_antiga_continua_legivel(settings, aluno):
     domingo = r.json()["dias"][6]
     assert domingo["corrida"] is None
     assert domingo["cardio"] == {"modalidade": "caminhada", "duracao_min": 30, "intensidade": "leve"}
+
+
+def test_plano_devolve_a_atividade_do_dia(settings, aluno):
+    import json
+
+    dias = [{"dia": i, "nome": "Descanso", "exercicios": [], "corrida": None} for i in range(7)]
+    dias[0] = {
+        "dia": 0,
+        "nome": "Jiu-jitsu",
+        "exercicios": [],
+        "atividade": {"nome": "Jiu-jitsu", "duracao_min": 60, "intensidade": "intensa"},
+    }
+    aluno.put("/api/perfil", json=BASE)
+    with sqlite3.connect(settings.db_path) as conn:
+        conn.execute(
+            "INSERT INTO planos (user_id, versao, origem, dados, criado_em, ativo) "
+            "VALUES (1, 1, 'coach', ?, 'x', 1)",
+            (json.dumps({"dias": dias}),),
+        )
+    segunda = plano(aluno).json()["dias"][0]
+    assert segunda["atividade"] == {"nome": "Jiu-jitsu", "duracao_min": 60, "intensidade": "intensa"}
+    assert plano(aluno).json()["dias"][1]["atividade"] is None
+
+
+def test_perfil_aceita_quem_nao_corre(aluno):
+    assert aluno.put("/api/perfil", json=BASE | {"corridas_semana": 0}).status_code == 200
+    assert aluno.get("/api/perfil").json()["perfil"]["corridas_semana"] == 0

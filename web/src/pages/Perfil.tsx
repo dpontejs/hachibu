@@ -122,6 +122,7 @@ function paraApi(f: Form): DadosPerfil {
 
 export default function Perfil() {
   const [form, setForm] = useState<Form>(VAZIO);
+  const naoCorre = form.corridas_semana === "0";
   const [metas, setMetas] = useState<Metas | null>(null);
   const [novo, setNovo] = useState(true);
   const [campos, setCampos] = useState<Record<string, string>>({});
@@ -302,36 +303,50 @@ export default function Perfil() {
           destaque
         >
           <Escolha
-            nome="nivel_corrida"
-            rotulo="Experiência com corrida"
-            valor={form.nivel_corrida}
+            nome="corre"
+            rotulo="Você corre?"
+            valor={naoCorre ? "nao" : "sim"}
             opcoes={[
-              ["iniciante", "Começando agora"],
-              ["intermediario", "Corro às vezes"],
-              ["avancado", "Corro com frequência"],
+              ["sim", "Sim"],
+              ["nao", "Não corro"],
             ]}
-            aoMudar={(v) => mudar("nivel_corrida", v as Nivel)}
+            aoMudar={(v) => mudar("corridas_semana", v === "nao" ? "0" : "")}
           />
-          <Escolha
-            nome="corrida_quando"
-            rotulo="Quando correr"
-            valor={form.corrida_quando}
-            opcoes={[
-              ["automatico", "Automático"],
-              ["mesmo_dia", "Depois da musculação"],
-              ["dias_separados", "Em dias separados"],
-            ]}
-            aoMudar={(v) => mudar("corrida_quando", v as CorridaQuando)}
-          />
-          <Escolha
-            nome="corridas_semana"
-            rotulo="Corridas por semana"
-            valor={form.corridas_semana}
-            compacta
-            opcoes={["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d])}
-            aoMudar={(v) => mudar("corridas_semana", v)}
-          />
-          {numero("minutos_corrida", "Minutos de corrida por sessão", "min", 10, 240, false)}
+          {!naoCorre && (
+            <>
+            <Escolha
+              nome="nivel_corrida"
+              rotulo="Experiência com corrida"
+              valor={form.nivel_corrida}
+              opcoes={[
+                ["iniciante", "Começando agora"],
+                ["intermediario", "Corro às vezes"],
+                ["avancado", "Corro com frequência"],
+              ]}
+              aoMudar={(v) => mudar("nivel_corrida", v as Nivel)}
+            />
+            <Escolha
+              nome="corrida_quando"
+              rotulo="Quando correr"
+              valor={form.corrida_quando}
+              opcoes={[
+                ["automatico", "Automático"],
+                ["mesmo_dia", "Depois da musculação"],
+                ["dias_separados", "Em dias separados"],
+              ]}
+              aoMudar={(v) => mudar("corrida_quando", v as CorridaQuando)}
+            />
+            <Escolha
+              nome="corridas_semana"
+              rotulo="Corridas por semana"
+              valor={form.corridas_semana}
+              compacta
+              opcoes={["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d])}
+              aoMudar={(v) => mudar("corridas_semana", v)}
+            />
+            {numero("minutos_corrida", "Minutos de corrida por sessão", "min", 10, 240, false)}
+            </>
+          )}
         </Grupo>
 
         <Grupo

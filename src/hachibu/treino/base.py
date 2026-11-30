@@ -172,7 +172,7 @@ def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
     pontos: list[str] = []
     dias_treino = min(perfil.dias_semana, 6)
     nivel_corrida = perfil.nivel_corrida or "iniciante"
-    pedidas = perfil.corridas_semana or 3
+    pedidas = 3 if perfil.corridas_semana is None else perfil.corridas_semana  # 0 = não corre
     quando = perfil.corrida_quando or "automatico"
     modo = _modo(perfil, dias_treino)
     if quando == "dias_separados" and modo == "mesmo_dia":

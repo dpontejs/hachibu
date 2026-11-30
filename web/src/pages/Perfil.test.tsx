@@ -57,4 +57,30 @@ describe("Perfil", () => {
       minutos_cardio: 20,
     });
   });
+  it("quem não corre manda 0 corridas por semana", async () => {
+    const corpos: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const u = String(url);
+        if (u === "/api/perfil" && init?.method === "PUT") {
+          corpos.push(JSON.parse(String(init.body)));
+          return json({ perfil: PERFIL, metas: METAS });
+        }
+        if (u === "/api/perfil") return json({ perfil: PERFIL, metas: METAS });
+        if (u === "/api/memorias") return json({ memorias: [] });
+        return json({ detail: "Not Found" }, 404);
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Perfil />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole("radio", { name: "Não corro" }));
+    await user.click(screen.getByRole("button", { name: /salvar e recalcular/i }));
+    await waitFor(() => expect(corpos).toHaveLength(1));
+    expect(corpos[0]).toMatchObject({ corridas_semana: 0 });
+  });
 });

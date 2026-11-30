@@ -1,7 +1,14 @@
 """O que muda entre duas versões do plano, em frases curtas: é o que o aluno lê no card de aprovação."""
 
 from hachibu.treino.exercicios import por_id
-from hachibu.treino.modelos import CardioPlano, CorridaPlano, DiaPlano, ExercicioPlano, PlanoIn
+from hachibu.treino.modelos import (
+    AtividadePlano,
+    CardioPlano,
+    CorridaPlano,
+    DiaPlano,
+    ExercicioPlano,
+    PlanoIn,
+)
 from hachibu.treino.validador import DIAS
 
 
@@ -49,6 +56,12 @@ def cardio_legivel(c: CardioPlano | None) -> str:
     return f"{MODALIDADES[c.modalidade]} {c.intensidade} · {c.duracao_min} min"
 
 
+def atividade_legivel(a: AtividadePlano | None) -> str:
+    if a is None:
+        return "sem atividade"
+    return f"{a.nome} {a.intensidade} · {a.duracao_min} min"
+
+
 def resumo_semana(plano: PlanoIn) -> list[dict]:
     """A semana em estrutura para o card: dia, nome do treino, um exercício por item e a corrida."""
     return [
@@ -60,6 +73,7 @@ def resumo_semana(plano: PlanoIn) -> list[dict]:
             ],
             "corrida": _corrida_legivel(d.corrida) if d.corrida else None,
             "cardio": cardio_legivel(d.cardio) if d.cardio else None,
+            "atividade": atividade_legivel(d.atividade) if d.atividade else None,
         }
         for d in plano.dias
     ]
@@ -81,6 +95,7 @@ def _mesmo_dia(a: DiaPlano, b: DiaPlano) -> bool:
         and a.exercicios == b.exercicios
         and _mesma_corrida(a.corrida, b.corrida)
         and a.cardio == b.cardio
+        and a.atividade == b.atividade
     )
 
 
@@ -121,6 +136,10 @@ def _dia(antes: DiaPlano, depois: DiaPlano) -> list[str]:
         linhas.append(f"{prefixo} {_corrida(antes.corrida)} → {_corrida(depois.corrida)}")
     if antes.cardio != depois.cardio:
         linhas.append(f"{prefixo} {cardio_legivel(antes.cardio)} → {cardio_legivel(depois.cardio)}")
+    if antes.atividade != depois.atividade:
+        linhas.append(
+            f"{prefixo} {atividade_legivel(antes.atividade)} → {atividade_legivel(depois.atividade)}"
+        )
     return linhas
 
 
