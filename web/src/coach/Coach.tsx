@@ -18,6 +18,8 @@ const FRASES: Record<string, string> = {
   saldo_do_dia: "Conferindo seu dia…",
   buscar_alimento_taco: "Procurando na tabela TACO…",
   registrar_refeicao: "Registrando a refeição…",
+  corrigir_refeicao: "Corrigindo a refeição…",
+  apagar_refeicao: "Apagando a refeição…",
   registrar_agua: "Registrando a água…",
   ajustar_metas: "Preparando a proposta de meta…",
   analisar_foto_refeicao: "Olhando a foto do prato…",
@@ -219,7 +221,7 @@ const FORA_MS = 20_000; // voltou do segundo plano e o stream está mudo há mai
 
 /**
  * O coach: o mesmo componente no painel do desktop e em /coach no celular.
- * A conversa vive no servidor; aqui só fica o `thread_id` (localStorage).
+ * A conversa vive no servidor; aqui só fica o `thread_id` (sessionStorage: some quando o app fecha).
  */
 export default function Coach({
   abrirCamera = false,

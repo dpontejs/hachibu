@@ -49,6 +49,7 @@ function renderCoach() {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("Coach", () => {
@@ -83,7 +84,7 @@ describe("Coach", () => {
     const post = chamadas.find((c) => c.url === "/api/coach");
     expect(post?.init?.body).toBeInstanceOf(FormData);
     expect((post!.init!.body as FormData).get("mensagem")).toBe("como está meu dia?");
-    expect(localStorage.getItem(CHAVE_THREAD)).toBe("t-1");
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBe("t-1");
   });
 
   it("anexa a foto e manda foto e mensagem padrão no multipart", async () => {
@@ -116,8 +117,18 @@ describe("Coach", () => {
     expect(screen.queryByRole("img", { name: /prévia da foto/i })).not.toBeInTheDocument();
   });
 
+  it("abrir o app de novo começa uma conversa nova (a anterior fica em CONVERSAS)", async () => {
+    localStorage.setItem(CHAVE_THREAD, "t-de-antes"); // onde a versão anterior guardava, para sempre
+    const chamadas = mockFetch(() => undefined);
+    renderCoach();
+    expect(await screen.findByRole("textbox", { name: /mensagem para o coach/i })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chamadas.some((c) => c.url === "/api/coach/t-de-antes")).toBe(false);
+    expect(localStorage.getItem(CHAVE_THREAD)).toBeNull();
+  });
+
   it("recarrega a conversa salva e manda o thread_id junto", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-velho");
+    sessionStorage.setItem(CHAVE_THREAD, "t-velho");
     const chamadas = mockFetch((u, init) => {
       if (u === "/api/coach/t-velho" && (!init?.method || init.method === "GET"))
         return json({
@@ -140,14 +151,14 @@ describe("Coach", () => {
   });
 
   it("thread de outro usuário (404) vira conversa nova", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-alheio");
+    sessionStorage.setItem(CHAVE_THREAD, "t-alheio");
     mockFetch(() => undefined);
     renderCoach();
-    await waitFor(() => expect(localStorage.getItem(CHAVE_THREAD)).toBeNull());
+    await waitFor(() => expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull());
   });
 
   it("nova conversa limpa o thread", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-1");
+    sessionStorage.setItem(CHAVE_THREAD, "t-1");
     mockFetch((u) => {
       if (u === "/api/coach/t-1")
         return json({
@@ -161,12 +172,12 @@ describe("Coach", () => {
     expect(await screen.findByText("Oi de novo.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /nova conversa/i }));
     expect(screen.queryByText("Oi de novo.")).not.toBeInTheDocument();
-    expect(localStorage.getItem(CHAVE_THREAD)).toBeNull();
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull();
   });
 
   describe("aprovação", () => {
     function comPendencia(depois: (corpo: unknown) => Response) {
-      localStorage.setItem(CHAVE_THREAD, "t-9");
+      sessionStorage.setItem(CHAVE_THREAD, "t-9");
       return mockFetch((u, init) => {
         if (u === "/api/coach/t-9")
           return json({
@@ -354,7 +365,7 @@ describe("Coach", () => {
     await user.click(within(lista).getByRole("button", { name: /como está meu dia\?/i }));
     expect(await screen.findByText("Faltam 900 kcal.")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: /conversas anteriores/i })).not.toBeInTheDocument();
-    expect(localStorage.getItem(CHAVE_THREAD)).toBe("t-1");
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBe("t-1");
     expect(chamadas.some((c) => c.url === "/api/coach/t-1")).toBe(true);
   });
 
@@ -369,7 +380,7 @@ describe("Coach", () => {
   });
 
   it("carregamento atrasado da conversa salva não sobrescreve a conversa escolhida na lista", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-x");
+    sessionStorage.setItem(CHAVE_THREAD, "t-x");
     let soltarX: (r: Response) => void = () => {};
     const conversa = (id: string, texto: string) =>
       json({ thread_id: id, mensagens: [{ papel: "coach", texto, ferramentas: [] }], pendente: null });
@@ -398,11 +409,11 @@ describe("Coach", () => {
     soltarX(conversa("t-x", "Conversa X"));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("Conversa X")).not.toBeInTheDocument();
-    expect(localStorage.getItem(CHAVE_THREAD)).toBe("t-y");
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBe("t-y");
   });
 
   it("se abrir outra conversa falhar, a atual continua na tela", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-x");
+    sessionStorage.setItem(CHAVE_THREAD, "t-x");
     mockFetch((u) => {
       if (u === "/api/coach/t-x")
         return json({ thread_id: "t-x", mensagens: [{ papel: "coach", texto: "Conversa X", ferramentas: [] }], pendente: null });
@@ -422,7 +433,7 @@ describe("Coach", () => {
     await user.click(await screen.findByRole("button", { name: /ípsilon/i }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("Conversa X")).toBeInTheDocument();
-    expect(localStorage.getItem(CHAVE_THREAD)).toBe("t-x");
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBe("t-x");
   });
 
   it("não abre a lista de conversas enquanto espera a resposta do coach", async () => {
@@ -494,7 +505,7 @@ describe("Coach", () => {
       renderCoach();
       await user.type(screen.getByRole("textbox", { name: /mensagem para o coach/i }), "oi");
       await user.click(screen.getByRole("button", { name: /enviar/i }));
-      const salvo = localStorage.getItem(CHAVE_THREAD);
+      const salvo = sessionStorage.getItem(CHAVE_THREAD);
       expect(salvo).toMatch(/^[0-9a-f]{32}$/);
       const enviado = chamadas.find((c) => c.init?.method === "POST")!.init!.body as FormData;
       expect(enviado.get("thread_id")).toBe(salvo);
@@ -526,7 +537,7 @@ describe("Coach", () => {
 
     it("ao abrir uma conversa ainda em andamento, espera e mostra a resposta", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      localStorage.setItem(CHAVE_THREAD, "t-1");
+      sessionStorage.setItem(CHAVE_THREAD, "t-1");
       let consultas = 0;
       mockFetch((u) => {
         if (u === "/api/coach/t-1") {
@@ -545,7 +556,7 @@ describe("Coach", () => {
     });
 
     it("mensagem que tinha foto mostra o selo FOTO no histórico", async () => {
-      localStorage.setItem(CHAVE_THREAD, "t-1");
+      sessionStorage.setItem(CHAVE_THREAD, "t-1");
       mockFetch((u) => (u === "/api/coach/t-1" ? json(RESPOSTA("t-1")) : undefined));
       renderCoach();
       const texto = await screen.findByText("registra");
@@ -624,16 +635,16 @@ describe("Coach", () => {
       await user.type(screen.getByRole("textbox", { name: /mensagem para o coach/i }), "oi");
       await user.click(screen.getByRole("button", { name: /enviar/i }));
       unmount();
-      localStorage.setItem(CHAVE_THREAD, "t-outra");
+      sessionStorage.setItem(CHAVE_THREAD, "t-outra");
       s.evento("fim", RESPOSTA("t-1"));
       s.fechar();
       await new Promise((r) => setTimeout(r, 20));
-      expect(localStorage.getItem(CHAVE_THREAD)).toBe("t-outra");
+      expect(sessionStorage.getItem(CHAVE_THREAD)).toBe("t-outra");
     });
 
     it("conversa já em andamento (outra aba) espera a resposta dela", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      localStorage.setItem(CHAVE_THREAD, "t-1");
+      sessionStorage.setItem(CHAVE_THREAD, "t-1");
       let consultas = 0;
       mockFetch((u, init) => {
         if (u === "/api/coach" && init?.method === "POST") return json({ detail: "em_andamento" }, 409);
@@ -673,7 +684,7 @@ describe("Coach", () => {
   });
 
   it("proposta de plano mostra o motivo e só o que muda", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-p");
+    sessionStorage.setItem(CHAVE_THREAD, "t-p");
     mockFetch((u) =>
       u === "/api/coach/t-p"
         ? json({
@@ -703,6 +714,8 @@ describe("Coach", () => {
     expect(frasePasso("buscar_exercicio")).toMatch(/exerc/i);
     expect(frasePasso("registrar_corrida")).toMatch(/corrida/i);
     expect(frasePasso("historico_exercicio")).toMatch(/hist/i);
+    expect(frasePasso("corrigir_refeicao")).toMatch(/corrig/i);
+    expect(frasePasso("apagar_refeicao")).toMatch(/apag/i);
   });
 
   it("pedido de outra tela não apaga o que o aluno já digitou", async () => {
@@ -717,7 +730,7 @@ describe("Coach", () => {
   });
 
   it("pedido de outra tela abre uma conversa nova se já havia uma", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-1");
+    sessionStorage.setItem(CHAVE_THREAD, "t-1");
     mockFetch((u) =>
       u === "/api/coach/t-1"
         ? json({
@@ -732,11 +745,11 @@ describe("Coach", () => {
     window.dispatchEvent(new CustomEvent(EVENTO_MENSAGEM, { detail: "Quero montar meu plano" }));
     expect(await screen.findByDisplayValue("Quero montar meu plano")).toBeInTheDocument();
     expect(screen.queryByText("Conversa sobre jantar.")).not.toBeInTheDocument();
-    expect(localStorage.getItem(CHAVE_THREAD)).toBeNull();
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull();
   });
 
   it("no celular, abrir com pedido começa conversa nova sem carregar a antiga", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-1");
+    sessionStorage.setItem(CHAVE_THREAD, "t-1");
     const chamadas = mockFetch(() => undefined);
     render(
       <MemoryRouter>
@@ -745,11 +758,11 @@ describe("Coach", () => {
     );
     await new Promise((r) => setTimeout(r, 10));
     expect(chamadas.some((c) => c.url === "/api/coach/t-1")).toBe(false);
-    expect(localStorage.getItem(CHAVE_THREAD)).toBeNull();
+    expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull();
   });
 
   it("aprovar uma proposta de plano avisa as outras telas", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-p");
+    sessionStorage.setItem(CHAVE_THREAD, "t-p");
     const pendente = {
       ferramenta: "propor_plano",
       args: { justificativa: "x", mudancas: ["segunda: A → B"] },
@@ -772,7 +785,7 @@ describe("Coach", () => {
   });
 
   it("primeiro plano: o card mostra a semana em blocos por dia", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-s");
+    sessionStorage.setItem(CHAVE_THREAD, "t-s");
     mockFetch((u) =>
       u === "/api/coach/t-s"
         ? json({
@@ -810,7 +823,7 @@ describe("Coach", () => {
   });
 
   it("recusar com motivo e receber uma proposta nova mostra o card novo limpo", async () => {
-    localStorage.setItem(CHAVE_THREAD, "t-r");
+    sessionStorage.setItem(CHAVE_THREAD, "t-r");
     const proposta = (justificativa: string, mudanca: string) => ({
       ferramenta: "propor_plano",
       args: { justificativa, mudancas: [mudanca], semana: [] },

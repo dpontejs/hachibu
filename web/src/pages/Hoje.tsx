@@ -29,6 +29,24 @@ export default function Hoje() {
     void carregar();
   }, [carregar]);
 
+  const [apagando, setApagando] = useState<number | null>(null);
+  async function apagar(r: RefeicaoResumo) {
+    if (apagando !== null) return;
+    if (!window.confirm(`Apagar "${r.nome}" (${Math.round(r.kcal)} kcal) de hoje?`)) return;
+    setApagando(r.id);
+    setErro(null);
+    try {
+      await api.apagarRefeicao(r.id);
+      await carregar();
+      // A refeição sumiu da lista: o foco vai para o título, e não para o fim da página.
+      document.getElementById("refeicoes-titulo")?.focus();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setApagando(null);
+    }
+  }
+
   async function beber(ml: number) {
     setBebendo(true);
     try {
@@ -150,7 +168,7 @@ export default function Hoje() {
 
       <section className="refeicoes" aria-labelledby="refeicoes-titulo">
         <div className="linha">
-          <h2 id="refeicoes-titulo" className="rotulo px">
+          <h2 id="refeicoes-titulo" className="rotulo px" tabIndex={-1}>
             REFEICOES
           </h2>
           <span className="vt mudo meta-num">{dados.refeicoes.length}</span>
@@ -160,7 +178,7 @@ export default function Hoje() {
         ) : (
           <ul className="refeicoes__lista">
             {dados.refeicoes.map((r) => (
-              <Refeicao key={r.id} r={r} />
+              <Refeicao key={r.id} r={r} apagando={apagando === r.id} aoApagar={() => void apagar(r)} />
             ))}
           </ul>
         )}
@@ -171,7 +189,7 @@ export default function Hoje() {
   );
 }
 
-function Refeicao({ r }: { r: RefeicaoResumo }) {
+function Refeicao({ r, apagando, aoApagar }: { r: RefeicaoResumo; apagando: boolean; aoApagar: () => void }) {
   const [aberta, setAberta] = useState(false);
   const itens = r.itens ?? [];
   const linha = (
@@ -181,7 +199,6 @@ function Refeicao({ r }: { r: RefeicaoResumo }) {
       <span className="vt refeicao__kcal">{Math.round(r.kcal)}</span>
     </>
   );
-  if (itens.length === 0) return <li className="refeicao">{linha}</li>;
   const idItens = `refeicao-${r.id}-itens`;
   return (
     <li className={aberta ? "refeicao refeicao--aberta" : "refeicao"}>
@@ -198,15 +215,28 @@ function Refeicao({ r }: { r: RefeicaoResumo }) {
         </span>
       </button>
       {aberta && (
-        <ul id={idItens} className="refeicao__itens">
-          {itens.map((i, n) => (
-            <li key={n}>
-              <span className="refeicao__item-nome">{i.nome}</span>
-              <span className="vt mudo">{Math.round(i.gramas)} g</span>
-              <span className="vt">{Math.round(i.kcal)}</span>
-            </li>
-          ))}
-        </ul>
+        <div id={idItens} className="refeicao__detalhe">
+          {itens.length > 0 && (
+            <ul className="refeicao__itens">
+              {itens.map((i, n) => (
+                <li key={n}>
+                  <span className="refeicao__item-nome">{i.nome}</span>
+                  <span className="vt mudo">{Math.round(i.gramas)} g</span>
+                  <span className="vt">{Math.round(i.kcal)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            className="refeicao__apagar"
+            onClick={aoApagar}
+            disabled={apagando}
+            aria-label={`apagar ${r.nome}`}
+          >
+            {apagando ? "apagando…" : "apagar"}
+          </button>
+        </div>
       )}
     </li>
   );

@@ -78,8 +78,60 @@ describe("Hoje", () => {
     expect(almoco).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Arroz, integral, cozido")).toBeInTheDocument();
     expect(screen.getByText("150 g")).toBeInTheDocument();
-    // Refeição manual (sem itens) não vira botão.
-    expect(screen.queryByRole("button", { name: /Café da manhã/ })).not.toBeInTheDocument();
+    // Refeição manual (sem itens) também abre: é onde fica o "apagar".
+    await userEvent.click(screen.getByRole("button", { name: /Café da manhã/ }));
+    expect(screen.getByRole("button", { name: /apagar café da manhã/i })).toBeInTheDocument();
+  });
+
+  it("apaga uma refeição duplicada depois de confirmar e recarrega o dia", async () => {
+    let refeicoes = HOJE.refeicoes;
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "/api/refeicoes/2" && init?.method === "DELETE") {
+        refeicoes = [HOJE.refeicoes[0]];
+        return new Response(null, { status: 204 });
+      }
+      return json({ ...HOJE, refeicoes });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderHoje();
+    await user.click(await screen.findByRole("button", { name: /Almoço/ }));
+    await user.click(screen.getByRole("button", { name: /apagar almoço/i }));
+    expect(confirmar).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText("Almoço")).not.toBeInTheDocument());
+    expect(screen.getByText("Café da manhã")).toBeInTheDocument();
+  });
+
+  it("sem confirmar, nada é apagado", async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => json(HOJE));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    renderHoje();
+    await user.click(await screen.findByRole("button", { name: /Café da manhã/ }));
+    await user.click(screen.getByRole("button", { name: /apagar café da manhã/i }));
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === "DELETE")).toBe(false);
+  });
+
+  it("dois toques em apagar não pedem duas vezes", async () => {
+    let soltar: () => void = () => {};
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        await new Promise<void>((r) => (soltar = r));
+        return new Response(null, { status: 204 });
+      }
+      return json(HOJE);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderHoje();
+    await user.click(await screen.findByRole("button", { name: /Almoço/ }));
+    const apagar = screen.getByRole("button", { name: /apagar almoço/i });
+    await user.click(apagar);
+    expect(apagar).toBeDisabled();
+    soltar();
   });
 
   it("registra água e recarrega o dia", async () => {

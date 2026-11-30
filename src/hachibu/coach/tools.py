@@ -81,6 +81,20 @@ def criar_tools(
         return rodar(f.registrar_refeicao, nome, [i.model_dump() for i in itens], agora())
 
     @tool
+    def corrigir_refeicao(id: int, nome: str, itens: list[ItemRefeicao]) -> str:
+        """Corrige uma refeição de HOJE já registrada (id em saldo_do_dia): troca a antiga pela versão certa
+        numa operação só. Use quando o aluno corrigir algo ("era 100 g", "faltou o feijão"), em vez de
+        registrar_refeicao, que contaria duas vezes. Se houver mais de uma refeição que possa ser a
+        corrigida, pergunte qual antes."""
+        return rodar(f.corrigir_refeicao, id, nome, [i.model_dump() for i in itens], agora())
+
+    @tool
+    def apagar_refeicao(id: int) -> str:
+        """Apaga uma refeição de HOJE (id em saldo_do_dia), só quando o aluno pedir para tirar. Se houver
+        mais de uma que possa ser a pedida, pergunte qual antes. Diga qual apagou."""
+        return rodar(f.apagar_refeicao, id, agora())
+
+    @tool
     def registrar_agua(ml: int) -> str:
         """Registra água bebida agora, em ml (1 a 2000)."""
         return rodar(f.registrar_agua, ml, agora())
@@ -261,6 +275,8 @@ def criar_tools(
         saldo_do_dia,
         buscar_alimento_taco,
         registrar_refeicao,
+        corrigir_refeicao,
+        apagar_refeicao,
         registrar_agua,
         ajustar_metas,
         analisar_foto_refeicao,

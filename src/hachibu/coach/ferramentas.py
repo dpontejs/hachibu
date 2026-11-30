@@ -13,11 +13,15 @@ from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
     MACROS,
     AlimentoInexistente,
+    RefeicaoInexistente,
     gravar_agua,
     gravar_refeicao,
     hoje,
     itens_da_taco,
     resumo_do_dia,
+)
+from hachibu.diario import (
+    apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import ler_perfil as _ler_perfil
@@ -67,7 +71,9 @@ def buscar_alimento_taco(db, user_id: int, termo: str) -> list[dict]:
     return buscar_alimentos(db, termo, limite=8)
 
 
-def registrar_refeicao(db, user_id: int, nome: str, itens: list[dict], agora: datetime) -> dict:
+def registrar_refeicao(
+    db, user_id: int, nome: str, itens: list[dict], agora: datetime, substitui: int | None = None
+) -> dict:
     if not nome.strip() or not itens or len(itens) > 30:
         raise ErroFerramenta("Informe um nome e de 1 a 30 itens (alimento_id da TACO e gramas).")
     pares = []
@@ -83,17 +89,39 @@ def registrar_refeicao(db, user_id: int, nome: str, itens: list[dict], agora: da
             f"O alimento_id {e.alimento_id} não existe. Use buscar_alimento_taco para achar o id certo."
         ) from None
     totais = {m: sum(i[m] for i in calculados) for m in MACROS}
-    meal_id = gravar_refeicao(
-        db,
-        user_id,
-        hoje(FUSO, agora).isoformat(),
-        agora.isoformat(),
-        nome.strip(),
-        calculados,
-        totais,
-        "taco",
-    )
+    try:
+        meal_id = gravar_refeicao(
+            db,
+            user_id,
+            hoje(FUSO, agora).isoformat(),
+            agora.isoformat(),
+            nome.strip(),
+            calculados,
+            totais,
+            "taco",
+            substitui=substitui,
+        )
+    except RefeicaoInexistente:
+        raise ErroFerramenta(_SEM_REFEICAO.format(id=substitui)) from None
     return {"id": meal_id, **{m: round(v, 1) for m, v in totais.items()}}
+
+
+_SEM_REFEICAO = (
+    "não há refeição #{id} de hoje deste aluno (o coach só mexe nas refeições de hoje; as de outros dias o "
+    "aluno apaga na tela). Use saldo_do_dia para ver os ids."
+)
+
+
+def corrigir_refeicao(db, user_id: int, meal_id: int, nome: str, itens: list[dict], agora: datetime) -> dict:
+    """Troca a refeição de hoje pela versão corrigida numa operação só (se algo falhar, a antiga fica)."""
+    return registrar_refeicao(db, user_id, nome, itens, agora, substitui=meal_id)
+
+
+def apagar_refeicao(db, user_id: int, meal_id: int, agora: datetime) -> dict:
+    apagada = _apagar_refeicao(db, user_id, meal_id, dia=hoje(FUSO, agora).isoformat())
+    if apagada is None:
+        raise ErroFerramenta(_SEM_REFEICAO.format(id=meal_id))
+    return {"apagada": apagada}
 
 
 def registrar_agua(db, user_id: int, ml: int, agora: datetime) -> dict:

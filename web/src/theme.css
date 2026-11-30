@@ -614,8 +614,10 @@ input[type="number"] {
   color: var(--mudo);
   justify-self: end;
 }
-.refeicao__itens {
+.refeicao__detalhe {
   grid-column: 2 / -1;
+}
+.refeicao__itens {
   list-style: none;
   padding: 0 0 10px;
   margin: 0;
@@ -2843,4 +2845,15 @@ input[type="number"] {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+.refeicao__apagar {
+  background: none;
+  border: 0;
+  color: var(--mudo, inherit);
+  text-decoration: underline;
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px; /* alvo de toque no iPhone */
+  padding: 0;
+  cursor: pointer;
 }
