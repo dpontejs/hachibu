@@ -401,7 +401,7 @@ def test_recusa_com_modelo_fora_do_ar_nao_trava_a_conversa(settings, aluno):
     # O Gemini cai depois da recusa: a decisão fica registrada e a conversa segue, sem 503.
     r = falar(settings, modelo, decisao={"aprovar": False})
     assert r.pendente is None and ativo(settings) is None
-    assert "não consegui responder" in r.mensagens[-1].texto
+    assert "Não consegui responder" in r.mensagens[-1].texto
     # A próxima mensagem do aluno funciona normalmente.
     r = falar(settings, modelo, "quero menos corrida")
     assert r.mensagens[-1].texto == "Entendi. O que você quer mudar no plano?"
@@ -415,4 +415,28 @@ def test_aprovacao_com_modelo_fora_do_ar_mantem_o_plano_gravado(settings, aluno)
     falar(settings, modelo, "monta")
     r = falar(settings, modelo, decisao={"aprovar": True})
     assert r.pendente is None and ativo(settings) is not None
-    assert "não consegui responder" in r.mensagens[-1].texto
+    assert r.mensagens[-1].texto.startswith("Gravei o que você aprovou.")
+
+
+def test_aprovacao_que_nao_grava_com_modelo_fora_do_ar_nao_diz_que_registrou(settings, aluno):
+    # O perfil muda entre a proposta e a aprovação: a proposta não vale mais e nada é gravado.
+    from tests.coach_fake import FALHA
+
+    modelo = roteiro(chamada("propor_plano", {"plano": base().model_dump(), "justificativa": "x"}), FALHA)
+    falar(settings, modelo, "monta")
+    db = connect(settings.db_path)
+    db.execute("UPDATE profiles SET minutos_sessao = 15")
+    db.close()
+    r = falar(settings, modelo, decisao={"aprovar": True})
+    assert ativo(settings) is None
+    assert "não foi gravad" in r.mensagens[-1].texto
+    assert "Registrei" not in r.mensagens[-1].texto
+
+
+def test_recusa_com_modelo_fora_do_ar_confirma_a_recusa(settings, aluno):
+    from tests.coach_fake import FALHA
+
+    modelo = roteiro(chamada("propor_plano", {"plano": base().model_dump(), "justificativa": "x"}), FALHA)
+    falar(settings, modelo, "monta")
+    r = falar(settings, modelo, decisao={"aprovar": False})
+    assert "recusa" in r.mensagens[-1].texto

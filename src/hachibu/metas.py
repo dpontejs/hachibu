@@ -99,7 +99,7 @@ def gasto_treinos(p: PerfilIn) -> float:
         met = MET_CORRIDA[p.nivel_corrida or "iniciante"]
         semana += _kcal_por_semana(met, p.peso_kg, corridas * (p.minutos_corrida or MINUTOS_CORRIDA_PADRAO))
     if p.minutos_cardio:
-        # Como no rascunho do plano: cardio leve nos dias sem corrida.
+        # Aproximação do rascunho do plano: cardio leve nos dias sem corrida (pelas corridas pedidas).
         semana += _kcal_por_semana(MET_CARDIO_LEVE, p.peso_kg, (7 - min(corridas, 7)) * p.minutos_cardio)
     return semana / 7
 

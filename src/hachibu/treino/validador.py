@@ -121,11 +121,10 @@ def validar_plano(
                 f"acima dos {perfil.minutos_sessao} min por sessão."
             )
         if dia.exercicios and musc < piso:
+            # Lido pelo aluno (avisos na tela Treino) e pelo coach: curto; a orientação está na skill.
             erros.append(
-                f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, muito abaixo dos "
-                f"{perfil.minutos_sessao} min por sessão (mínimo {piso:.0f} min). "
-                "O tempo do perfil é só da musculação: corrida e cardio têm tempo próprio. "
-                "Use o tempo com exercícios e séries; para treinos mais curtos, o aluno muda o Perfil."
+                f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, abaixo do mínimo de {piso:.0f} min "
+                f"para sessões de {perfil.minutos_sessao} min."
             )
         corrida = corrida_efetiva(dia.corrida, semana_corrida)
         if dia.cardio and dia.corrida:

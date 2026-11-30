@@ -221,7 +221,7 @@ def test_validador_duracao_estourada():
         ]
         * 3,
     )
-    assert any("min" in e for e in validar_plano(plano_de(longo), corredor(minutos_sessao=45)))
+    assert any("acima" in e for e in validar_plano(plano_de(longo), corredor(minutos_sessao=45)))
     # A corrida do mesmo dia não entra na conta da musculação.
     com_corrida = longo.model_copy(
         update={"exercicios": longo.exercicios[:1], "corrida": corrida(0, minutos=60).corrida}

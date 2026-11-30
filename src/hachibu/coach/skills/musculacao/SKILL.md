@@ -40,7 +40,12 @@ Se o aluno relatar dor, não insista no movimento: proponha uma variação sem d
 ## Tempo da sessão
 - Os minutos por sessão do perfil são **só da musculação**: corrida e cardio têm tempo próprio e não
   descontam dele. Use esse tempo: o sistema recusa um dia de musculação muito abaixo dele (cerca de 80%).
-  O rascunho já preenche o tempo; não corte exercícios dele sem o aluno pedir.
+  O rascunho já preenche o tempo; não corte exercícios dele sem o aluno pedir. Se o sistema recusar um dia
+  por estar abaixo do mínimo, complete com exercícios e séries.
+- Um dia leve de propósito (mobilidade, core curto, deload) não vai como musculação: use `cardio` leve ou
+  `atividade` leve.
+- Se `ler_plano` trouxer avisos (ex.: plano antigo com cardio em dia de corrida ou sessão curta), corrija
+  na próxima proposta e explique ao aluno o que mudou.
 
 ## Pouco tempo no dia (quando o aluno pede um treino mais curto)
 - Se for para sempre, o aluno muda os minutos no Perfil; se for só hoje, ajuste a conversa, não o plano.
