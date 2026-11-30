@@ -81,6 +81,12 @@ def criar_tools(
         return rodar(f.registrar_refeicao, nome, [i.model_dump() for i in itens], agora())
 
     @tool
+    def apagar_refeicao(id: int) -> str:
+        """Apaga uma refeição registrada (o id vem de saldo_do_dia). Use só quando o aluno pedir, ou para
+        corrigir uma refeição: apague a antiga e registre a certa, nunca deixe as duas. Diga qual apagou."""
+        return rodar(f.apagar_refeicao, id)
+
+    @tool
     def registrar_agua(ml: int) -> str:
         """Registra água bebida agora, em ml (1 a 2000)."""
         return rodar(f.registrar_agua, ml, agora())
@@ -261,6 +267,7 @@ def criar_tools(
         saldo_do_dia,
         buscar_alimento_taco,
         registrar_refeicao,
+        apagar_refeicao,
         registrar_agua,
         ajustar_metas,
         analisar_foto_refeicao,

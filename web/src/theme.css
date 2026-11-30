@@ -2844,3 +2844,13 @@ input[type="number"] {
   align-items: center;
   gap: 8px;
 }
+.refeicao__apagar {
+  background: none;
+  border: 0;
+  color: var(--mudo, inherit);
+  text-decoration: underline;
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 0 4px;
+  cursor: pointer;
+}

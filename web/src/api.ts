@@ -510,6 +510,7 @@ export const api = {
   addAgua: (ml: number) => request<unknown>("POST", "/agua", { ml }),
   buscarAlimentos: (q: string) => request<Alimento[]>("GET", `/alimentos?q=${encodeURIComponent(q)}`),
   addRefeicaoTaco: (r: RefeicaoTacoIn) => request<unknown>("POST", "/refeicoes", r),
+  apagarRefeicao: (id: number) => request<unknown>("DELETE", `/refeicoes/${id}`),
   diagnostico: () => request<Diagnostico>("GET", "/diagnostico"),
   /**
    * Envia ao coach recebendo os passos em tempo real (`aoPasso` com o nome de cada ferramenta).

@@ -29,6 +29,17 @@ export default function Hoje() {
     void carregar();
   }, [carregar]);
 
+  async function apagar(r: RefeicaoResumo) {
+    if (!window.confirm(`Apagar "${r.nome}" (${Math.round(r.kcal)} kcal) de hoje?`)) return;
+    setErro(null);
+    try {
+      await api.apagarRefeicao(r.id);
+      await carregar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }
+
   async function beber(ml: number) {
     setBebendo(true);
     try {
@@ -160,7 +171,7 @@ export default function Hoje() {
         ) : (
           <ul className="refeicoes__lista">
             {dados.refeicoes.map((r) => (
-              <Refeicao key={r.id} r={r} />
+              <Refeicao key={r.id} r={r} aoApagar={() => void apagar(r)} />
             ))}
           </ul>
         )}
@@ -171,7 +182,7 @@ export default function Hoje() {
   );
 }
 
-function Refeicao({ r }: { r: RefeicaoResumo }) {
+function Refeicao({ r, aoApagar }: { r: RefeicaoResumo; aoApagar: () => void }) {
   const [aberta, setAberta] = useState(false);
   const itens = r.itens ?? [];
   const linha = (
@@ -181,7 +192,6 @@ function Refeicao({ r }: { r: RefeicaoResumo }) {
       <span className="vt refeicao__kcal">{Math.round(r.kcal)}</span>
     </>
   );
-  if (itens.length === 0) return <li className="refeicao">{linha}</li>;
   const idItens = `refeicao-${r.id}-itens`;
   return (
     <li className={aberta ? "refeicao refeicao--aberta" : "refeicao"}>
@@ -198,15 +208,22 @@ function Refeicao({ r }: { r: RefeicaoResumo }) {
         </span>
       </button>
       {aberta && (
-        <ul id={idItens} className="refeicao__itens">
-          {itens.map((i, n) => (
-            <li key={n}>
-              <span className="refeicao__item-nome">{i.nome}</span>
-              <span className="vt mudo">{Math.round(i.gramas)} g</span>
-              <span className="vt">{Math.round(i.kcal)}</span>
-            </li>
-          ))}
-        </ul>
+        <div id={idItens}>
+          {itens.length > 0 && (
+            <ul className="refeicao__itens">
+              {itens.map((i, n) => (
+                <li key={n}>
+                  <span className="refeicao__item-nome">{i.nome}</span>
+                  <span className="vt mudo">{Math.round(i.gramas)} g</span>
+                  <span className="vt">{Math.round(i.kcal)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="refeicao__apagar" onClick={aoApagar} aria-label={`apagar ${r.nome}`}>
+            apagar
+          </button>
+        </div>
       )}
     </li>
   );

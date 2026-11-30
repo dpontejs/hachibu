@@ -19,6 +19,9 @@ from hachibu.diario import (
     itens_da_taco,
     resumo_do_dia,
 )
+from hachibu.diario import (
+    apagar_refeicao as _apagar_refeicao,
+)
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
@@ -94,6 +97,15 @@ def registrar_refeicao(db, user_id: int, nome: str, itens: list[dict], agora: da
         "taco",
     )
     return {"id": meal_id, **{m: round(v, 1) for m, v in totais.items()}}
+
+
+def apagar_refeicao(db, user_id: int, meal_id: int) -> dict:
+    apagada = _apagar_refeicao(db, user_id, meal_id)
+    if apagada is None:
+        raise ErroFerramenta(
+            f"não há refeição #{meal_id} deste aluno. Use saldo_do_dia para ver os ids das refeições de hoje."
+        )
+    return {"apagada": apagada}
 
 
 def registrar_agua(db, user_id: int, ml: int, agora: datetime) -> dict:

@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 from hachibu.auth import UserId
@@ -134,6 +134,24 @@ def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db:
         db, user_id, _hoje(request), _agora(request).isoformat(), dados.nome, itens, totais, fonte
     )
     return {"id": meal_id}
+
+
+def apagar_refeicao(db, user_id: int, meal_id: int) -> dict | None:
+    """Apaga a refeição (os itens saem em cascata). Devolve o que foi apagado, ou None se não é do usuário."""
+    row = db.execute(
+        "SELECT id, data, nome, kcal, criado_em FROM meals WHERE id = ? AND user_id = ?", (meal_id, user_id)
+    ).fetchone()
+    if row is None:
+        return None
+    db.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
+    return dict(row)
+
+
+@router.delete("/refeicoes/{meal_id}", status_code=204)
+def delete_refeicao(meal_id: int, user_id: UserId, db: Db) -> Response:
+    if apagar_refeicao(db, user_id, meal_id) is None:
+        raise HTTPException(404, "refeicao_inexistente")
+    return Response(status_code=204)
 
 
 @router.post("/agua", status_code=201)
