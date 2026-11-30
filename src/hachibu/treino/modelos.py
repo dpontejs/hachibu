@@ -54,6 +54,29 @@ class CardioPlano(BaseModel):
     intensidade: Literal["leve", "moderada"]
 
 
+class AtividadePlano(BaseModel):
+    """Outra modalidade que o aluno pratica (jiu-jitsu, futebol, natação, dança…). Texto livre: o Hachibu não
+    prescreve o treino dela, só a encaixa na semana. Moderada ou intensa conta como dia de treino."""
+
+    model_config = ConfigDict(extra="forbid")
+    nome: str = Field(min_length=2, max_length=30)
+    duracao_min: int = Field(ge=10, le=240)
+    intensidade: Literal["leve", "moderada", "intensa"]
+
+
+NOMES_DE_NADA = {"", "-", "n/a", "na", "nenhum", "nenhuma", "descanso", "sem atividade", "nada", "none"}
+
+
+def _atividade_enchimento(atividade) -> bool:
+    """O que o Gemini manda quando é obrigado a preencher a atividade de um dia sem atividade: nome vazio
+    ou de "nada", ou duração abaixo do mínimo. Vira None (sem diferença falsa e sem derrubar a proposta)."""
+    if not isinstance(atividade, dict):
+        return False
+    nome = " ".join(str(atividade.get("nome") or "").split()).casefold().rstrip(".")
+    duracao = atividade.get("duracao_min")
+    return nome in NOMES_DE_NADA or len(nome) < 2 or not isinstance(duracao, int | float) or duracao < 10
+
+
 class DiaPlano(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -65,6 +88,9 @@ class DiaPlano(BaseModel):
         As versões são fotos imutáveis no banco, então o formato antigo precisa continuar legível.
         """
         if isinstance(dados, dict):
+            # O schema do Gemini obriga a preencher o opcional: sem nome ou sem minutos é enchimento.
+            if _atividade_enchimento(dados.get("atividade")):
+                dados = {**dados, "atividade": None}
             corrida = dados.get("corrida")
             if isinstance(corrida, dict) and corrida.get("tipo") == "recuperacao":
                 dados = {
@@ -84,6 +110,7 @@ class DiaPlano(BaseModel):
     exercicios: list[ExercicioPlano] = Field(default_factory=list, max_length=15)
     corrida: CorridaPlano | None = None
     cardio: CardioPlano | None = None
+    atividade: AtividadePlano | None = None
 
 
 class PlanoIn(BaseModel):

@@ -14,6 +14,7 @@ interface DiaResumo {
   itens: string[];
   corrida: string | null;
   cardio?: string | null;
+  atividade?: string | null;
 }
 
 /** A semana proposta em blocos: um por dia, um exercício por linha, a corrida à parte. */
@@ -25,13 +26,14 @@ function Semana({ dias }: { dias: DiaResumo[] }) {
           <h4>
             <span className="px">{d.dia.slice(0, 3).toUpperCase()}</span> {d.nome}
           </h4>
-          {(d.itens.length > 0 || d.corrida || d.cardio) && (
+          {(d.itens.length > 0 || d.corrida || d.cardio || d.atividade) && (
             <ul>
               {d.itens.map((item, i) => (
                 <li key={i}>{item}</li>
               ))}
               {d.corrida && <li className="aprovacao__corrida">{d.corrida}</li>}
               {d.cardio && <li className="aprovacao__corrida">{d.cardio}</li>}
+              {d.atividade && <li className="aprovacao__corrida">{d.atividade}</li>}
             </ul>
           )}
         </section>

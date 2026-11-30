@@ -213,6 +213,14 @@ export interface DiaTreino {
   exercicios: ExercicioDia[];
   corrida: CorridaDia | null;
   cardio?: CardioDia | null;
+  /** Outra modalidade (jiu-jitsu, futebol…): o Hachibu só a encaixa na semana. */
+  atividade?: AtividadeDia | null;
+}
+
+export interface AtividadeDia {
+  nome: string;
+  duracao_min: number;
+  intensidade: "leve" | "moderada" | "intensa";
 }
 
 export interface PlanoTreino {

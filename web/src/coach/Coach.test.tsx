@@ -805,6 +805,7 @@ describe("Coach", () => {
                     cardio: "Bicicleta leve · 20 min",
                   },
                   { dia: "terça", nome: "Descanso", itens: [], corrida: null },
+                  { dia: "quarta", nome: "Jiu-jitsu", itens: [], corrida: null, atividade: "Jiu-jitsu intensa · 60 min" },
                 ],
               },
               descricao: "Primeiro plano de treino.",
@@ -819,6 +820,7 @@ describe("Coach", () => {
     expect(within(segunda).getAllByRole("listitem")).toHaveLength(4);
     expect(within(segunda).getByText("Bicicleta leve · 20 min")).toBeInTheDocument();
     expect(within(card).getByRole("group", { name: /terça/i })).toHaveTextContent("Descanso");
+    expect(within(card).getByRole("group", { name: /quarta/i })).toHaveTextContent("Jiu-jitsu intensa · 60 min");
     expect(within(card).queryByRole("list", { name: /mudanças/i })).not.toBeInTheDocument();
   });
 

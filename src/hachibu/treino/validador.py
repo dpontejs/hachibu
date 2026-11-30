@@ -52,9 +52,19 @@ def cardio_leve(c: CardioPlano | None) -> bool:
     return c is not None and c.intensidade == "leve"
 
 
+def atividade_puxada(dia: DiaPlano) -> bool:
+    """Outra modalidade moderada ou intensa (jiu-jitsu, futebol…) é treino, não descanso."""
+    return dia.atividade is not None and dia.atividade.intensidade != "leve"
+
+
 def sem_treino_pesado(dia: DiaPlano) -> bool:
-    """Descanso ou só cardio leve (bicicleta, caminhada…): não conta como dia de treino."""
-    return not dia.exercicios and dia.corrida is None and (dia.cardio is None or cardio_leve(dia.cardio))
+    """Descanso, ou só cardio leve ou atividade leve: não conta como dia de treino."""
+    return (
+        not dia.exercicios
+        and dia.corrida is None
+        and (dia.cardio is None or cardio_leve(dia.cardio))
+        and not atividade_puxada(dia)
+    )
 
 
 # Sem minutos_cardio no perfil, o teto de uma sessão de cardio.
@@ -116,6 +126,14 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: corrida de {corrida.duracao_min} min, "
                 f"acima dos {perfil.minutos_corrida} min de corrida por sessão."
             )
+    # 3a. quem marcou "Não corro" no Perfil não recebe corrida
+    if perfil.corridas_semana == 0:
+        for dia in plano.dias:
+            if dia.corrida:
+                erros.append(
+                    f"{DIAS[dia.dia]}: o aluno não corre (Perfil: Não corro); tire a corrida. "
+                    "Se ele quiser voltar a correr, ele muda no Perfil."
+                )
     # 3b. iniciante corre pela progressão; sem tempo de corrida no perfil, teto pelo nível
     nivel_corrida = perfil.nivel_corrida or "iniciante"
     for dia in plano.dias:
@@ -139,6 +157,16 @@ def validar_plano(
         anterior_dia = plano.dias[(dia.dia - 1) % 7]
         if corrida and corrida.tipo in ("intervalado", "longao") and perna_pesada(anterior_dia):
             erros.append(f"{DIAS[dia.dia]}: {corrida.tipo} no dia seguinte a um treino pesado de perna.")
+        if (
+            corrida
+            and corrida.tipo in ("intervalado", "longao")
+            and anterior_dia.atividade
+            and anterior_dia.atividade.intensidade == "intensa"
+        ):
+            erros.append(
+                f"{DIAS[dia.dia]}: {corrida.tipo} no dia seguinte a uma atividade intensa "
+                f"({anterior_dia.atividade.nome})."
+            )
         if dia.cardio and dia.cardio.intensidade == "moderada" and perna_pesada(anterior_dia):
             erros.append(f"{DIAS[dia.dia]}: cardio moderado no dia seguinte a um treino pesado de perna.")
     # 8. intervalado e longão (os treinos duros de corrida) nunca em dias seguidos

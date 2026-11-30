@@ -195,6 +195,22 @@ describe("Treino", () => {
     expect(within(hoje).getByText(/bicicleta leve · 20 min/i)).toBeInTheDocument();
   });
 
+  it("dia de outra modalidade mostra a atividade, e não descanso", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
+    const dias = PLANO.dias.map((d) =>
+      d.dia === 0
+        ? { dia: 0, nome: "Jiu-jitsu", exercicios: [], corrida: null, atividade: { nome: "Jiu-jitsu", duracao_min: 60, intensidade: "intensa" } }
+        : d,
+    );
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias }) : undefined));
+    renderTreino();
+    const hoje = await screen.findByRole("region", { name: /hoje/i });
+    expect(within(hoje).getByText(/jiu-jitsu intensa · 60 min/i)).toBeInTheDocument();
+    expect(within(hoje).queryByText(/dia de descanso/i)).not.toBeInTheDocument();
+    const semana = screen.getByRole("list", { name: /semana/i });
+    expect(within(semana).getAllByText(/jiu-jitsu intensa · 60 min/i).length).toBeGreaterThan(0);
+  });
+
   it("iniciar o treino de hoje abre a sessão", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
     const chamadas = servidor((u, init) => {
