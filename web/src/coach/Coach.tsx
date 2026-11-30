@@ -219,7 +219,7 @@ const FORA_MS = 20_000; // voltou do segundo plano e o stream está mudo há mai
 
 /**
  * O coach: o mesmo componente no painel do desktop e em /coach no celular.
- * A conversa vive no servidor; aqui só fica o `thread_id` (localStorage).
+ * A conversa vive no servidor; aqui só fica o `thread_id` (sessionStorage: some quando o app fecha).
  */
 export default function Coach({
   abrirCamera = false,

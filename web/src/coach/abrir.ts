@@ -50,9 +50,15 @@ export function abrirCoachCom(texto: string, navegar: (para: string) => void): v
   else navegar(`/coach?msg=${encodeURIComponent(texto)}`);
 }
 
+/**
+ * A conversa em andamento vale enquanto o app está aberto (trocar de aba ou recarregar continua nela). Fechou
+ * o app, a próxima abertura começa uma conversa nova, como no Claude e no Gemini; as anteriores ficam em
+ * CONVERSAS. Por isso o id fica no sessionStorage, que o navegador apaga quando o app fecha.
+ */
 export function lerThread(): string | null {
   try {
-    return localStorage.getItem(CHAVE_THREAD);
+    localStorage.removeItem(CHAVE_THREAD); // versões antigas guardavam aqui, para sempre
+    return sessionStorage.getItem(CHAVE_THREAD);
   } catch {
     return null;
   }
@@ -60,8 +66,8 @@ export function lerThread(): string | null {
 
 export function gravarThread(id: string | null): void {
   try {
-    if (id) localStorage.setItem(CHAVE_THREAD, id);
-    else localStorage.removeItem(CHAVE_THREAD);
+    if (id) sessionStorage.setItem(CHAVE_THREAD, id);
+    else sessionStorage.removeItem(CHAVE_THREAD);
   } catch {
     /* modo privado: a conversa só não sobrevive ao recarregar */
   }
