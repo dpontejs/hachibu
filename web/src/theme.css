@@ -2765,3 +2765,68 @@ input[type="number"] {
   margin: 0;
   font-size: 14px;
 }
+
+/* Registro da corrida e do cardio no HOJE */
+.treino__registrar {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.treino__registro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.treino__registro p {
+  margin: 0;
+}
+.treino__registro-linha {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.treino__esforco {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.treino__esforco legend {
+  margin-bottom: 6px;
+}
+.treino__esforco-op {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px; /* alvo de toque no iPhone */
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  font-family: var(--f-num);
+  font-size: 22px;
+  cursor: pointer;
+}
+.treino__esforco-op input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.treino__esforco-op--on {
+  border-color: var(--acento);
+  background: var(--acento-fundo);
+}
+.treino__esforco-op:focus-within {
+  box-shadow: 0 0 0 3px var(--acento-fundo);
+}
+.treino__progresso {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--acento);
+  background: var(--acento-fundo);
+}
+.treino__registro .treino__livre {
+  align-self: flex-start;
+  padding-left: 0;
+}

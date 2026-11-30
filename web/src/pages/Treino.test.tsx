@@ -230,7 +230,7 @@ describe("Treino", () => {
     servidor((u) => {
       if (u === "/api/plano") return json(PLANO);
       if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
-      if (u.startsWith("/api/sessoes?")) return json([{ id: 1, data: "2026-11-30", nome: "Corpo inteiro A", plano_dia: 0, local: null, series: 12 }]);
+      if (u.startsWith("/api/sessoes?")) return json([{ id: 1, data: "2026-11-30", nome: "Corpo inteiro A", tipo: "musculacao", plano_dia: 0, local: null, series: 12 }]);
     });
     renderTreino();
     const hoje = await screen.findByRole("region", { name: /hoje/i });
@@ -267,12 +267,128 @@ describe("Treino", () => {
     servidor((u) => {
       if (u === "/api/plano") return json(PLANO);
       if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
-      if (u.startsWith("/api/sessoes?")) return json([{ id: 1, data: "2026-11-30", nome: "Corpo inteiro A", plano_dia: 0, local: null, series: 0 }]);
+      if (u.startsWith("/api/sessoes?")) return json([{ id: 1, data: "2026-11-30", nome: "Corpo inteiro A", tipo: "musculacao", plano_dia: 0, local: null, series: 0 }]);
     });
     renderTreino();
     const hoje = await screen.findByRole("region", { name: /hoje/i });
     await new Promise((r) => setTimeout(r, 20));
     expect(within(hoje).queryByText(/feito/i)).not.toBeInTheDocument();
   });
-});
+  describe("registro da corrida e do cardio", () => {
+    const SEGUNDA = new Date("2026-11-30T10:00:00");
+    const CORRIDA_FEITA = {
+      id: 7,
+      tipo: "corrida",
+      data: "2026-11-30",
+      nome: "Corrida",
+      plano_dia: 0,
+      local: null,
+      series: 0,
+      duracao_min: 26,
+      distancia_km: 3.2,
+      esforco: 6,
+      modalidade: null,
+    };
 
+    function comRegistro(resposta: unknown, feitas: unknown[] = []) {
+      return servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json(feitas);
+        if ((u === "/api/corridas" || u === "/api/cardios") && init?.method === "POST") return json(resposta);
+      });
+    }
+
+    it("registra a corrida de hoje com o esforço e mostra o avanço da semana", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      const chamadas = comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 2, evento: "avancou", faltam: 3 } });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
+      expect(within(hoje).getByLabelText(/minutos/i)).toHaveValue(26);
+      await user.click(within(hoje).getByRole("radio", { name: "6" }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar corrida/i }));
+      const post = chamadas.find((c) => c.url === "/api/corridas")!;
+      expect(JSON.parse(String(post.init!.body))).toEqual({ duracao_min: 26, esforco: 6, plano_dia: 0 });
+      expect(await within(hoje).findByText(/semana 2 liberada/i)).toBeInTheDocument();
+      await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(2));
+    });
+
+    it("sem esforço escolhido não salva", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      comRegistro({});
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
+      expect(within(hoje).getByRole("button", { name: /salvar corrida/i })).toBeDisabled();
+    });
+
+    it("distância com vírgula vai em km", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      const chamadas = comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 1, evento: null, faltam: 2 } });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
+      await user.type(within(hoje).getByLabelText(/distância/i), "3,2");
+      await user.click(within(hoje).getByRole("radio", { name: "5" }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar corrida/i }));
+      const post = chamadas.find((c) => c.url === "/api/corridas")!;
+      expect(JSON.parse(String(post.init!.body)).distancia_km).toBe(3.2);
+      expect(await within(hoje).findByText(/faltam 2 corridas/i)).toBeInTheDocument();
+    });
+
+    it("semana repetida é explicada sem tom de fracasso", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 1, evento: "repetiu", faltam: 3 } });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
+      await user.click(within(hoje).getByRole("radio", { name: "9" }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar corrida/i }));
+      expect(await within(hoje).findByText(/repetir a semana 1/i)).toBeInTheDocument();
+    });
+
+    it("corrida já registrada hoje aparece feita, sem o botão", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      comRegistro({}, [CORRIDA_FEITA]);
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText(/26 min · esforço 6 · 3,2 km/)).toBeInTheDocument();
+      expect(within(hoje).queryByRole("button", { name: /registrar corrida/i })).not.toBeInTheDocument();
+    });
+
+    it("registra o cardio do dia com os minutos do plano", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      const dias = PLANO.dias.map((d) =>
+        d.dia === 0 ? { ...d, cardio: { modalidade: "bicicleta", duracao_min: 20, intensidade: "leve" } } : d,
+      );
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json({ ...PLANO, dias });
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/cardios" && init?.method === "POST") return json({ sessao: { id: 3 } });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar cardio/i }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar cardio/i }));
+      const post = chamadas.find((c) => c.url === "/api/cardios")!;
+      expect(JSON.parse(String(post.init!.body))).toEqual({ modalidade: "bicicleta", duracao_min: 20, plano_dia: 0 });
+    });
+
+    it("progressão concluída aparece no topo", async () => {
+      servidor((u) =>
+        u === "/api/plano"
+          ? json({ ...PLANO, semana_corrida: 10, progressao: { semana: 10, faltam: 0, concluida: true } })
+          : undefined,
+      );
+      renderTreino();
+      expect(await screen.findByText(/progressão concluída/i)).toBeInTheDocument();
+    });
+  });
+});
