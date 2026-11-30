@@ -117,4 +117,6 @@ def test_modelo_real_tem_timeout_e_poucas_tentativas(settings):
     from hachibu.app import _modelo_coach
 
     m = _modelo_coach(replace(settings, gemini_api_key="chave-falsa"))
-    assert m.timeout == 30 and m.max_retries == 2
+    # O timeout vira o prazo do lado do Gemini (504 DEADLINE_EXCEEDED): 30 s cortava a resposta que reescreve
+    # o plano inteiro. Uma tentativa só, para a decisão (JSON, sem batidas) caber nos ~60 s do iPhone.
+    assert m.timeout == 55 and m.max_retries == 1

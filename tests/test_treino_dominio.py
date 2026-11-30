@@ -155,8 +155,12 @@ def test_todo_perfil_razoavel_gera_plano_valido(
 
 
 def corredor(**mudancas) -> PerfilIn:
-    """Perfil de quem já corre: as corridas fixas dos testes do validador não precisam da progressão."""
-    return perfil(**{"nivel_corrida": "intermediario", **mudancas})
+    """Perfil de quem já corre: as corridas fixas dos testes do validador não precisam da progressão.
+
+    15 min de musculação: os dias de exemplo (perna com 2 exercícios, ~15 min) testam outras regras e não
+    devem esbarrar no piso de tempo, que tem os testes próprios.
+    """
+    return perfil(**{"nivel_corrida": "intermediario", "minutos_sessao": 15, **mudancas})
 
 
 # ---------- validador ----------
@@ -363,18 +367,22 @@ def cardio(dia: int, intensidade="leve", minutos=30, modalidade="bicicleta") -> 
     return DiaPlano(dia=dia, nome="Cardio", cardio=c)
 
 
-def test_com_minutos_de_cardio_o_rascunho_poe_cardio_leve_todo_dia():
+def test_com_minutos_de_cardio_o_rascunho_poe_cardio_leve_nos_dias_sem_corrida():
     p = perfil(minutos_cardio=20)
     plano, pontos = gerar_plano_base(p)
-    assert all(d.cardio and d.cardio.intensidade == "leve" and d.cardio.duracao_min == 20 for d in plano.dias)
-    assert all(d.cardio.modalidade == "bicicleta" for d in plano.dias)
+    sem_corrida = [d for d in plano.dias if d.corrida is None]
+    assert all(d.cardio is None for d in plano.dias if d.corrida)
+    assert all(
+        d.cardio and d.cardio.intensidade == "leve" and d.cardio.duracao_min == 20 for d in sem_corrida
+    )
+    assert all(d.cardio.modalidade == "bicicleta" for d in sem_corrida)
     assert any("cardio" in a for a in pontos)
     assert validar_plano(plano, p) == []
 
 
 def test_cardio_em_casa_vira_caminhada():
     plano = plano_base(perfil(minutos_cardio=20, equipamento="peso_corporal"))
-    assert {d.cardio.modalidade for d in plano.dias} == {"caminhada"}
+    assert {d.cardio.modalidade for d in plano.dias if d.cardio} == {"caminhada"}
 
 
 def test_sem_minutos_de_cardio_e_objetivo_perder_vira_pergunta():
@@ -514,3 +522,60 @@ def test_rascunho_de_quem_nao_corre_nao_fala_de_corrida():
 def test_enchimento_plausivel_do_gemini_vira_nenhuma(atividade):
     d = DiaPlano.model_validate({"dia": 0, "nome": "Descanso", "atividade": atividade})
     assert d.atividade is None
+
+
+# ---------- cardio fora dos dias de corrida e piso da musculação ----------
+
+
+@pytest.mark.parametrize("quando", ["mesmo_dia", "dias_separados"])
+def test_rascunho_poe_cardio_so_nos_dias_sem_corrida(quando):
+    # Ex.: 4 corridas e bicicleta nos outros 3 dias. Cardio e corrida no mesmo dia não fazem sentido.
+    p = perfil(
+        dias_semana=5,
+        corridas_semana=4,
+        corrida_quando=quando,
+        minutos_cardio=30,
+        nivel_corrida="intermediario",
+    )
+    plano, pontos = gerar_plano_base(p)
+    corrida = [d.dia for d in plano.dias if d.corrida]
+    cardio = [d.dia for d in plano.dias if d.cardio]
+    assert corrida and not set(corrida) & set(cardio)
+    assert sorted(corrida + cardio) == list(range(7))
+    assert any("dias sem corrida" in ponto for ponto in pontos)
+
+
+def test_validador_recusa_cardio_no_dia_da_corrida():
+    dia = corrida(1)
+    dia.cardio = CardioPlano(modalidade="bicicleta", duracao_min=30, intensidade="leve")
+    assert any(
+        "cardio" in e and "corrida" in e for e in validar_plano(plano_de(dia), corredor(minutos_cardio=30))
+    )
+
+
+def test_validador_recusa_musculacao_muito_abaixo_do_tempo():
+    # 3 exercícios de 3 séries (~20 min) para quem tem 45 min: o coach cortou demais.
+    curto = DiaPlano(
+        dia=0,
+        nome="Superior",
+        exercicios=[
+            ExercicioPlano(exercicio_id=e, series=3, reps_min=8, reps_max=12)
+            for e in ("supino_reto", "remada_curvada", "desenvolvimento_barra")
+        ],
+    )
+    erros = validar_plano(plano_de(curto), corredor(minutos_sessao=45))
+    assert any("abaixo" in e and "45 min" in e for e in erros)
+    # Para quem tem 20 min, o mesmo dia (~20 min) está certo: o piso é 80% do tempo do perfil.
+    assert validar_plano(plano_de(curto), corredor(minutos_sessao=20)) == []
+
+
+@pytest.mark.parametrize("minutos", [30, 45, 60, 90])
+@pytest.mark.parametrize("nivel", ["iniciante", "intermediario", "avancado"])
+def test_rascunho_preenche_o_tempo_da_musculacao(minutos, nivel):
+    from hachibu.treino.validador import minutos_musculacao, piso_musculacao
+
+    p = perfil(minutos_sessao=minutos, nivel=nivel, dias_semana=4, corridas_semana=0)
+    plano, _ = gerar_plano_base(p)
+    for dia in plano.dias:
+        if dia.exercicios:
+            assert minutos_musculacao(dia) >= piso_musculacao(p, 4), (dia.nome, minutos_musculacao(dia))

@@ -12,6 +12,11 @@ from hachibu.treino.progressao import corrida_da_semana
 
 SEGUNDOS_POR_SERIE = 40
 TOLERANCIA_DURACAO = 1.15
+# Piso da musculação: 80% do tempo do perfil, até 45 min por dia e 3 h na semana. Acima disso o limite é o
+# volume (25 séries por grupo): com mais dias, cada sessão pode ser mais curta.
+PISO_MUSCULACAO = 0.80
+PISO_MUSCULACAO_MAX_MIN = 45
+PISO_MUSCULACAO_SEMANA_MIN = 180
 SERIES_PERNA_PESADA = 6
 MAX_SERIES_GRUPO = 25
 AUMENTO_MAXIMO_CORRIDA = 1.10
@@ -24,6 +29,15 @@ def corrida_efetiva(corrida: CorridaPlano | None, semana_corrida: int) -> Corrid
     if corrida is not None and corrida.progressao:
         return corrida_da_semana(semana_corrida)
     return corrida
+
+
+def piso_musculacao(perfil: PerfilIn, dias_musculacao: int) -> float:
+    """Minutos mínimos de um dia de musculação: o coach não corta o treino de quem tem tempo."""
+    return min(
+        perfil.minutos_sessao * PISO_MUSCULACAO,
+        PISO_MUSCULACAO_MAX_MIN,
+        PISO_MUSCULACAO_SEMANA_MIN / max(dias_musculacao, 1),
+    )
 
 
 def minutos_musculacao(dia: DiaPlano) -> float:
@@ -98,6 +112,7 @@ def validar_plano(
             f"o plano usa {len(treino)} dias, mas o aluno tem {perfil.dias_semana} dias disponíveis."
         )
     # 3. duração: musculação contra minutos_sessao; corrida contra minutos_corrida (quando informado)
+    piso = piso_musculacao(perfil, sum(1 for d in plano.dias if d.exercicios))
     for dia in plano.dias:
         musc = minutos_musculacao(dia)
         if dia.exercicios and musc > perfil.minutos_sessao * TOLERANCIA_DURACAO:
@@ -105,7 +120,18 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, "
                 f"acima dos {perfil.minutos_sessao} min por sessão."
             )
+        if dia.exercicios and musc < piso:
+            erros.append(
+                f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, muito abaixo dos "
+                f"{perfil.minutos_sessao} min por sessão (mínimo {piso:.0f} min). "
+                "O tempo do perfil é só da musculação: corrida e cardio têm tempo próprio. "
+                "Use o tempo com exercícios e séries; para treinos mais curtos, o aluno muda o Perfil."
+            )
         corrida = corrida_efetiva(dia.corrida, semana_corrida)
+        if dia.cardio and dia.corrida:
+            erros.append(
+                f"{DIAS[dia.dia]}: cardio e corrida no mesmo dia. O cardio fica nos dias sem corrida."
+            )
         if dia.cardio:
             teto = perfil.minutos_cardio * TOLERANCIA_DURACAO if perfil.minutos_cardio else TETO_CARDIO_MIN
             if dia.cardio.duracao_min > teto:

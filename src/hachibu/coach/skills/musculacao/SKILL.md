@@ -21,10 +21,12 @@ description: treino de força, volume por grupo muscular, substituição de exer
 - Fica no campo `cardio` do dia: modalidade (bicicleta, elíptico, caminhada, escada, remo), minutos e
   intensidade (leve ou moderada). É separado da corrida e da musculação, com o tempo próprio do perfil
   (`minutos_cardio`).
-- Leve (dá para conversar, esforço 2–4) pode ser todo dia, inclusive no descanso: ajuda na perda de peso, no
-  condicionamento e na recuperação, sem atrapalhar a musculação. Moderado conta como dia de treino e não vai
-  no dia seguinte a um treino pesado de perna.
-- Pergunte a preferência: todo dia ou alternado, qual modalidade, quanto tempo.
+- Fica só nos dias **sem corrida** (o sistema recusa os dois no mesmo dia). Ex.: quem corre 4 dias faz a
+  bicicleta nos outros 3.
+- Leve (dá para conversar, esforço 2–4) pode ir em qualquer dia sem corrida, inclusive no descanso: ajuda na
+  perda de peso, no condicionamento e na recuperação, sem atrapalhar a musculação. Moderado conta como dia
+  de treino e não vai no dia seguinte a um treino pesado de perna.
+- Pergunte a preferência: em quais dias, qual modalidade, quanto tempo.
 
 ## Substituições equivalentes
 Troque por um exercício do **mesmo padrão de movimento e grupo**, respeitando o equipamento do perfil:
@@ -35,7 +37,13 @@ Troque por um exercício do **mesmo padrão de movimento e grupo**, respeitando 
 - Desenvolvimento ↔ desenvolvimento com halteres ↔ flexão pike.
 Se o aluno relatar dor, não insista no movimento: proponha uma variação sem dor e sugira avaliação se persistir.
 
-## Pouco tempo no dia
+## Tempo da sessão
+- Os minutos por sessão do perfil são **só da musculação**: corrida e cardio têm tempo próprio e não
+  descontam dele. Use esse tempo: o sistema recusa um dia de musculação muito abaixo dele (cerca de 80%).
+  O rascunho já preenche o tempo; não corte exercícios dele sem o aluno pedir.
+
+## Pouco tempo no dia (quando o aluno pede um treino mais curto)
+- Se for para sempre, o aluno muda os minutos no Perfil; se for só hoje, ajuste a conversa, não o plano.
 - Mantenha os compostos principais e corte os acessórios.
 - Use bi-sets de grupos antagonistas (ex.: empurrar + puxar) para economizar descanso.
 - Com 30 min: 3 a 4 exercícios compostos, 2 a 3 séries cada.
