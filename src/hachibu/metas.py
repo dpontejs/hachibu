@@ -10,6 +10,17 @@ GORDURA_G_POR_KG = 0.8
 AGUA_ML_POR_KG = 35
 PISO_KCAL = {"M": 1500, "F": 1200}
 
+# Fator do dia a dia, fora do treino (gasto/taxa basal). FAO/OMS/ONU 2001, cap. 5: o estilo de vida
+# sedentário vai de 1,40 a 1,69 (escritório ≈ 1,53). Usamos o piso de cada faixa: o treino entra à parte.
+FATOR_DIA_A_DIA = {"sentado": 1.4, "em_pe": 1.6, "fisico": 1.8}
+# METs do 2024 Adult Compendium of Physical Activities.
+MET_MUSCULACAO = 3.5  # 02054: vários exercícios, 8-15 repetições (o descanso entre séries pesa)
+MET_CORRIDA = {"iniciante": 6.0, "intermediario": 8.5, "avancado": 9.3}  # 12010, 12030, 12050
+MET_CARDIO_LEVE = 4.0  # 01214: bicicleta ergométrica, 50 W, leve
+# Sem preferências de corrida, o mesmo padrão do rascunho do plano: 3 corridas de iniciante.
+CORRIDAS_PADRAO = 3
+MINUTOS_CORRIDA_PADRAO = 30
+
 
 class PerfilIn(BaseModel):
     sexo: Literal["M", "F"]
@@ -21,6 +32,8 @@ class PerfilIn(BaseModel):
     dias_semana: int = Field(ge=1, le=7)
     minutos_sessao: int = Field(ge=15, le=180)
     equipamento: Literal["academia", "casa_halteres", "peso_corporal"]
+    # Fora do treino: define o fator do dia a dia (o treino é somado à parte).
+    atividade_diaria: Literal["sentado", "em_pe", "fisico"]
     # Opcionais. condicoes_saude é dado sensível: nunca vai para logs.
     percentual_gordura: float | None = Field(default=None, ge=3, le=60)
     cintura_cm: float | None = Field(default=None, ge=40, le=200)
@@ -52,7 +65,9 @@ class Metas(BaseModel):
 class Diagnostico(BaseModel):
     tmb: int
     formula: Literal["mifflin-st-jeor", "katch-mcardle"]
+    # Fator do dia a dia (fora do treino) e gasto médio dos treinos por dia, somados no gasto diário.
     fator_atividade: float
+    gasto_treinos: int
     gasto_diario: int
     # Diferença em kcal entre a meta e o gasto diário: negativo é déficit, positivo é superávit.
     ajuste_objetivo: int
@@ -60,14 +75,6 @@ class Diagnostico(BaseModel):
     alerta_cintura: bool
     abaixo_do_piso: bool
     metas: Metas
-
-
-def _fator_atividade(dias: int) -> float:
-    if dias <= 2:
-        return 1.375
-    if dias <= 4:
-        return 1.55
-    return 1.725
 
 
 def taxa_metabolica_basal(p: PerfilIn) -> float:
@@ -79,8 +86,26 @@ def taxa_metabolica_basal(p: PerfilIn) -> float:
     return 10 * p.peso_kg + 6.25 * p.altura_cm - 5 * p.idade + (5 if p.sexo == "M" else -161)
 
 
+def _kcal_por_semana(met: float, peso_kg: float, minutos: float) -> float:
+    # MET líquido (MET − 1): o repouso já está na taxa basal × fator do dia a dia.
+    return (met - 1) * peso_kg * minutos / 60
+
+
+def gasto_treinos(p: PerfilIn) -> float:
+    """Gasto médio por dia de musculação, corrida e cardio leve, pelo que o aluno informou no perfil."""
+    semana = _kcal_por_semana(MET_MUSCULACAO, p.peso_kg, p.dias_semana * p.minutos_sessao)
+    corridas = CORRIDAS_PADRAO if p.corridas_semana is None else p.corridas_semana
+    if corridas:
+        met = MET_CORRIDA[p.nivel_corrida or "iniciante"]
+        semana += _kcal_por_semana(met, p.peso_kg, corridas * (p.minutos_corrida or MINUTOS_CORRIDA_PADRAO))
+    if p.minutos_cardio:
+        # O rascunho do plano põe o cardio leve todos os dias.
+        semana += _kcal_por_semana(MET_CARDIO_LEVE, p.peso_kg, 7 * p.minutos_cardio)
+    return semana / 7
+
+
 def gasto_diario(p: PerfilIn) -> float:
-    return taxa_metabolica_basal(p) * _fator_atividade(p.dias_semana)
+    return taxa_metabolica_basal(p) * FATOR_DIA_A_DIA[p.atividade_diaria] + gasto_treinos(p)
 
 
 def calcular_metas(p: PerfilIn) -> Metas:
@@ -115,7 +140,8 @@ def diagnostico(p: PerfilIn) -> Diagnostico:
     return Diagnostico(
         tmb=round(taxa_metabolica_basal(p)),
         formula="katch-mcardle" if p.percentual_gordura is not None else "mifflin-st-jeor",
-        fator_atividade=_fator_atividade(p.dias_semana),
+        fator_atividade=FATOR_DIA_A_DIA[p.atividade_diaria],
+        gasto_treinos=round(gasto_treinos(p)),
         gasto_diario=round(gasto_diario(p)),
         ajuste_objetivo=metas.kcal - round(gasto_diario(p)),
         relacao_cintura_altura=rca,

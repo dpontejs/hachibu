@@ -291,6 +291,24 @@ select {
   resize: vertical;
   min-height: 76px;
 }
+/* Número com a unidade dentro do campo (Perfil). */
+.campo__caixa {
+  position: relative;
+  display: block;
+}
+.campo__caixa input {
+  min-height: 44px;
+  padding-right: 44px;
+}
+.campo__unidade {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 18px;
+  color: var(--mudo);
+  pointer-events: none;
+}
 .campo--num input {
   font-family: var(--f-num);
   font-size: 22px;
@@ -314,31 +332,32 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
+/* Escolhas do Perfil: um padrão só. Colunas iguais (o componente define quantas), 44 px de toque. */
 .escolha {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.escolha--compacta {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
 }
 .escolha__op {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   border: 1px solid var(--trilho);
   border-radius: var(--raio-p);
-  padding: 8px 12px;
+  padding: 6px 4px;
   font-size: 14px;
+  line-height: 1.2;
   cursor: pointer;
   user-select: none;
   text-align: center;
 }
-.escolha--compacta .escolha__op {
-  padding: 4px 0;
-}
-.escolha--compacta .vt {
+.escolha--num .vt {
   font-size: 24px;
-  line-height: 1.1;
+  line-height: 1;
+}
+.escolha[aria-invalid="true"] .escolha__op {
+  border-color: var(--prot);
 }
 .escolha__op input {
   position: absolute;
@@ -741,14 +760,51 @@ input[type="number"] {
   float: left; /* coloca a legenda dentro do fluxo do flex */
   margin-bottom: 2px;
 }
-.grupo--opcional {
-  border: 1px dashed var(--trilho);
-  border-radius: var(--raio);
-  padding: 14px;
+/* Grupo opcional recolhido: o resumo mostra o que já foi preenchido. */
+.recolhivel {
+  border-top: 1px solid var(--linha);
+  padding-top: 6px;
 }
-.grupo__nota {
-  font-size: 12px;
-  margin-top: -8px;
+.recolhivel__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.recolhivel__topo::-webkit-details-marker {
+  display: none;
+}
+.recolhivel__topo::after {
+  content: "+";
+  font-family: var(--f-num);
+  font-size: 24px;
+  margin-left: auto;
+  color: var(--mudo);
+  order: 1;
+}
+.recolhivel[open] .recolhivel__topo::after {
+  content: "−";
+}
+.recolhivel__resumo {
+  order: 2;
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.recolhivel__corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 0 4px;
+}
+.etiqueta-opcional {
+  font-size: 7px;
+  color: var(--mudo);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 3px 5px;
 }
 .perfil__acoes .botao {
   width: 100%;

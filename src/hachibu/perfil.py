@@ -9,6 +9,8 @@ from hachibu.metas import Diagnostico, Metas, PerfilIn, calcular_metas, diagnost
 router = APIRouter(prefix="/api")
 
 CAMPOS = list(PerfilIn.model_fields)
+# Perfil gravado antes da migração 011 (sem atividade_diaria) conta como não preenchido.
+COMPLETO = "atividade_diaria IS NOT NULL"
 
 
 def ler_metas(db, user_id: int) -> Metas | None:
@@ -45,14 +47,18 @@ def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
 
 @router.get("/perfil")
 def obter_perfil(user_id: UserId, db: Db) -> dict:
-    row = db.execute(f"SELECT {', '.join(CAMPOS)} FROM profiles WHERE user_id = ?", (user_id,)).fetchone()
+    row = db.execute(
+        f"SELECT {', '.join(CAMPOS)} FROM profiles WHERE user_id = ? AND {COMPLETO}", (user_id,)
+    ).fetchone()
     if row is None:
         raise HTTPException(404, "perfil_inexistente")
     return {"perfil": dict(row), "metas": ler_metas(db, user_id).model_dump()}
 
 
 def ler_perfil(db, user_id: int) -> PerfilIn | None:
-    row = db.execute(f"SELECT {', '.join(CAMPOS)} FROM profiles WHERE user_id = ?", (user_id,)).fetchone()
+    row = db.execute(
+        f"SELECT {', '.join(CAMPOS)} FROM profiles WHERE user_id = ? AND {COMPLETO}", (user_id,)
+    ).fetchone()
     return PerfilIn(**dict(row)) if row else None
 
 

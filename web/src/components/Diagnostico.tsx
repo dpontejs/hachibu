@@ -79,9 +79,10 @@ export default function Diagnostico({ dados }: { dados: DadosDiagnostico }) {
         <Linha
           rotulo="GASTO"
           valor={<Num n={Math.round(dados.gasto_diario)} unidade="kcal" />}
-          extra={`× ${decimal(dados.fator_atividade)}`}
+          extra={`× ${decimal(dados.fator_atividade)} + ${Math.round(dados.gasto_treinos)} kcal`}
         >
-          A TMB vezes o fator de atividade, que sai dos seus dias de treino.
+          A TMB vezes o fator do seu dia fora do treino, mais o gasto médio por dia dos treinos (musculação,
+          corrida e cardio que você informou).
         </Linha>
         <Linha rotulo="AJUSTE" valor={<Num n={comSinal(dados.ajuste_objetivo)} unidade="kcal" />}>
           {explicarAjuste(dados.ajuste_objetivo, dados.metas.origem)}

@@ -5,7 +5,7 @@ def test_put_perfil_grava_metas(make_user):
     c = make_user()
     r = c.put("/api/perfil", json=BASE)
     assert r.status_code == 200
-    assert r.json()["metas"]["kcal"] == 2759
+    assert r.json()["metas"]["kcal"] == 2692
     g = c.get("/api/perfil")
     assert g.status_code == 200
     assert g.json()["perfil"]["peso_kg"] == 80
@@ -28,7 +28,7 @@ def test_perfil_com_opcionais(make_user):
             "condicoes_saude": "dor no joelho esquerdo",
         },
     )
-    assert r.json()["metas"]["kcal"] == 2850
+    assert r.json()["metas"]["kcal"] == 2774
     assert c.get("/api/perfil").json()["perfil"]["condicoes_saude"] == "dor no joelho esquerdo"
 
 

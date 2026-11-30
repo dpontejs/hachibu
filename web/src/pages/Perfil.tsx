@@ -4,6 +4,8 @@ import {
   api,
   ApiError,
   mensagemDeErro,
+  type AtividadeDiaria,
+  type CorridaQuando,
   type Diagnostico as DadosDiagnostico,
   type Equipamento,
   type Metas,
@@ -11,11 +13,12 @@ import {
   type Objetivo,
   type Perfil as DadosPerfil,
   type Sexo,
-  type CorridaQuando,
 } from "../api";
 import Diagnostico from "../components/Diagnostico";
 import Memorias from "../components/Memorias";
 import { litros, rotuloOrigem } from "../formato";
+
+type SimNao = "sim" | "nao" | "";
 
 interface Form {
   sexo: Sexo | "";
@@ -27,6 +30,16 @@ interface Form {
   dias_semana: string;
   minutos_sessao: string;
   equipamento: Equipamento | "";
+  atividade_diaria: AtividadeDiaria | "";
+  /** "Você corre?": separado de corridas_semana, que fica guardado na tela para quem voltar ao "Sim". */
+  corre: SimNao;
+  nivel_corrida: Nivel | "";
+  corrida_quando: CorridaQuando | "";
+  corridas_semana: string;
+  minutos_corrida: string;
+  /** "Faz cardio leve?": o "Não" manda minutos_cardio null, mesmo com minutos digitados antes. */
+  cardio: SimNao;
+  minutos_cardio: string;
   percentual_gordura: string;
   cintura_cm: string;
   condicoes_saude: string;
@@ -34,11 +47,6 @@ interface Form {
   meta_profissional_proteina_g: string;
   meta_profissional_carbo_g: string;
   meta_profissional_gordura_g: string;
-  nivel_corrida: Nivel | "";
-  corrida_quando: CorridaQuando | "";
-  corridas_semana: string;
-  minutos_corrida: string;
-  minutos_cardio: string;
 }
 
 const VAZIO: Form = {
@@ -51,6 +59,14 @@ const VAZIO: Form = {
   dias_semana: "",
   minutos_sessao: "",
   equipamento: "",
+  atividade_diaria: "",
+  corre: "",
+  nivel_corrida: "",
+  corrida_quando: "",
+  corridas_semana: "",
+  minutos_corrida: "",
+  cardio: "",
+  minutos_cardio: "",
   percentual_gordura: "",
   cintura_cm: "",
   condicoes_saude: "",
@@ -58,15 +74,11 @@ const VAZIO: Form = {
   meta_profissional_proteina_g: "",
   meta_profissional_carbo_g: "",
   meta_profissional_gordura_g: "",
-  nivel_corrida: "",
-  corrida_quando: "",
-  corridas_semana: "",
-  minutos_corrida: "",
-  minutos_cardio: "",
 };
 
 function deApi(p: DadosPerfil): Form {
   const s = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
+  const corridas = p.corridas_semana ?? null;
   return {
     sexo: p.sexo,
     idade: s(p.idade),
@@ -77,6 +89,15 @@ function deApi(p: DadosPerfil): Form {
     dias_semana: s(p.dias_semana),
     minutos_sessao: s(p.minutos_sessao),
     equipamento: p.equipamento,
+    atividade_diaria: p.atividade_diaria ?? "",
+    // Sem o número de corridas, a pergunta fica sem resposta (nada é presumido).
+    corre: corridas === null ? "" : corridas === 0 ? "nao" : "sim",
+    nivel_corrida: p.nivel_corrida ?? "",
+    corrida_quando: p.corrida_quando ?? "",
+    corridas_semana: corridas ? String(corridas) : "",
+    minutos_corrida: s(p.minutos_corrida),
+    cardio: p.minutos_cardio ? "sim" : "nao",
+    minutos_cardio: s(p.minutos_cardio),
     percentual_gordura: s(p.percentual_gordura),
     cintura_cm: s(p.cintura_cm),
     condicoes_saude: p.condicoes_saude ?? "",
@@ -84,17 +105,12 @@ function deApi(p: DadosPerfil): Form {
     meta_profissional_proteina_g: s(p.meta_profissional_proteina_g),
     meta_profissional_carbo_g: s(p.meta_profissional_carbo_g),
     meta_profissional_gordura_g: s(p.meta_profissional_gordura_g),
-    nivel_corrida: p.nivel_corrida ?? "",
-    corrida_quando: p.corrida_quando ?? "",
-    corridas_semana: s(p.corridas_semana),
-    minutos_corrida: s(p.minutos_corrida),
-    minutos_cardio: s(p.minutos_cardio),
   };
 }
 
 function paraApi(f: Form): DadosPerfil {
   const opcional = (v: string) => (v.trim() === "" ? null : Number(v));
-  const naoCorre = f.corridas_semana === "0";
+  const corre = f.corre === "sim";
   return {
     sexo: f.sexo as Sexo,
     idade: Number(f.idade),
@@ -105,6 +121,13 @@ function paraApi(f: Form): DadosPerfil {
     dias_semana: Number(f.dias_semana),
     minutos_sessao: Number(f.minutos_sessao),
     equipamento: f.equipamento as Equipamento,
+    atividade_diaria: f.atividade_diaria as AtividadeDiaria,
+    // "Não corro": 0 corridas e nenhuma preferência escondida (o rascunho do plano falaria delas).
+    nivel_corrida: corre ? f.nivel_corrida || null : null,
+    corrida_quando: corre ? f.corrida_quando || null : null,
+    corridas_semana: corre ? Number(f.corridas_semana) : 0,
+    minutos_corrida: corre ? opcional(f.minutos_corrida) : null,
+    minutos_cardio: f.cardio === "sim" ? opcional(f.minutos_cardio) : null,
     percentual_gordura: opcional(f.percentual_gordura),
     cintura_cm: opcional(f.cintura_cm),
     condicoes_saude: f.condicoes_saude.trim() || null,
@@ -113,20 +136,47 @@ function paraApi(f: Form): DadosPerfil {
     meta_profissional_proteina_g: opcional(f.meta_profissional_proteina_g),
     meta_profissional_carbo_g: opcional(f.meta_profissional_carbo_g),
     meta_profissional_gordura_g: opcional(f.meta_profissional_gordura_g),
-    // "Não corro": as preferências de corrida (escondidas, guardadas na tela para quem voltar) não vão.
-    nivel_corrida: naoCorre ? null : f.nivel_corrida || null,
-    corrida_quando: naoCorre ? null : f.corrida_quando || null,
-    corridas_semana: opcional(f.corridas_semana),
-    minutos_corrida: naoCorre ? null : opcional(f.minutos_corrida),
-    minutos_cardio: opcional(f.minutos_cardio),
   };
 }
 
+/** Escolhas obrigatórias que ainda faltam (as de corrida só para quem corre). */
+function faltando(f: Form): (keyof Form)[] {
+  const campos: (keyof Form)[] = [
+    "sexo",
+    "objetivo",
+    "nivel",
+    "dias_semana",
+    "equipamento",
+    "atividade_diaria",
+    "corre",
+    "cardio",
+  ];
+  if (f.corre === "sim") campos.push("corridas_semana");
+  return campos.filter((c) => f[c] === "");
+}
+
+function resumoMedidas(f: Form): string {
+  const partes = [
+    f.percentual_gordura && `${f.percentual_gordura}% de gordura`,
+    f.cintura_cm && `cintura ${f.cintura_cm} cm`,
+    f.condicoes_saude.trim() && "condições de saúde",
+  ].filter(Boolean);
+  return partes.length ? partes.join(" · ") : "não informado";
+}
+
+const DIAS: [string, string][] = ["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d]);
+const SIM_NAO: [string, string][] = [
+  ["sim", "Sim"],
+  ["nao", "Não"],
+];
+const NIVEIS: [string, string][] = [
+  ["iniciante", "Iniciante"],
+  ["intermediario", "Intermediário"],
+  ["avancado", "Avançado"],
+];
+
 export default function Perfil() {
   const [form, setForm] = useState<Form>(VAZIO);
-  const naoCorre = form.corridas_semana === "0";
-  /** O número de corridas de antes do "Não corro", para voltar a ele no "Sim". */
-  const corridasAntes = useRef("");
   const [metas, setMetas] = useState<Metas | null>(null);
   const [novo, setNovo] = useState(true);
   const [campos, setCampos] = useState<Record<string, string>>({});
@@ -134,7 +184,11 @@ export default function Perfil() {
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
   const [diag, setDiag] = useState<DadosDiagnostico | null>(null);
+  // Opcionais recolhidos; abrem sozinhos quando já têm dado, para nada ficar escondido sem você ver.
+  const [abertoMedidas, setAbertoMedidas] = useState(false);
+  const [abertoNutri, setAbertoNutri] = useState(false);
   const topo = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -142,9 +196,12 @@ export default function Perfil() {
       .getPerfil()
       .then((r) => {
         if (!vivo || !r) return;
-        setForm(deApi(r.perfil));
+        const f = deApi(r.perfil);
+        setForm(f);
         setMetas(r.metas);
         setNovo(false);
+        setAbertoMedidas(resumoMedidas(f) !== "não informado");
+        setAbertoNutri(f.meta_profissional_kcal !== "");
       })
       .catch((e) => vivo && setErro(mensagemDeErro(e)));
     return () => {
@@ -154,17 +211,22 @@ export default function Perfil() {
 
   function mudar<K extends keyof Form>(campo: K, valor: Form[K]) {
     setForm((f) => ({ ...f, [campo]: valor }));
+    setCampos(({ [campo]: _, ...resto }) => resto);
+    // O aviso vale para o envio que falhou; ao responder de novo, quem fala são os erros de cada campo.
+    setErro(null);
     setSalvo(false);
   }
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault();
-    const faltando = (["sexo", "objetivo", "nivel", "dias_semana", "equipamento"] as const).filter(
-      (c) => form[c] === "",
-    );
-    if (faltando.length) {
-      setCampos(Object.fromEntries(faltando.map((c) => [c, "Escolha uma opção."])));
-      setErro("Faltam algumas escolhas.");
+    const falta = { ...Object.fromEntries(faltando(form).map((c) => [c, "Escolha uma opção."])), ...numerosInvalidos() };
+    if (Object.keys(falta).length) {
+      setCampos(falta);
+      setErro("Faltam algumas respostas.");
+      // No celular a primeira pendência pode estar longe: leva até ela.
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector('[aria-invalid="true"]')?.scrollIntoView?.({ behavior: "smooth", block: "center" }),
+      );
       return;
     }
     setSalvando(true);
@@ -186,31 +248,40 @@ export default function Perfil() {
     }
   }
 
-  const numero = (
-    campo: keyof Form,
-    rotulo: string,
-    unidade: string,
-    min: number,
-    max: number,
-    obrigatorio = true,
-  ) => (
-    <label className="campo campo--num">
-      <span className="campo__rotulo">
-        {rotulo} {unidade && <span className="mudo">{unidade}</span>}
-      </span>
-      <input
-        type="number"
-        inputMode="decimal"
-        step="any"
-        min={min}
-        max={max}
-        required={obrigatorio}
-        value={form[campo]}
-        onChange={(e) => mudar(campo, e.target.value)}
-        aria-invalid={campo in campos}
-      />
-      {campos[campo] && <span className="campo__erro">{campos[campo]}</span>}
-    </label>
+  /** Números vazios ou fora da faixa, com a mesma mensagem em tela das escolhas (não o balão do navegador). */
+  function numerosInvalidos(): Record<string, string> {
+    const erros: Record<string, string> = {};
+    for (const el of formRef.current?.querySelectorAll<HTMLInputElement>('input[type="number"]') ?? []) {
+      if (el.validity.valid) continue;
+      erros[el.name] = el.validity.valueMissing ? "Preencha este campo." : `Entre ${el.min} e ${el.max}.`;
+    }
+    return erros;
+  }
+
+  const numero = (campo: keyof Form, rotulo: string, unidade: string, min: number, max: number, obrigatorio = true) => (
+    <Numero
+      nome={campo}
+      rotulo={rotulo}
+      unidade={unidade}
+      min={min}
+      max={max}
+      obrigatorio={obrigatorio}
+      valor={form[campo]}
+      erro={campos[campo]}
+      aoMudar={(v) => mudar(campo, v)}
+    />
+  );
+
+  const escolha = (campo: keyof Form, rotulo: string, opcoes: [string, string][], numerica = false) => (
+    <Escolha
+      nome={campo}
+      rotulo={rotulo}
+      valor={form[campo]}
+      erro={campos[campo]}
+      opcoes={opcoes}
+      numerica={numerica}
+      aoMudar={(v) => mudar(campo, v as Form[typeof campo])}
+    />
   );
 
   return (
@@ -219,8 +290,9 @@ export default function Perfil() {
         <div className="rotulo px">{novo ? "ETAPA 1 DE 2" : "PERFIL"}</div>
         <h1 className="perfil__titulo">{novo ? "Vamos calibrar suas metas" : "Seu perfil"}</h1>
         <p className="mudo perfil__intro">
-          As metas saem de uma fórmula fixa (Mifflin-St Jeor, ou Katch-McArdle se você souber seu % de gordura), ou
-          da meta que seu nutricionista passou, se você tiver uma. A entrevista com o coach vem na próxima etapa.
+          {novo
+            ? "Suas metas saem destas respostas. A entrevista com o coach vem na próxima etapa."
+            : "Mudou alguma coisa? Salve para recalcular as metas."}
         </p>
       </header>
 
@@ -229,19 +301,12 @@ export default function Perfil() {
         {salvo && diag && <Diagnostico dados={diag} />}
       </div>
 
-      <form className="formulario perfil__form" onSubmit={enviar} noValidate={false}>
+      <form ref={formRef} className="formulario perfil__form" onSubmit={enviar} noValidate>
         <Grupo titulo="CORPO">
-          <Escolha
-            nome="sexo"
-            rotulo="Sexo"
-            valor={form.sexo}
-            erro={campos.sexo}
-            opcoes={[
-              ["M", "Masculino"],
-              ["F", "Feminino"],
-            ]}
-            aoMudar={(v) => mudar("sexo", v as Sexo)}
-          />
+          {escolha("sexo", "Sexo", [
+            ["M", "Masculino"],
+            ["F", "Feminino"],
+          ])}
           <div className="grade-3">
             {numero("idade", "Idade", "anos", 14, 90)}
             {numero("altura_cm", "Altura", "cm", 120, 230)}
@@ -250,150 +315,89 @@ export default function Perfil() {
         </Grupo>
 
         <Grupo titulo="OBJETIVO">
-          <Escolha
-            nome="objetivo"
-            rotulo="O que você quer agora"
-            valor={form.objetivo}
-            erro={campos.objetivo}
-            opcoes={[
-              ["perder", "Perder gordura"],
-              ["manter", "Manter"],
-              ["ganhar", "Ganhar massa"],
-            ]}
-            aoMudar={(v) => mudar("objetivo", v as Objetivo)}
-          />
-          <Escolha
-            nome="nivel"
-            rotulo="Experiência com treino"
-            valor={form.nivel}
-            erro={campos.nivel}
-            opcoes={[
-              ["iniciante", "Iniciante"],
-              ["intermediario", "Intermediário"],
-              ["avancado", "Avançado"],
-            ]}
-            aoMudar={(v) => mudar("nivel", v as Nivel)}
-          />
+          {escolha("objetivo", "Objetivo", [
+            ["perder", "Perder gordura"],
+            ["manter", "Manter"],
+            ["ganhar", "Ganhar massa"],
+          ])}
         </Grupo>
 
-        <Grupo titulo="ROTINA">
-          <Escolha
-            nome="dias_semana"
-            rotulo="Dias de treino por semana"
-            valor={form.dias_semana}
-            erro={campos.dias_semana}
-            compacta
-            opcoes={["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d])}
-            aoMudar={(v) => mudar("dias_semana", v)}
-          />
-          {numero("minutos_sessao", "Minutos de musculação por sessão", "min", 15, 180)}
-          <Escolha
-            nome="equipamento"
-            rotulo="Onde você treina"
-            valor={form.equipamento}
-            erro={campos.equipamento}
-            opcoes={[
-              ["academia", "Academia"],
-              ["casa_halteres", "Casa, com halteres"],
-              ["peso_corporal", "Só peso corporal"],
-            ]}
-            aoMudar={(v) => mudar("equipamento", v as Equipamento)}
-          />
+        <Grupo titulo="TREINO">
+          {escolha("nivel", "Experiência com treino", NIVEIS)}
+          {escolha("dias_semana", "Dias por semana", DIAS, true)}
+          {numero("minutos_sessao", "Minutos por sessão", "min", 15, 180)}
+          {escolha("equipamento", "Onde você treina", [
+            ["academia", "Academia"],
+            ["casa_halteres", "Casa + halteres"],
+            ["peso_corporal", "Peso corporal"],
+          ])}
+          {escolha("atividade_diaria", "Fora do treino, seu dia é", [
+            ["sentado", "Quase todo sentado"],
+            ["em_pe", "Em pé ou andando"],
+            ["fisico", "Trabalho físico"],
+          ])}
         </Grupo>
 
-        <Grupo
-          titulo="CORRIDA"
-          nota="Opcional. O tempo de corrida é separado do de musculação. Sem escolher: iniciante, corrida no mesmo dia da academia se você treina até 4 dias (em dias separados a partir de 5) e 3 corridas por semana. O coach usa isso como ponto de partida e conversa com você antes de montar o plano."
-          destaque
-        >
-          <Escolha
-            nome="corre"
-            rotulo="Você corre?"
-            valor={naoCorre ? "nao" : "sim"}
-            opcoes={[
-              ["sim", "Sim"],
-              ["nao", "Não corro"],
-            ]}
-            aoMudar={(v) => {
-              if (v === "nao") {
-                if (!naoCorre) corridasAntes.current = form.corridas_semana;
-                mudar("corridas_semana", "0");
-              } else if (naoCorre) mudar("corridas_semana", corridasAntes.current);
-            }}
-          />
-          {!naoCorre && (
+        <Grupo titulo="CORRIDA">
+          {escolha("corre", "Você corre?", SIM_NAO)}
+          {form.corre === "sim" && (
             <>
-            <Escolha
-              nome="nivel_corrida"
-              rotulo="Experiência com corrida"
-              valor={form.nivel_corrida}
-              opcoes={[
-                ["iniciante", "Começando agora"],
-                ["intermediario", "Corro às vezes"],
-                ["avancado", "Corro com frequência"],
-              ]}
-              aoMudar={(v) => mudar("nivel_corrida", v as Nivel)}
-            />
-            <Escolha
-              nome="corrida_quando"
-              rotulo="Quando correr"
-              valor={form.corrida_quando}
-              opcoes={[
-                ["automatico", "Automático"],
+              {escolha("corridas_semana", "Corridas por semana", DIAS, true)}
+              {escolha("nivel_corrida", "Experiência com corrida", NIVEIS)}
+              {escolha("corrida_quando", "Quando correr", [
+                ["automatico", "Tanto faz"],
                 ["mesmo_dia", "Depois da musculação"],
                 ["dias_separados", "Em dias separados"],
-              ]}
-              aoMudar={(v) => mudar("corrida_quando", v as CorridaQuando)}
-            />
-            <Escolha
-              nome="corridas_semana"
-              rotulo="Corridas por semana"
-              valor={form.corridas_semana}
-              compacta
-              opcoes={["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d])}
-              aoMudar={(v) => mudar("corridas_semana", v)}
-            />
-            {numero("minutos_corrida", "Minutos de corrida por sessão", "min", 10, 240, false)}
+              ])}
+              {numero("minutos_corrida", "Minutos de corrida", "min", 10, 240, false)}
+              <p className="campo__dica">Em branco, o coach pergunta antes de montar o plano.</p>
             </>
           )}
         </Grupo>
 
-        <Grupo
-          titulo="CARDIO"
-          nota="Opcional. Cardio de baixa intensidade (bicicleta, elíptico, caminhada), separado da corrida e da musculação. Com os minutos preenchidos, o coach propõe cardio leve e conversa sobre a frequência."
-          destaque
-        >
-          {numero("minutos_cardio", "Minutos de cardio por dia", "min", 5, 120, false)}
+        <Grupo titulo="CARDIO">
+          {escolha("cardio", "Faz cardio leve?", SIM_NAO)}
+          {form.cardio === "sim" && (
+            <>
+              {numero("minutos_cardio", "Minutos de cardio por dia", "min", 5, 120)}
+              <p className="campo__dica">Bicicleta, elíptico ou caminhada, à parte da corrida.</p>
+            </>
+          )}
         </Grupo>
 
-        <Grupo titulo="OPCIONAL" nota="Deixe em branco o que não souber." destaque>
+        <Recolhivel
+          titulo="MEDIDAS E SAÚDE"
+          resumo={resumoMedidas(form)}
+          aberto={abertoMedidas}
+          aoAlternar={setAbertoMedidas}
+        >
           <div className="grade-2">
-            {numero("percentual_gordura", "Gordura corporal", "%", 3, 60, false)}
+            {numero("percentual_gordura", "Gordura", "%", 3, 60, false)}
             {numero("cintura_cm", "Cintura", "cm", 40, 200, false)}
           </div>
           <label className="campo">
-            <span className="campo__rotulo">
-              Condições de saúde <span className="mudo">ex.: hipertensão, dor no joelho esquerdo</span>
-            </span>
+            <span className="campo__rotulo">Condições de saúde</span>
             <textarea
               rows={3}
               maxLength={500}
+              placeholder="ex.: hipertensão, dor no joelho esquerdo"
               value={form.condicoes_saude}
               onChange={(e) => mudar("condicoes_saude", e.target.value)}
               aria-invalid={"condicoes_saude" in campos}
             />
             <span className="campo__dica">
-              Dado sensível: fica só no seu perfil e serve para o coach adaptar o plano.{" "}
+              Fica só no seu perfil, para o coach adaptar o plano.{" "}
               <span className="vt">{form.condicoes_saude.length}/500</span>
             </span>
             {campos.condicoes_saude && <span className="campo__erro">{campos.condicoes_saude}</span>}
           </label>
-        </Grupo>
+        </Recolhivel>
 
-        <Grupo
-          titulo="NUTRICIONISTA"
-          nota="Meta prescrita por nutricionista (opcional). Com as kcal preenchidas, ela vale no lugar da fórmula; macros em branco são calculados. Apague as kcal para voltar à fórmula."
-          destaque
+        <Recolhivel
+          titulo="META DO NUTRICIONISTA"
+          resumo={form.meta_profissional_kcal ? `${form.meta_profissional_kcal} kcal` : "usando a fórmula"}
+          aberto={abertoNutri}
+          aoAlternar={setAbertoNutri}
         >
           {numero("meta_profissional_kcal", "Calorias por dia", "kcal", 1000, 5000, false)}
           <div className="grade-3">
@@ -401,7 +405,8 @@ export default function Perfil() {
             {numero("meta_profissional_carbo_g", "Carbo", "g", 0, 1000, false)}
             {numero("meta_profissional_gordura_g", "Gordura", "g", 0, 300, false)}
           </div>
-        </Grupo>
+          <p className="campo__dica">Vale no lugar da fórmula. Macros em branco são calculados; sem kcal, volta a fórmula.</p>
+        </Recolhivel>
 
         {erro && (
           <p className="aviso" role="alert">
@@ -420,26 +425,90 @@ export default function Perfil() {
   );
 }
 
-function Grupo({
-  titulo,
-  nota,
-  destaque = false,
-  children,
-}: {
-  titulo: string;
-  nota?: string;
-  destaque?: boolean;
-  children: ReactNode;
-}) {
+function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
-    <fieldset className={destaque ? "grupo grupo--opcional" : "grupo"}>
+    <fieldset className="grupo">
       <legend className="rotulo px">{titulo}</legend>
-      {nota && <p className="mudo grupo__nota">{nota}</p>}
       {children}
     </fieldset>
   );
 }
 
+/** Grupo opcional, recolhido; o resumo mostra o que já está preenchido. */
+function Recolhivel({
+  titulo,
+  resumo,
+  aberto,
+  aoAlternar,
+  children,
+}: {
+  titulo: string;
+  resumo: string;
+  aberto: boolean;
+  aoAlternar: (aberto: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <details className="recolhivel" open={aberto} onToggle={(e) => aoAlternar(e.currentTarget.open)}>
+      <summary className="recolhivel__topo">
+        <span className="rotulo px">{titulo}</span>
+        <span className="etiqueta-opcional px">OPCIONAL</span>
+        <span className="mudo recolhivel__resumo">{resumo}</span>
+      </summary>
+      <div className="recolhivel__corpo">{children}</div>
+    </details>
+  );
+}
+
+function Numero({
+  nome,
+  rotulo,
+  unidade,
+  min,
+  max,
+  obrigatorio,
+  valor,
+  erro,
+  aoMudar,
+}: {
+  nome: string;
+  rotulo: string;
+  unidade: string;
+  min: number;
+  max: number;
+  obrigatorio: boolean;
+  valor: string;
+  erro?: string;
+  aoMudar: (v: string) => void;
+}) {
+  return (
+    <label className="campo campo--num">
+      <span className="campo__rotulo">{rotulo}</span>
+      <span className="campo__caixa">
+        <input
+          type="number"
+          name={nome}
+          inputMode="decimal"
+          step="any"
+          min={min}
+          max={max}
+          required={obrigatorio}
+          value={valor}
+          onChange={(e) => aoMudar(e.target.value)}
+          aria-invalid={erro !== undefined}
+        />
+        {unidade && (
+          <span className="campo__unidade vt" aria-hidden="true">
+            {unidade}
+          </span>
+        )}
+      </span>
+      {erro && <span className="campo__erro">{erro}</span>}
+    </label>
+  );
+}
+
+/** Um padrão só para toda escolha: colunas iguais, 44 px de altura; números em VT323. */
 function Escolha({
   nome,
   rotulo,
@@ -447,7 +516,7 @@ function Escolha({
   opcoes,
   aoMudar,
   erro,
-  compacta = false,
+  numerica = false,
 }: {
   nome: string;
   rotulo: string;
@@ -455,16 +524,24 @@ function Escolha({
   opcoes: [string, string][];
   aoMudar: (v: string) => void;
   erro?: string;
-  compacta?: boolean;
+  numerica?: boolean;
 }) {
   return (
-    <div className="campo" role="radiogroup" aria-label={rotulo}>
-      <span className="campo__rotulo">{rotulo}</span>
-      <div className={compacta ? "escolha escolha--compacta" : "escolha"}>
+    <div className="campo">
+      <span className="campo__rotulo" id={`rotulo-${nome}`}>
+        {rotulo}
+      </span>
+      <div
+        className={numerica ? "escolha escolha--num" : "escolha"}
+        role="radiogroup"
+        aria-labelledby={`rotulo-${nome}`}
+        aria-invalid={erro !== undefined}
+        style={{ gridTemplateColumns: `repeat(${opcoes.length}, minmax(0, 1fr))` }}
+      >
         {opcoes.map(([v, texto]) => (
           <label key={v} className={valor === v ? "escolha__op escolha__op--on" : "escolha__op"}>
             <input type="radio" name={nome} value={v} checked={valor === v} onChange={() => aoMudar(v)} />
-            <span className={compacta ? "vt" : undefined}>{texto}</span>
+            <span className={numerica ? "vt" : undefined}>{texto}</span>
           </label>
         ))}
       </div>

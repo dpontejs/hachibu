@@ -11,6 +11,7 @@ export type Sexo = "M" | "F";
 export type Objetivo = "perder" | "manter" | "ganhar";
 export type Nivel = "iniciante" | "intermediario" | "avancado";
 export type Equipamento = "academia" | "casa_halteres" | "peso_corporal";
+export type AtividadeDiaria = "sentado" | "em_pe" | "fisico";
 
 export interface Perfil {
   sexo: Sexo;
@@ -22,6 +23,8 @@ export interface Perfil {
   dias_semana: number;
   minutos_sessao: number;
   equipamento: Equipamento;
+  /** Fora do treino: define o fator do dia a dia (o treino é somado à parte). */
+  atividade_diaria: AtividadeDiaria;
   percentual_gordura?: number | null;
   cintura_cm?: number | null;
   condicoes_saude?: string | null;
@@ -123,7 +126,9 @@ export interface RefeicaoTacoIn {
 export interface Diagnostico {
   tmb: number;
   formula: "mifflin-st-jeor" | "katch-mcardle";
+  /** Fator do dia a dia (fora do treino); o gasto dos treinos é somado à parte. */
   fator_atividade: number;
+  gasto_treinos: number;
   gasto_diario: number;
   ajuste_objetivo: number;
   relacao_cintura_altura: number | null;

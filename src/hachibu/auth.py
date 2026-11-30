@@ -170,5 +170,7 @@ def logout(response: Response) -> None:
 @router.get("/me")
 def me(user_id: UserId, db: Db) -> dict:
     email = db.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()["email"]
-    perfil = db.execute("SELECT 1 FROM profiles WHERE user_id = ?", (user_id,)).fetchone()
+    perfil = db.execute(
+        "SELECT 1 FROM profiles WHERE user_id = ? AND atividade_diaria IS NOT NULL", (user_id,)
+    ).fetchone()
     return {"email": email, "perfil_completo": perfil is not None}
