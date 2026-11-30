@@ -44,8 +44,8 @@ def test_ajuste_valido_pede_aprovacao(settings, aluno):
     modelo = roteiro(chamada("ajustar_metas", {"kcal": 2400, "justificativa": "prescrição anterior"}))
     r = falar(settings, modelo, "ajusta minha meta")
     assert r.pendente is not None and r.pendente.ferramenta == "ajustar_metas"
-    assert r.pendente.args["kcal"] == 2400 and "2759" in r.pendente.descricao
-    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2759
+    assert r.pendente.args["kcal"] == 2400 and "2692" in r.pendente.descricao
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2692
 
 
 def test_ajuste_invalido_nao_interrompe(settings, aluno):
@@ -54,7 +54,7 @@ def test_ajuste_invalido_nao_interrompe(settings, aluno):
     )
     r = falar(settings, modelo, "quero 1400")
     assert r.pendente is None and r.mensagens[-1].texto.startswith("Não dá")
-    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2759
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2692
 
 
 def test_aprovacao_aplica_meta_com_origem_coach(settings, aluno):
@@ -70,7 +70,7 @@ def test_recusa_nao_altera_metas_e_coach_sabe(settings, aluno):
     modelo = roteiro(chamada("ajustar_metas", {"kcal": 2400, "justificativa": "x"}), "Tudo bem, mantive.")
     falar(settings, modelo, "ajusta")
     r = falar(settings, modelo, decisao={"aprovar": False, "motivo": "prefiro manter"})
-    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2759
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2692
     assert r.mensagens[-1].texto == "Tudo bem, mantive."
     from hachibu.coach.agente import mensagens_da_thread
 

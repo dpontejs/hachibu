@@ -42,7 +42,7 @@ def test_thread_de_outro_usuario_recusada(app, aluno, make_user):
     assert enviar(intruso, "oi", thread_id=thread).status_code == 404
     assert intruso.post(f"/api/coach/{thread}/decisao", json={"aprovar": True}).status_code == 404
     assert intruso.get(f"/api/coach/{thread}").status_code == 404
-    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2759
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2692
 
 
 def test_aprovacao_e_recusa_pela_rota(app, settings, aluno):
@@ -55,7 +55,7 @@ def test_aprovacao_e_recusa_pela_rota(app, settings, aluno):
     thread = corpo["thread_id"]
     r = aluno.post(f"/api/coach/{thread}/decisao", json={"aprovar": False, "motivo": "agora não"})
     assert r.status_code == 200 and r.json()["pendente"] is None
-    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2759
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == 2692
     assert any("agora não" in m for m in mensagens_da_thread(settings, thread))
 
 

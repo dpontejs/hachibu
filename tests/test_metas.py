@@ -10,12 +10,13 @@ BASE = dict(
     dias_semana=4,
     minutos_sessao=60,
     equipamento="academia",
+    atividade_diaria="sentado",
 )
 
 
 def test_metas_homem_manter():
     assert calcular_metas(PerfilIn(**BASE)) == Metas(
-        kcal=2759, proteina_g=144, carbo_g=402, gordura_g=64, agua_ml=2800
+        kcal=2692, proteina_g=144, carbo_g=385, gordura_g=64, agua_ml=2800
     )
 
 
@@ -43,14 +44,14 @@ def test_metas_piso_masculino():
 
 def test_metas_com_percentual_gordura():
     m = calcular_metas(PerfilIn(**BASE, percentual_gordura=15))
-    assert (m.kcal, m.proteina_g, m.gordura_g, m.carbo_g) == (2850, 144, 64, 425)
+    assert (m.kcal, m.proteina_g, m.gordura_g, m.carbo_g) == (2774, 144, 64, 406)
 
 
 def test_metas_ganhar_e_perder_mudam_kcal_e_proteina():
     ganhar = calcular_metas(PerfilIn(**{**BASE, "objetivo": "ganhar"}))
     perder = calcular_metas(PerfilIn(**{**BASE, "objetivo": "perder"}))
-    assert ganhar.kcal == round(2759 * 1.10)
-    assert perder.kcal == round(2759 * 0.80)
+    assert ganhar.kcal == round(2692 * 1.10)
+    assert perder.kcal == round(2692 * 0.80)
     assert (ganhar.proteina_g, perder.proteina_g) == (160, 176)
 
 

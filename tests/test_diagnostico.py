@@ -38,14 +38,14 @@ def test_remover_meta_profissional_volta_formula(make_user):
     c = make_user()
     c.put("/api/perfil", json={**BASE, "meta_profissional_kcal": 1700})
     r = c.put("/api/perfil", json={**BASE, "meta_profissional_kcal": None})
-    assert (r.json()["metas"]["kcal"], r.json()["metas"]["origem"]) == (2759, "formula")
+    assert (r.json()["metas"]["kcal"], r.json()["metas"]["origem"]) == (2692, "formula")
 
 
 def test_diagnostico_base():
     d = diagnostico(PerfilIn(**BASE, cintura_cm=90))
-    assert (d.tmb, d.formula, d.fator_atividade, d.gasto_diario) == (1780, "mifflin-st-jeor", 1.55, 2759)
+    assert (d.tmb, d.formula, d.fator_atividade, d.gasto_diario) == (1780, "mifflin-st-jeor", 1.4, 2692)
     assert (d.ajuste_objetivo, d.relacao_cintura_altura, d.alerta_cintura) == (0, 0.5, True)
-    assert d.abaixo_do_piso is False and d.metas.kcal == 2759
+    assert d.abaixo_do_piso is False and d.metas.kcal == 2692
 
 
 def test_diagnostico_sem_cintura():
@@ -77,7 +77,7 @@ def test_hoje_mostra_origem(make_user):
 
 
 def test_ajuste_e_diferenca_em_kcal_com_sinal():
-    # Perder: meta 2207 contra gasto 2759 → déficit de 552 kcal (negativo), nunca um fator 0.8.
-    assert diagnostico(PerfilIn(**{**BASE, "objetivo": "perder"})).ajuste_objetivo == -552
-    assert diagnostico(PerfilIn(**{**BASE, "objetivo": "ganhar"})).ajuste_objetivo == 276
-    assert diagnostico(PerfilIn(**BASE, meta_profissional_kcal=1700)).ajuste_objetivo == 1700 - 2759
+    # Perder: meta 2154 contra gasto 2692 → déficit de 538 kcal (negativo), nunca um fator 0.8.
+    assert diagnostico(PerfilIn(**{**BASE, "objetivo": "perder"})).ajuste_objetivo == -538
+    assert diagnostico(PerfilIn(**{**BASE, "objetivo": "ganhar"})).ajuste_objetivo == 269
+    assert diagnostico(PerfilIn(**BASE, meta_profissional_kcal=1700)).ajuste_objetivo == 1700 - 2692

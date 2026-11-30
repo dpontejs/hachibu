@@ -6,8 +6,9 @@ import Diagnostico from "./Diagnostico";
 const BASE: DadosDiagnostico = {
   tmb: 1780,
   formula: "mifflin-st-jeor",
-  fator_atividade: 1.55,
-  gasto_diario: 2759,
+  fator_atividade: 1.4,
+  gasto_treinos: 200,
+  gasto_diario: 2692,
   ajuste_objetivo: -500,
   relacao_cintura_altura: 0.5,
   alerta_cintura: true,
@@ -20,7 +21,10 @@ describe("Diagnostico", () => {
     render(<Diagnostico dados={BASE} />);
     expect(screen.getByText("1780")).toBeInTheDocument();
     expect(screen.getByText(/Mifflin-St Jeor/)).toBeInTheDocument();
-    expect(screen.getByText("2759")).toBeInTheDocument();
+    expect(screen.getByText("2692")).toBeInTheDocument();
+    // O gasto mostra as duas parcelas: o fator do dia a dia e o gasto médio dos treinos.
+    expect(screen.getByText("× 1,4 + 200 kcal")).toBeInTheDocument();
+    expect(screen.getByText(/fora do treino/i)).toBeInTheDocument();
     expect(screen.getByText("0,50")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/cintura/i);
     expect(screen.queryByText(/abaixo do piso/i)).not.toBeInTheDocument();

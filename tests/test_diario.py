@@ -26,7 +26,7 @@ def test_saldo_do_dia(make_user):
     assert c.post("/api/agua", json={"ml": 500}).status_code == 201
     assert c.post("/api/agua", json={"ml": 250}).status_code == 201
     h = c.get("/api/hoje").json()
-    assert h["metas"]["kcal"] == 2759
+    assert h["metas"]["kcal"] == 2692
     assert h["consumido"] == {"kcal": 850.5, "proteina_g": 55, "carbo_g": 95, "gordura_g": 24}
     assert h["agua_ml"] == 750
     assert [r["nome"] for r in h["refeicoes"]] == ["Almoço", "Iogurte"]

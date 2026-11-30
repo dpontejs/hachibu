@@ -31,15 +31,15 @@ def test_ler_perfil_sem_perfil(app, settings, make_user):
 
 def test_ler_diagnostico(ctx):
     db, uid = ctx
-    assert f.ler_diagnostico(db, uid)["gasto_diario"] == 2759
+    assert f.ler_diagnostico(db, uid)["gasto_diario"] == 2692
 
 
 def test_registrar_agua_e_saldo(ctx):
     db, uid = ctx
     f.registrar_agua(db, uid, 500, AGORA)
     saldo = f.saldo_do_dia(db, uid, AGORA)
-    assert saldo["agua_ml"] == 500 and saldo["metas"]["kcal"] == 2759
-    assert saldo["faltam"]["kcal"] == 2759
+    assert saldo["agua_ml"] == 500 and saldo["metas"]["kcal"] == 2692
+    assert saldo["faltam"]["kcal"] == 2692
 
 
 def test_registrar_agua_invalida(ctx):
@@ -77,8 +77,8 @@ def test_validar_ajuste_abaixo_do_piso(ctx):
 def test_validar_ajuste_deficit_acima_de_25(ctx):
     db, uid = ctx
     with pytest.raises(f.ErroFerramenta, match="25%"):
-        f.validar_ajuste_metas(db, uid, kcal=2068)
-    assert f.validar_ajuste_metas(db, uid, kcal=2069).kcal == 2069
+        f.validar_ajuste_metas(db, uid, kcal=2018)
+    assert f.validar_ajuste_metas(db, uid, kcal=2019).kcal == 2019
 
 
 def test_validar_ajuste_completa_macros_pela_formula(ctx):
