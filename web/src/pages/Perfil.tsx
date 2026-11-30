@@ -164,6 +164,15 @@ function resumoMedidas(f: Form): string {
   return partes.length ? partes.join(" · ") : "não informado";
 }
 
+// Campos de cada seção recolhida: com erro em algum deles, a seção abre para o erro aparecer.
+const CAMPOS_MEDIDAS = ["percentual_gordura", "cintura_cm", "condicoes_saude"];
+const CAMPOS_NUTRI = [
+  "meta_profissional_kcal",
+  "meta_profissional_proteina_g",
+  "meta_profissional_carbo_g",
+  "meta_profissional_gordura_g",
+];
+
 const DIAS: [string, string][] = ["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d]);
 const SIM_NAO: [string, string][] = [
   ["sim", "Sim"],
@@ -217,11 +226,19 @@ export default function Perfil() {
     setSalvo(false);
   }
 
+  /** Mostra os erros e abre as seções recolhidas que tiverem algum. */
+  function mostrarErros(erros: Record<string, string>) {
+    setCampos(erros);
+    const temErro = (lista: string[]) => lista.some((c) => c in erros);
+    if (temErro(CAMPOS_MEDIDAS)) setAbertoMedidas(true);
+    if (temErro(CAMPOS_NUTRI)) setAbertoNutri(true);
+  }
+
   async function enviar(ev: FormEvent) {
     ev.preventDefault();
     const falta = { ...Object.fromEntries(faltando(form).map((c) => [c, "Escolha uma opção."])), ...numerosInvalidos() };
     if (Object.keys(falta).length) {
-      setCampos(falta);
+      mostrarErros(falta);
       setErro("Faltam algumas respostas.");
       // No celular a primeira pendência pode estar longe: leva até ela.
       requestAnimationFrame(() =>
@@ -241,7 +258,7 @@ export default function Perfil() {
       setDiag(await api.diagnostico().catch(() => null));
       topo.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     } catch (e) {
-      if (e instanceof ApiError) setCampos(e.campos);
+      if (e instanceof ApiError) mostrarErros(e.campos);
       setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
@@ -496,6 +513,7 @@ function Numero({
           value={valor}
           onChange={(e) => aoMudar(e.target.value)}
           aria-invalid={erro !== undefined}
+          aria-describedby={erro ? `erro-${nome}` : undefined}
         />
         {unidade && (
           <span className="campo__unidade vt" aria-hidden="true">
@@ -503,7 +521,11 @@ function Numero({
           </span>
         )}
       </span>
-      {erro && <span className="campo__erro">{erro}</span>}
+      {erro && (
+        <span className="campo__erro" id={`erro-${nome}`}>
+          {erro}
+        </span>
+      )}
     </label>
   );
 }
@@ -536,6 +558,7 @@ function Escolha({
         role="radiogroup"
         aria-labelledby={`rotulo-${nome}`}
         aria-invalid={erro !== undefined}
+        aria-describedby={erro ? `erro-${nome}` : undefined}
         style={{ gridTemplateColumns: `repeat(${opcoes.length}, minmax(0, 1fr))` }}
       >
         {opcoes.map(([v, texto]) => (
@@ -545,7 +568,11 @@ function Escolha({
           </label>
         ))}
       </div>
-      {erro && <span className="campo__erro">{erro}</span>}
+      {erro && (
+        <span className="campo__erro" id={`erro-${nome}`}>
+          {erro}
+        </span>
+      )}
     </div>
   );
 }

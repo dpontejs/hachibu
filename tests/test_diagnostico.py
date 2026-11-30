@@ -77,7 +77,7 @@ def test_hoje_mostra_origem(make_user):
 
 
 def test_ajuste_e_diferenca_em_kcal_com_sinal():
-    # Perder: meta 2207 contra gasto 2692 → déficit de 552 kcal (negativo), nunca um fator 0.8.
+    # Perder: meta 2154 contra gasto 2692 → déficit de 538 kcal (negativo), nunca um fator 0.8.
     assert diagnostico(PerfilIn(**{**BASE, "objetivo": "perder"})).ajuste_objetivo == -538
     assert diagnostico(PerfilIn(**{**BASE, "objetivo": "ganhar"})).ajuste_objetivo == 269
     assert diagnostico(PerfilIn(**BASE, meta_profissional_kcal=1700)).ajuste_objetivo == 1700 - 2692

@@ -1,5 +1,7 @@
 """Gasto diário: fator do dia a dia (FAO/OMS/ONU 2001) mais o gasto médio dos treinos (Compendium 2024)."""
 
+from contextlib import closing
+
 import pytest
 from pydantic import ValidationError
 
@@ -62,7 +64,8 @@ def test_put_sem_atividade_diaria_recusa(make_user):
 
 def _apaga_atividade(settings):
     """Simula um perfil gravado antes da migração 011 (coluna nova vazia)."""
-    connect(settings.db_path).execute("UPDATE profiles SET atividade_diaria = NULL")
+    with closing(connect(settings.db_path)) as db:
+        db.execute("UPDATE profiles SET atividade_diaria = NULL")
 
 
 def test_perfil_antigo_conta_como_nao_preenchido(make_user, settings):
@@ -78,7 +81,8 @@ def test_perfil_antigo_mantem_metas_ate_salvar_de_novo(make_user, settings):
     c = make_user()
     antes = c.put("/api/perfil", json=BASE).json()["metas"]
     _apaga_atividade(settings)
-    metas = connect(settings.db_path).execute("SELECT kcal FROM goals").fetchone()
+    with closing(connect(settings.db_path)) as db:
+        metas = db.execute("SELECT kcal FROM goals").fetchone()
     assert metas["kcal"] == antes["kcal"]
     assert c.put("/api/perfil", json=BASE).status_code == 200
     assert c.get("/api/me").json()["perfil_completo"] is True

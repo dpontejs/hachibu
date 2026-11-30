@@ -153,6 +153,22 @@ describe("Perfil", () => {
     expect(screen.getByRole("spinbutton", { name: /minutos de cardio/i })).toHaveValue(30);
   });
 
+  it("erro dentro de uma seção recolhida abre a seção", async () => {
+    const corpos = api();
+    const user = abrir();
+    const nutri = (await screen.findByText(/meta do nutricionista/i)).closest("details")!;
+    await user.click(screen.getByText(/meta do nutricionista/i));
+    await user.type(screen.getByRole("spinbutton", { name: /calorias por dia/i }), "900");
+    await user.click(screen.getByText(/meta do nutricionista/i));
+    expect(nutri).not.toHaveAttribute("open");
+    await user.click(salvar());
+    expect(corpos).toHaveLength(0);
+    expect(nutri).toHaveAttribute("open");
+    const kcal = screen.getByRole("spinbutton", { name: /calorias por dia/i });
+    // A mensagem é ligada ao campo, para o leitor de tela dizer o motivo.
+    expect(kcal).toHaveAccessibleDescription("Entre 1000 e 5000.");
+  });
+
   it("opcionais ficam recolhidos e abrem sozinhos quando já têm dado", async () => {
     api({ ...PERFIL, meta_profissional_kcal: 2000 });
     abrir();
