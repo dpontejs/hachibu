@@ -32,7 +32,7 @@ from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
-from hachibu.treino.validador import validar_plano
+from hachibu.treino.validador import validar_plano, volume_corrida
 
 FUSO = "America/Sao_Paulo"
 DEFICIT_MAXIMO = 0.25
@@ -296,8 +296,10 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
             "gravado: leia o plano de novo (ler_plano) e proponha a partir dele."
         )
     anterior = ativo[1] if ativo else None
-    # Primeiro plano: o volume de corrida não pode passar de 10% acima do rascunho em código.
-    referencia = anterior or gerar_plano_base(perfil)[0]
+    # Primeiro plano, ou plano anterior sem corrida (o aluno voltou a correr): o volume de corrida não pode
+    # passar de 10% acima do rascunho em código. Sem isso, "sem corrida antes" seria "sem limite agora".
+    tinha_corrida = anterior is not None and volume_corrida(anterior, 1) > 0
+    referencia = anterior if tinha_corrida else gerar_plano_base(perfil)[0]
     erros = sorted(
         {e for s in range(1, 10) for e in validar_plano(plano, perfil, anterior=referencia, semana_corrida=s)}
     )

@@ -94,6 +94,7 @@ function deApi(p: DadosPerfil): Form {
 
 function paraApi(f: Form): DadosPerfil {
   const opcional = (v: string) => (v.trim() === "" ? null : Number(v));
+  const naoCorre = f.corridas_semana === "0";
   return {
     sexo: f.sexo as Sexo,
     idade: Number(f.idade),
@@ -112,10 +113,11 @@ function paraApi(f: Form): DadosPerfil {
     meta_profissional_proteina_g: opcional(f.meta_profissional_proteina_g),
     meta_profissional_carbo_g: opcional(f.meta_profissional_carbo_g),
     meta_profissional_gordura_g: opcional(f.meta_profissional_gordura_g),
-    nivel_corrida: f.nivel_corrida || null,
-    corrida_quando: f.corrida_quando || null,
+    // "Não corro": as preferências de corrida (escondidas, guardadas na tela para quem voltar) não vão.
+    nivel_corrida: naoCorre ? null : f.nivel_corrida || null,
+    corrida_quando: naoCorre ? null : f.corrida_quando || null,
     corridas_semana: opcional(f.corridas_semana),
-    minutos_corrida: opcional(f.minutos_corrida),
+    minutos_corrida: naoCorre ? null : opcional(f.minutos_corrida),
     minutos_cardio: opcional(f.minutos_cardio),
   };
 }
@@ -123,6 +125,8 @@ function paraApi(f: Form): DadosPerfil {
 export default function Perfil() {
   const [form, setForm] = useState<Form>(VAZIO);
   const naoCorre = form.corridas_semana === "0";
+  /** O número de corridas de antes do "Não corro", para voltar a ele no "Sim". */
+  const corridasAntes = useRef("");
   const [metas, setMetas] = useState<Metas | null>(null);
   const [novo, setNovo] = useState(true);
   const [campos, setCampos] = useState<Record<string, string>>({});
@@ -310,7 +314,12 @@ export default function Perfil() {
               ["sim", "Sim"],
               ["nao", "Não corro"],
             ]}
-            aoMudar={(v) => mudar("corridas_semana", v === "nao" ? "0" : "")}
+            aoMudar={(v) => {
+              if (v === "nao") {
+                if (!naoCorre) corridasAntes.current = form.corridas_semana;
+                mudar("corridas_semana", "0");
+              } else if (naoCorre) mudar("corridas_semana", corridasAntes.current);
+            }}
           />
           {!naoCorre && (
             <>

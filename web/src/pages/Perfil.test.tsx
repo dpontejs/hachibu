@@ -78,9 +78,15 @@ describe("Perfil", () => {
         <Perfil />
       </MemoryRouter>,
     );
+    await user.click(screen.getByRole("radiogroup", { name: "Corridas por semana" }).querySelector('input[value="5"]')!);
+    await user.click(await screen.findByRole("radio", { name: "Depois da musculação" }));
     await user.click(await screen.findByRole("radio", { name: "Não corro" }));
     await user.click(screen.getByRole("button", { name: /salvar e recalcular/i }));
     await waitFor(() => expect(corpos).toHaveLength(1));
-    expect(corpos[0]).toMatchObject({ corridas_semana: 0 });
+    // Quem não corre não manda preferências de corrida escondidas (o rascunho falaria delas).
+    expect(corpos[0]).toMatchObject({ corridas_semana: 0, corrida_quando: null, minutos_corrida: null, nivel_corrida: null });
+    // Voltar para "Sim" restaura o número de antes.
+    await user.click(screen.getByRole("radio", { name: "Sim" }));
+    expect(screen.getByRole("radiogroup", { name: "Corridas por semana" }).querySelector('input[value="5"]')).toBeChecked();
   });
 });

@@ -175,11 +175,12 @@ def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
     pedidas = 3 if perfil.corridas_semana is None else perfil.corridas_semana  # 0 = não corre
     quando = perfil.corrida_quando or "automatico"
     modo = _modo(perfil, dias_treino)
-    if quando == "dias_separados" and modo == "mesmo_dia":
+    nao_corre = pedidas == 0  # "Não corro" no Perfil: nenhum ponto sobre corrida
+    if quando == "dias_separados" and modo == "mesmo_dia" and not nao_corre:
         pontos.append("Com 1 dia de treino, a corrida ficou no mesmo dia da musculação.")
     limite = perfil.minutos_corrida * TOLERANCIA_DURACAO if perfil.minutos_corrida else None
     minimo = DURACAO_MAXIMA if nivel_corrida == "iniciante" else 15
-    if limite is not None and minimo > limite:
+    if limite is not None and minimo > limite and not nao_corre:
         pedidas = 0
         pontos.append(
             f"A corrida ficou de fora: com {perfil.minutos_corrida} min de corrida não cabe a sessão "

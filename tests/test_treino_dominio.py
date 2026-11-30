@@ -488,3 +488,29 @@ def test_card_mostra_a_atividade_e_a_mudanca():
     depois = plano_de(jiu(0), perna(3))
     assert resumo_semana(depois)[0]["atividade"] == "Jiu-jitsu intensa · 60 min"
     assert diferencas(antes, depois) == ["segunda: sem atividade → Jiu-jitsu intensa · 60 min"]
+
+
+def test_quem_nao_corre_nao_recebe_corrida_do_coach():
+    erros = validar_plano(plano_de(perna(0), corrida(2)), corredor(corridas_semana=0))
+    assert any("não corre" in e for e in erros)
+
+
+def test_rascunho_de_quem_nao_corre_nao_fala_de_corrida():
+    for extra in ({"minutos_corrida": 10}, {"corrida_quando": "dias_separados", "dias_semana": 1}):
+        _, pontos = gerar_plano_base(perfil(corridas_semana=0, **extra))
+        assert not any("corrida" in p.lower() for p in pontos), pontos
+
+
+@pytest.mark.parametrize(
+    "atividade",
+    [
+        {"nome": "Descanso", "duracao_min": 10, "intensidade": "leve"},
+        {"nome": "nenhuma", "duracao_min": 30, "intensidade": "leve"},
+        {"nome": "Sem atividade", "duracao_min": 30, "intensidade": "leve"},
+        {"nome": "Jiu-jitsu", "duracao_min": 5, "intensidade": "leve"},
+        {"nome": "x", "duracao_min": 30, "intensidade": "leve"},
+    ],
+)
+def test_enchimento_plausivel_do_gemini_vira_nenhuma(atividade):
+    d = DiaPlano.model_validate({"dia": 0, "nome": "Descanso", "atividade": atividade})
+    assert d.atividade is None

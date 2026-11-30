@@ -356,3 +356,31 @@ def test_recusa_com_motivo_e_nova_proposta_na_mesma_resposta(settings, aluno):
     assert ativo(settings) is None
     falar(settings, modelo, decisao={"aprovar": True})
     assert ativo(settings)[1].dias[6].cardio is not None
+
+
+def test_voltar_a_correr_tem_teto_de_volume_pelo_rascunho(settings, aluno, tools):
+    """Plano anterior sem corrida: a referência de volume é o rascunho, não "sem limite"."""
+    from hachibu.coach import ferramentas as f
+
+    sem = BASE | {"corridas_semana": 0, "nivel_corrida": "avancado"}
+    aluno.put("/api/perfil", json=sem)
+    db = connect(settings.db_path)
+    try:
+        gravar_plano(db, 1, plano_base(PerfilIn(**sem)), "coach")
+        aluno.put(
+            "/api/perfil", json=BASE | {"nivel_corrida": "avancado", "corridas_semana": 3, "dias_semana": 7}
+        )
+        atual = ativo(settings)[1]
+        dias = list(atual.dias)
+        for i in (2, 5):
+            if not dias[i].exercicios:
+                dias[i] = DiaPlano(
+                    dia=i,
+                    nome="Corrida",
+                    corrida=CorridaPlano(tipo="leve", duracao_min=120, esforco_alvo="3-4"),
+                )
+        exagero = PlanoIn(dias=dias)
+        with pytest.raises(f.ErroFerramenta, match="10%"):
+            f.validar_proposta(db, 1, exagero, 1)
+    finally:
+        db.close()
