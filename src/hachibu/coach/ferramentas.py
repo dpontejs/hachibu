@@ -293,10 +293,29 @@ def _registro(funcao, modelo, db, user_id: int, agora: datetime, data: str | Non
     dia = hoje(FUSO, agora)
     try:
         quando = date.fromisoformat(data) if data else dia
-        dados = modelo(**campos, data=quando, plano_dia=quando.weekday())
-        return funcao(db, user_id, dia, dados)
-    except (ValidationError, ValueError) as e:
+    except ValueError:
+        raise ErroFerramenta("registro recusado: a data precisa estar no formato AAAA-MM-DD") from None
+    try:
+        return funcao(db, user_id, dia, modelo(**campos, data=quando, plano_dia=quando.weekday()))
+    except ValidationError as e:
+        raise ErroFerramenta(
+            "registro recusado: " + "; ".join(_campo_invalido(x) for x in e.errors())
+        ) from None
+    except aerobico.DataInvalida as e:
         raise ErroFerramenta(f"registro recusado: {e}") from None
+
+
+LIMITES_REGISTRO = {
+    "esforco": "o esforço precisa ser de 1 a 10",
+    "duracao_min": "a duração precisa ser de 1 a 300 minutos",
+    "distancia_km": "a distância precisa ser maior que 0 e no máximo 100 km",
+    "modalidade": "a modalidade precisa ser bicicleta, eliptico, caminhada, escada ou remo",
+}
+
+
+def _campo_invalido(erro: dict) -> str:
+    campo = str(erro["loc"][0]) if erro.get("loc") else ""
+    return LIMITES_REGISTRO.get(campo, f"{campo or 'valor'} inválido")
 
 
 def registrar_corrida(
@@ -354,9 +373,9 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
     melhor = db.execute(
         "SELECT x.carga_kg, x.reps, s.data FROM series x JOIN sessoes s ON s.id = x.sessao_id "
         "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.finalizada_em IS NOT NULL "
-        "AND x.carga_kg IS NOT NULL "
+        f"AND x.carga_kg IS NOT NULL{filtro} "
         "ORDER BY x.carga_kg DESC, x.reps DESC LIMIT 1",
-        (user_id, exercicio_id),
+        args,
     ).fetchone()
     return {
         "exercicio_id": exercicio_id,
@@ -386,8 +405,8 @@ def treinos_da_semana(db, user_id: int, agora: datetime) -> dict:
     seg = dia - timedelta(days=dia.weekday())
     dom = seg + timedelta(days=6)
     feitos = db.execute(
-        "SELECT s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, s.modalidade, "
-        "COUNT(x.ordem) AS series FROM sessoes s LEFT JOIN series x ON x.sessao_id = s.id "
+        "SELECT s.id, s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, "
+        "s.modalidade, COUNT(x.ordem) AS series FROM sessoes s LEFT JOIN series x ON x.sessao_id = s.id "
         "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data BETWEEN ? AND ? "
         "GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, seg.isoformat(), dom.isoformat()),

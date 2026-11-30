@@ -160,6 +160,7 @@ function RegistroCorrida(props: {
           esforco,
           ...(km !== undefined && { distancia_km: km }),
           plano_dia: dia,
+          data: isoLocal(new Date()),
         }),
       );
     } catch (e) {
@@ -181,7 +182,7 @@ function RegistroCorrida(props: {
         <label className="campo campo--num">
           <span className="campo__rotulo">Minutos</span>
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
             value={duracao}
             onChange={(e) => setDuracao(e.target.value)}
@@ -230,12 +231,31 @@ function RegistroCorrida(props: {
   );
 }
 
+/** Corridas e cardios registrados no dia (pela tela ou pelo coach), com "apagar" para corrigir engano. */
+function Registros({ feitas, aoApagar }: { feitas: SessaoFeita[]; aoApagar: (id: number) => void }) {
+  if (!feitas.length) return null;
+  return (
+    <ul className="treino__registros">
+      {feitas.map((f) => (
+        <li key={f.id}>
+          <span>
+            ✓ {f.tipo === "corrida" ? `Corrida · ${detalheCorrida(f)}` : `${f.nome} · ${minutos(f.duracao_min ?? 0)}`}
+          </span>
+          <button type="button" className="treino__livre" onClick={() => aoApagar(f.id)} aria-label={`apagar ${f.nome}`}>
+            apagar
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Registro do cardio do dia: um toque, com os minutos do plano (dá para mudar). */
 function RegistroCardio(props: {
   c: CardioDia;
   dia: number;
   feito: SessaoFeita | undefined;
-  aoRegistrar: () => void;
+  aoRegistrar: (s: SessaoFeita) => void;
   aoApagar: (id: number) => void;
 }) {
   const { c, dia, feito, aoRegistrar, aoApagar } = props;
@@ -266,8 +286,13 @@ function RegistroCardio(props: {
     setSalvando(true);
     setErro(null);
     try {
-      await api.registrarCardio({ modalidade: c.modalidade, duracao_min: numero(duracao), plano_dia: dia });
-      aoRegistrar();
+      const r = await api.registrarCardio({
+        modalidade: c.modalidade,
+        duracao_min: numero(duracao),
+        plano_dia: dia,
+        data: isoLocal(new Date()),
+      });
+      aoRegistrar(r.sessao);
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -286,7 +311,7 @@ function RegistroCardio(props: {
       <label className="campo campo--num">
         <span className="campo__rotulo">Minutos de {MODALIDADES[c.modalidade].toLowerCase()}</span>
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
           value={duracao}
           onChange={(e) => setDuracao(e.target.value)}
@@ -379,10 +404,22 @@ export default function Treino() {
     );
   const registroDeHoje = (dia: number, tipo: "corrida" | "cardio") =>
     feitas.find((f) => f.tipo === tipo && f.plano_dia === dia && f.data === hojeIso);
+  /** O dia da semana ganha ✓ quando tudo o que estava planejado nele foi feito. */
+  const diaCompleto = (d: DiaTreino) =>
+    (d.exercicios.length > 0 || d.corrida !== null || Boolean(d.cardio)) &&
+    (!d.exercicios.length || feitoNoDia(d.dia, undefined, "musculacao")) &&
+    (!d.corrida || feitoNoDia(d.dia, undefined, "corrida")) &&
+    (!d.cardio || feitoNoDia(d.dia, undefined, "cardio"));
+
+  /** O registro entra na tela na hora: se a recarga falhar, o formulário não fica convidando a salvar de novo. */
+  function registrado(s: SessaoFeita) {
+    setFeitas((atuais) => [...atuais.filter((f) => f.id !== s.id), s]);
+    carregarSessoes();
+  }
 
   function corridaRegistrada(r: CorridaRegistrada) {
     setAvisoCorrida(mensagemProgressao(r.progressao));
-    carregarSessoes();
+    registrado(r.sessao);
     void carregar(); // a semana da progressão pode ter mudado
   }
 
@@ -391,6 +428,7 @@ export default function Treino() {
     setErro(null);
     try {
       await api.apagarRegistro(id);
+      setFeitas((atuais) => atuais.filter((f) => f.id !== id));
       setAvisoCorrida(null);
       carregarSessoes();
       void carregar();
@@ -590,7 +628,7 @@ export default function Treino() {
           <>
             <Corrida c={hoje.corrida} />
             <RegistroCorrida
-              key={`corrida-${hojeIdx}`}
+              key={`corrida-${hojeIdx}-${registroDeHoje(hojeIdx, "corrida")?.id ?? "novo"}`}
               c={hoje.corrida}
               dia={hojeIdx}
               feita={registroDeHoje(hojeIdx, "corrida")}
@@ -608,11 +646,11 @@ export default function Treino() {
           <>
             <Cardio c={hoje.cardio} />
             <RegistroCardio
-              key={`cardio-${hojeIdx}`}
+              key={`cardio-${hojeIdx}-${registroDeHoje(hojeIdx, "cardio")?.id ?? "novo"}`}
               c={hoje.cardio}
               dia={hojeIdx}
               feito={registroDeHoje(hojeIdx, "cardio")}
-              aoRegistrar={carregarSessoes}
+              aoRegistrar={registrado}
               aoApagar={(id) => void apagarRegistro(id)}
             />
           </>
@@ -636,13 +674,17 @@ export default function Treino() {
                   <span className="px">{DIAS[d.dia]}</span>
                   <span className="treino__dia-nome">
                     {d.nome}
-                    {feitoNoDia(d.dia) && <span className="treino__ok"> ✓</span>}
+                    {diaCompleto(d) && <span className="treino__ok"> ✓</span>}
                   </span>
                   {resumo(d) && <span className="mudo">{resumo(d)}</span>}
                 </summary>
                 <Exercicios d={d} />
                 {d.corrida && <Corrida c={d.corrida} />}
                 {d.cardio && <Cardio c={d.cardio} />}
+                <Registros
+                  feitas={feitas.filter((f) => f.plano_dia === d.dia && f.tipo !== "musculacao")}
+                  aoApagar={(id) => void apagarRegistro(id)}
+                />
               </details>
             </li>
           ))}

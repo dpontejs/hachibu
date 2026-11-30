@@ -99,3 +99,23 @@ def test_historico_de_exercicio_traz_as_ultimas_sessoes(settings, aluno, tools):
 
 def test_historico_de_exercicio_desconhecido(tools):
     assert tools["historico_exercicio"].invoke({"exercicio_id": "voo_livre"}).startswith("erro")
+
+
+def test_erros_de_registro_em_portugues_para_o_modelo(tools):
+    esforco = tools["registrar_corrida"].invoke({"duracao_min": 20, "esforco": 15})
+    assert "esforço" in esforco and "1 a 10" in esforco and "pydantic" not in esforco
+    data = tools["registrar_corrida"].invoke({"duracao_min": 20, "esforco": 5, "data": "ontem"})
+    assert "AAAA-MM-DD" in data and "isoformat" not in data
+
+
+def test_melhor_serie_respeita_o_local(aluno, tools):
+    for local, carga in (("Casa", 60), ("Smart Fit", 40)):
+        s = aluno.post("/api/sessoes", json={"plano_dia": 0, "local": local}).json()
+        ordem = next(e["ordem"] for e in s["exercicios"] if e["exercicio_id"] == "supino_reto")
+        aluno.put(
+            f"/api/sessoes/{s['id']}/series",
+            json={"ordem_exercicio": ordem, "ordem": 0, "carga_kg": carga, "reps": 8},
+        )
+        aluno.post(f"/api/sessoes/{s['id']}/finalizar")
+    r = chamar(tools, "historico_exercicio", exercicio_id="supino_reto", local="smart fit")
+    assert r["melhor"]["carga_kg"] == 40

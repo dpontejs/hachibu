@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import hoje
-from hachibu.treino.aerobico import apagar_registro
+from hachibu.treino.aerobico import apagar_registro, ocupado
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo
 
@@ -331,7 +331,10 @@ def descartar(id_: int, user_id: UserId, db: Db) -> Response:
     apagados, por exemplo depois de um registro errado."""
     row = _sessao(db, user_id, id_)
     if row["tipo"] in ("corrida", "cardio"):
-        apagar_registro(db, user_id, row)
+        try:
+            apagar_registro(db, user_id, row)
+        except sqlite3.OperationalError as e:
+            raise ocupado(e) from None
         return Response(status_code=204)
     _sessao(db, user_id, id_, escrita=True)
     db.execute("DELETE FROM sessoes WHERE id = ?", (id_,))

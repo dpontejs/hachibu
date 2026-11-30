@@ -200,3 +200,49 @@ def test_musculacao_finalizada_continua_sem_poder_apagar(settings, iniciante):
 
 def test_rotas_de_registro_exigem_login(client):
     assert client.post("/api/corridas", json={"duracao_min": 20, "esforco": 5}).status_code == 401
+
+
+def test_trocar_para_plano_sem_progressao_zera_o_grupo_aberto(settings, iniciante, aluno):
+    """Corridas antigas não decidem a semana meses depois de o aluno voltar à progressão."""
+    correr(iniciante, 9)
+    correr(iniciante, 9)
+    sem = BASE | {"nivel_corrida": "intermediario"}
+    aluno.put("/api/perfil", json=sem)
+    _plano(settings, sem)
+    assert semana(settings) == (1, 0)
+    aluno.put("/api/perfil", json=BASE)
+    _plano(settings, BASE)
+    correr(iniciante, 3)
+    correr(iniciante, 3)
+    assert correr(iniciante, 3)["progressao"]["evento"] == "avancou"
+
+
+def test_trocar_um_exercicio_nao_zera_o_grupo(settings, iniciante):
+    correr(iniciante)
+    _plano(settings, BASE | {"equipamento": "peso_corporal"})
+    assert semana(settings) == (1, 1)
+
+
+def test_apagar_plano_zera_o_grupo_aberto(settings, iniciante):
+    correr(iniciante)
+    assert iniciante.delete("/api/plano").status_code == 204
+    assert semana(settings) == (1, 0)
+
+
+def test_data_de_amanha_em_brasilia_vale_para_aparelho_em_outro_fuso(iniciante):
+    """Aparelho em Manaus às 23h30 ainda está no dia anterior ao de Brasília: o servidor aceita o dia do
+    aparelho (até 1 dia de diferença)."""
+    amanha = (hoje_em("America/Sao_Paulo") + timedelta(days=1)).isoformat()
+    assert correr(iniciante, data=amanha)["sessao"]["data"] == amanha
+
+
+def test_apagar_com_o_banco_ocupado_responde_503(settings, iniciante):
+    s = correr(iniciante)["sessao"]
+    trava = sqlite3.connect(settings.db_path, isolation_level=None, timeout=0)
+    trava.execute("BEGIN IMMEDIATE")
+    try:
+        r = iniciante.delete(f"/api/sessoes/{s['id']}")
+        assert (r.status_code, r.json()["detail"]) == (503, "banco_ocupado")
+    finally:
+        trava.execute("ROLLBACK")
+        trava.close()

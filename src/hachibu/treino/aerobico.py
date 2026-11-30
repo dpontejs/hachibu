@@ -18,6 +18,7 @@ from hachibu.diario import _hoje as data_de_hoje  # o mesmo relógio do diário 
 from hachibu.treino.modelos import Modalidade
 from hachibu.treino.progressao import PROGRESSAO_INICIANTE
 from hachibu.treino.repositorio import plano_ativo
+from hachibu.treino.repositorio import tem_progressao as plano_tem_progressao
 
 router = APIRouter(prefix="/api")
 
@@ -56,17 +57,18 @@ class CardioIn(BaseModel):
 
 
 def _data(valor: date | None, hoje: date) -> str:
-    """Hoje ou até 7 dias antes (esqueci de registrar ontem), nunca no futuro."""
+    """Hoje ou até 7 dias antes (esqueci de registrar ontem). Até 1 dia à frente de Brasília: o aparelho
+    manda a data dele, e um aparelho em outro fuso pode estar em outro dia."""
     if valor is None:
         return hoje.isoformat()
-    if valor > hoje or valor < hoje - timedelta(days=DIAS_PARA_TRAS):
+    if valor > hoje + timedelta(days=1) or valor < hoje - timedelta(days=DIAS_PARA_TRAS):
         raise DataInvalida(f"a data precisa ser de hoje ou de até {DIAS_PARA_TRAS} dias atrás")
     return valor.isoformat()
 
 
 def tem_progressao(db, user_id: int) -> bool:
     ativo = plano_ativo(db, user_id)
-    return ativo is not None and any(d.corrida and d.corrida.progressao for d in ativo[1].dias)
+    return plano_tem_progressao(ativo[1] if ativo else None)
 
 
 def estado_progressao(db, user_id: int) -> dict:
@@ -228,8 +230,13 @@ def _rota(funcao, db, user_id: int, request: Request, dados) -> dict:
         return funcao(db, user_id, _hoje(request), dados)
     except DataInvalida:
         raise HTTPException(422, "data_invalida") from None
-    except sqlite3.OperationalError:
-        raise HTTPException(503, "banco_ocupado") from None
+    except sqlite3.OperationalError as e:
+        raise ocupado(e) from None
+
+
+def ocupado(e: sqlite3.OperationalError) -> Exception:
+    """Banco travado por outra escrita vira 503 (tente de novo); outro erro de SQL é bug e sobe como é."""
+    return HTTPException(503, "banco_ocupado") if "locked" in str(e) else e
 
 
 @router.post("/corridas", status_code=201)

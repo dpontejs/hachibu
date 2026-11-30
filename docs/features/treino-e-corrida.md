@@ -52,7 +52,8 @@ Ordem nova dos PRs: (1) plano base, validador e tela da semana **sem botão de g
   - O avanço **não cria versão nova** e não passa pela regra 5, porque a tabela já foi desenhada para progredir com segurança.
   - A conta é por sessões desde o último avanço, não pela semana do calendário. Qualquer corrida registrada conta, pela tela ou pelo coach.
   - A cada 3 corridas, se 2 ou mais tiverem esforço 9 ou 10, a semana se repete e a contagem recomeça. Senão, avança.
-  - Depois da semana 9, a progressão termina: os dias viram "leve 30 min" fixos, e a tela sugere pedir ao coach o próximo passo.
+  - Depois da semana 9, a progressão termina (semana 10 = concluída): os dias continuam com os 25 min contínuos da semana 9, a tela mostra "progressão concluída" e o próximo passo (corridas leves por tempo) vem pela conversa com o coach, aprovado no card. Nada muda o plano sozinho.
+  - Ao trocar para um plano sem progressão (ou voltar a ter), ou ao apagar o plano, o grupo aberto de corridas zera: corridas antigas não decidem a semana depois. A semana alcançada fica.
   - Se o coach substituir uma corrida da progressão por uma corrida fixa, aquele dia sai da progressão (`progressao=false`).
 - **Perfil mudou e o plano ficou inválido** *(decisão do builder)*: a aba TREINO roda o validador contra o perfil atual e mostra o aviso "o plano não cabe no seu perfil atual", com "AJUSTAR COM O COACH".
 - **O coach altera o plano propondo a semana inteira**: `propor_plano(plano: PlanoIn, justificativa)`. O código valida, calcula a diferença item a item para a versão atual e pausa com `interrupt()`. O card mostra só as mudanças. Ao aprovar, grava a versão nova com `origem="coach"`.

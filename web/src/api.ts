@@ -298,6 +298,8 @@ export interface CorridaIn {
   esforco: number;
   distancia_km?: number;
   plano_dia?: number;
+  /** A data do aparelho (AAAA-MM-DD): o servidor aceita até 1 dia à frente de Brasília. */
+  data?: string;
 }
 
 export type TipoMemoria = "restricao" | "condicao" | "gosto";
@@ -609,7 +611,12 @@ export const api = {
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),
   descartarSessao: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   registrarCorrida: (corpo: CorridaIn) => request<CorridaRegistrada>("POST", "/corridas", corpo),
-  registrarCardio: (corpo: { modalidade: CardioDia["modalidade"]; duracao_min: number; plano_dia?: number }) =>
+  registrarCardio: (corpo: {
+    modalidade: CardioDia["modalidade"];
+    duracao_min: number;
+    plano_dia?: number;
+    data?: string;
+  }) =>
     request<{ sessao: SessaoFeita }>("POST", "/cardios", corpo),
   apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
