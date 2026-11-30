@@ -854,5 +854,30 @@ describe("Coach", () => {
     expect(within(card).queryByRole("textbox", { name: /motivo/i })).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /^aprovar$/i })).toBeEnabled();
   });
+
+  it("decisão que cai pela rede recarrega a conversa em vez de deixar o card velho", async () => {
+    sessionStorage.setItem(CHAVE_THREAD, "t-q");
+    const proposta = { ferramenta: "propor_plano", args: { justificativa: "x", mudancas: [], semana: [] }, descricao: "Plano" };
+    let decidiu = false;
+    mockFetch((u, init) => {
+      if (u === "/api/coach/t-q/decisao" && init?.method === "POST") {
+        decidiu = true; // o servidor aplicou a decisão, mas a resposta não chegou (iPhone sem bytes por ~60 s)
+        throw new TypeError("Load failed");
+      }
+      if (u === "/api/coach/t-q")
+        return json(
+          decidiu
+            ? { thread_id: "t-q", mensagens: [{ papel: "coach", texto: "Registrei sua recusa.", ferramentas: [] }], pendente: null }
+            : { thread_id: "t-q", mensagens: [], pendente: proposta },
+        );
+    });
+    const user = userEvent.setup();
+    renderCoach();
+    const card = await screen.findByRole("region", { name: /proposta de plano/i });
+    await user.click(within(card).getByRole("button", { name: /^recusar$/i }));
+    await user.click(within(card).getByRole("button", { name: /confirmar recusa/i }));
+    expect(await screen.findByText("Registrei sua recusa.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /proposta de plano/i })).not.toBeInTheDocument();
+  });
 });
 

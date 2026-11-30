@@ -575,8 +575,9 @@ export default function Coach({
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
     } catch (e) {
       setErro(mensagemDeErro(e));
-      // 409: a pendência já foi resolvida (outra aba?); traz o estado real.
-      if (e instanceof ApiError && e.status === 409) {
+      // 409: a pendência já foi resolvida (outra aba?). Rede ou tempo esgotado: o servidor pode ter aplicado a
+      // decisão sem a resposta chegar. Nos dois casos, traz o estado real em vez de deixar o card velho.
+      if (!(e instanceof ApiError) || e.status === 409) {
         const minha = ++geracao.current;
         await recarregar(threadId, () => geracao.current === minha);
       }

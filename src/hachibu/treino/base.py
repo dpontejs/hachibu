@@ -10,7 +10,7 @@ from hachibu.metas import PerfilIn
 from hachibu.treino.modelos import CardioPlano, CorridaPlano, DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.progressao import DURACAO_MAXIMA, corrida_da_semana
 from hachibu.treino.validador import DIAS as DIAS_NOMES
-from hachibu.treino.validador import SEGUNDOS_POR_SERIE, TOLERANCIA_DURACAO, perna_pesada
+from hachibu.treino.validador import SEGUNDOS_POR_SERIE, TOLERANCIA_DURACAO, perna_pesada, piso_musculacao
 
 # Um slot = o mesmo papel no treino em cada equipamento (academia, casa_halteres, peso_corporal).
 Slot = tuple[str | None, str | None, str | None]
@@ -70,13 +70,21 @@ NIVEL = {"iniciante": (3, 10, 15, 75), "intermediario": (3, 8, 12, 90), "avancad
 RECUPERACAO_MIN = 30
 # Iniciante treinando em casa: barra fixa e flexão nórdica são difíceis demais para começar.
 TROCA_INICIANTE = {"barra_fixa": "superman", "flexao_nordica": "ponte_gluteo"}
+# Ao completar o tempo: primeiro mais descanso (até 120 s nos compostos, 90 s nos acessórios), que melhora a
+# qualidade das séries sem subir o volume; só depois mais séries (compostos até 5, acessórios até 4).
+MAX_DESCANSO_COMPOSTO = 120
+MAX_DESCANSO_ACESSORIO = 90
+PASSO_DESCANSO = 15
+MAX_SERIES_COMPOSTO = 5
+MAX_SERIES_ACESSORIO = 4
 LEVE = {"intermediario": 30, "avancado": 40}
 LONGAO = {"intermediario": 40, "avancado": 50}
 
 
-def _exercicios(nome: str, perfil: PerfilIn, alvo_s: float) -> list[ExercicioPlano]:
+def _exercicios(nome: str, perfil: PerfilIn, alvo_s: float, piso_min: float) -> list[ExercicioPlano]:
     series, rmin, rmax, descanso = NIVEL[perfil.nivel]
     lista: list[ExercicioPlano] = []
+    compostos: set[str] = set()
     for i, slot in enumerate(TREINOS[nome]):
         ex_id = slot[EQUIP[perfil.equipamento]]
         if perfil.nivel == "iniciante" and ex_id in TROCA_INICIANTE:
@@ -84,6 +92,7 @@ def _exercicios(nome: str, perfil: PerfilIn, alvo_s: float) -> list[ExercicioPla
         if ex_id is None or any(e.exercicio_id == ex_id for e in lista):
             continue
         if i < 4:
+            compostos.add(ex_id)
             lista.append(
                 ExercicioPlano(
                     exercicio_id=ex_id, series=series, reps_min=rmin, reps_max=rmax, descanso_s=descanso
@@ -106,6 +115,33 @@ def _exercicios(nome: str, perfil: PerfilIn, alvo_s: float) -> list[ExercicioPla
         if not reduzivel:
             break
         reduzivel[-1].series -= 1
+    # Sobrou tempo: completa até o piso (sem passar do tempo), primeiro com descanso, depois com séries.
+    piso_s = piso_min * 60
+
+    def teto_descanso(e: ExercicioPlano) -> int:
+        return MAX_DESCANSO_COMPOSTO if e.exercicio_id in compostos else MAX_DESCANSO_ACESSORIO
+
+    mudou = True
+    while segundos() < piso_s and mudou:
+        mudou = False
+        for e in lista:
+            extra = e.series * PASSO_DESCANSO
+            if segundos() < piso_s and e.descanso_s < teto_descanso(e) and segundos() + extra <= alvo_s:
+                e.descanso_s += PASSO_DESCANSO
+                mudou = True
+
+    def teto(e: ExercicioPlano) -> int:
+        return MAX_SERIES_COMPOSTO if e.exercicio_id in compostos else MAX_SERIES_ACESSORIO
+
+    while segundos() < piso_s:
+        cabem = [
+            e
+            for e in lista
+            if e.series < teto(e) and segundos() + SEGUNDOS_POR_SERIE + e.descanso_s <= alvo_s
+        ]
+        if not cabem:
+            break
+        min(cabem, key=lambda e: (e.series, e.exercicio_id not in compostos, lista.index(e))).series += 1
     return lista
 
 
@@ -242,19 +278,24 @@ def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
         dia.corrida = _corrida(nivel_corrida, next(tipos), maximo_corrida) if p in com_corrida else None
         if p in musc_dias:
             dia.nome = next(nomes)
-            dia.exercicios = _exercicios(dia.nome, perfil, perfil.minutos_sessao * 60)
+            dia.exercicios = _exercicios(
+                dia.nome, perfil, perfil.minutos_sessao * 60, piso_musculacao(perfil, n_musc)
+            )
         else:
             dia.nome = "Corrida"
     # Cardio leve (bicicleta na academia, caminhada fora dela), separado da corrida e da musculação.
     modalidade = "bicicleta" if perfil.equipamento == "academia" else "caminhada"
     if perfil.minutos_cardio:
+        # Nos dias sem corrida: corrida e cardio no mesmo dia não fazem sentido (o validador recusa).
         for dia in dias:
-            dia.cardio = CardioPlano(
-                modalidade=modalidade, duracao_min=perfil.minutos_cardio, intensidade="leve"
-            )
+            if dia.corrida is None:
+                dia.cardio = CardioPlano(
+                    modalidade=modalidade, duracao_min=perfil.minutos_cardio, intensidade="leve"
+                )
+        quando_cardio = "nos dias sem corrida" if any(d.corrida for d in dias) else "todos os dias"
         pontos.append(
-            f"Coloquei {perfil.minutos_cardio} min de cardio leve ({modalidade}) todos os dias. "
-            "Prefere em dias alternados, outra modalidade ou algum dia moderado?"
+            f"Coloquei {perfil.minutos_cardio} min de cardio leve ({modalidade}) {quando_cardio}. "
+            "Prefere menos dias, outra modalidade ou algum dia moderado?"
         )
     elif perfil.objetivo == "perder":
         pontos.append(

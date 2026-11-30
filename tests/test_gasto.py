@@ -86,3 +86,10 @@ def test_perfil_antigo_mantem_metas_ate_salvar_de_novo(make_user, settings):
     assert metas["kcal"] == antes["kcal"]
     assert c.put("/api/perfil", json=BASE).status_code == 200
     assert c.get("/api/me").json()["perfil_completo"] is True
+
+
+def test_cardio_so_nos_dias_sem_corrida():
+    # 4 corridas e bicicleta nos outros 3 dias: o cardio conta 3 dias, não 7.
+    p = PerfilIn(**{**SEM_CORRIDA, "corridas_semana": 4, "minutos_corrida": 30, "minutos_cardio": 30})
+    corrida = 5.0 * 80 * 4 * 0.5 / 7
+    assert gasto_treinos(p) == pytest.approx(MUSCULACAO + corrida + 3.0 * 80 * 3 * 0.5 / 7)

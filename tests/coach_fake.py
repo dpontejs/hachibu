@@ -5,6 +5,8 @@ from langchain_core.messages import AIMessage
 
 from hachibu.coach.foto import ItensFoto
 
+FALHA = "__falha_do_provedor__"
+
 
 class ModeloFalso(GenericFakeChatModel):
     itens_foto: list = []
@@ -13,7 +15,11 @@ class ModeloFalso(GenericFakeChatModel):
 
     def _generate(self, messages, *args, **kwargs):
         self.recebidas.append(list(messages))
-        return super()._generate(messages, *args, **kwargs)
+        resultado = super()._generate(messages, *args, **kwargs)
+        # Uma resposta roteirizada como FALHA simula o provedor caindo (ex.: 504 do Gemini).
+        if resultado.generations[0].message.content == FALHA:
+            raise RuntimeError("504 DEADLINE_EXCEEDED")
+        return resultado
 
     def bind_tools(self, tools, **kwargs):
         return self

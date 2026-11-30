@@ -52,7 +52,10 @@ def _modelo_coach(settings: Settings):
 
     # O Gemini 3.x usa amostragem fixa e ignora temperature; por isso não passamos.
     # Sem timeout, o cliente espera para sempre e repete 6 vezes: segura threads e a tela fica "pensando".
-    return init_chat_model(settings.coach_modelo, api_key=settings.gemini_api_key, timeout=30, max_retries=2)
+    # O timeout também é o prazo do lado do Gemini: com 30 s, reescrever o plano inteiro dava 504. Uma
+    # tentativa só (max_retries conta tentativas), para a decisão caber nos ~60 s sem resposta do iPhone;
+    # se o modelo cair depois de uma decisão, o coach avisa em vez de travar o card.
+    return init_chat_model(settings.coach_modelo, api_key=settings.gemini_api_key, timeout=55, max_retries=1)
 
 
 def _servir_spa(app: FastAPI, dist: Path) -> None:

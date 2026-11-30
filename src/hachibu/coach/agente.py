@@ -4,6 +4,7 @@ A aprovação usa interrupt() dentro das tools ajustar_metas e propor_plano: a p
 pausar, e a conversa fica salva no checkpointer até o aluno aprovar ou recusar, mesmo entre duas requisições.
 """
 
+import logging
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -29,7 +30,24 @@ MARCA_FOTO = "\n\n[o aluno anexou uma foto: use analisar_foto_refeicao]"
 # Teto de passos do grafo por mensagem (cada volta modelo → tools são 2 passos): limita o gasto da chave
 # mesmo se o modelo entrar em laço. O padrão do create_agent é 9999.
 LIMITE_PASSOS = 25
+log = logging.getLogger("hachibu.coach")
+
 DESISTENCIA = "Me enrolei com essa pergunta. Pode reformular de um jeito mais direto?"
+# O modelo caiu depois da decisão: a frase diz o que de fato aconteceu, pelo resultado da ferramenta.
+_CONTINUAR = " Não consegui responder agora: me mande uma mensagem para continuarmos."
+SEM_RESPOSTA_RECUSA = "Registrei sua recusa, nada mudou." + _CONTINUAR
+SEM_RESPOSTA_GRAVADO = "Gravei o que você aprovou." + _CONTINUAR
+SEM_RESPOSTA_NAO_GRAVADO = (
+    "Sua aprovação não foi gravada: a proposta não vale mais (o perfil ou o plano mudou)." + _CONTINUAR
+)
+
+
+def _sem_resposta(resultado: str) -> str:
+    if resultado.startswith("recusado"):
+        return SEM_RESPOSTA_RECUSA
+    if resultado.startswith("aprovado e gravado"):
+        return SEM_RESPOSTA_GRAVADO
+    return SEM_RESPOSTA_NAO_GRAVADO  # "erro: ..." (revalidação) ou "aprovado, mas nada foi gravado"
 
 
 class AprovacaoPendente(Exception):
@@ -170,6 +188,22 @@ def responder(
     except GraphRecursionError:
         historico_ = agente.get_state(config).values.get("messages", [])
         return RespostaCoach([*montar_mensagens(historico_), Mensagem("coach", DESISTENCIA)], None)
+    except Exception:
+        if decisao is None:
+            raise
+        depois = agente.get_state(config)
+        if any(p.id == estado.interrupts[0].id for p in depois.interrupts):
+            raise  # a decisão nem chegou a ser aplicada: o card continua e o aluno tenta de novo
+        # A decisão foi aplicada e só a resposta do modelo falhou (ex.: 504 do Gemini). Sem isso, a rota
+        # devolvia 503 e o card sumia na volta ("nada para decidir"), sem o aluno saber o que valeu.
+        log.exception("coach falhou depois da decisão")
+        pendente = Pendente(**depois.interrupts[0].value) if depois.interrupts else None
+        historico_ = depois.values.get("messages", [])
+        # O resultado da ferramenta retomada: o ToolMessage que não existia antes da decisão.
+        antes = {m.id for m in estado.values.get("messages", [])}
+        novos = [m for m in historico_ if isinstance(m, ToolMessage) and m.id not in antes]
+        aviso = _sem_resposta(novos[-1].text if novos else "")
+        return RespostaCoach([*montar_mensagens(historico_), Mensagem("coach", aviso)], pendente)
     # A proposta mostrada sai do estado salvo, a mesma fonte que a decisão usa para retomar: com duas pausas,
     # a ordem em resultado["__interrupt__"] pode diferir e o card não corresponderia à decisão.
     final = agente.get_state(config)
