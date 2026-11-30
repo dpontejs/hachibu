@@ -701,6 +701,8 @@ describe("Coach", () => {
     expect(frasePasso("rascunho_plano")).toMatch(/rascunho/i);
     expect(frasePasso("propor_plano")).toMatch(/proposta/i);
     expect(frasePasso("buscar_exercicio")).toMatch(/exerc/i);
+    expect(frasePasso("registrar_corrida")).toMatch(/corrida/i);
+    expect(frasePasso("historico_exercicio")).toMatch(/hist/i);
   });
 
   it("pedido de outra tela não apaga o que o aluno já digitou", async () => {

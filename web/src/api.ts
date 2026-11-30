@@ -220,6 +220,8 @@ export interface PlanoTreino {
   origem: "base" | "coach";
   criado_em: string;
   semana_corrida: number;
+  /** Situação da progressão da corrida iniciante (semana 10 = concluída). */
+  progressao?: { semana: number; faltam: number; concluida: boolean };
   dias: DiaTreino[];
   /** O que deixou de valer com o perfil atual (vazio = plano válido). */
   avisos: string[];
@@ -271,11 +273,33 @@ export interface ResumoSessao {
 
 export interface SessaoFeita {
   id: number;
+  tipo: "musculacao" | "corrida" | "cardio";
   data: string;
   nome: string;
   plano_dia: number | null;
   local: string | null;
   series: number;
+  duracao_min?: number | null;
+  distancia_km?: number | null;
+  esforco?: number | null;
+  modalidade?: string | null;
+}
+
+export type EventoProgressao = "avancou" | "repetiu" | "concluiu" | null;
+
+export interface CorridaRegistrada {
+  sessao: SessaoFeita;
+  /** null quando o plano não tem corrida da progressão (nada a avançar). */
+  progressao: { semana: number; evento: EventoProgressao; faltam: number } | null;
+}
+
+export interface CorridaIn {
+  duracao_min: number;
+  esforco: number;
+  distancia_km?: number;
+  plano_dia?: number;
+  /** A data do aparelho (AAAA-MM-DD): o servidor aceita até 1 dia à frente de Brasília. */
+  data?: string;
 }
 
 export type TipoMemoria = "restricao" | "condicao" | "gosto";
@@ -586,6 +610,15 @@ export const api = {
     request<SessaoTreino>("PUT", `/sessoes/${id}/exercicios/${ordem}`, { exercicio_id: exercicioId }),
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),
   descartarSessao: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
+  registrarCorrida: (corpo: CorridaIn) => request<CorridaRegistrada>("POST", "/corridas", corpo),
+  registrarCardio: (corpo: {
+    modalidade: CardioDia["modalidade"];
+    duracao_min: number;
+    plano_dia?: number;
+    data?: string;
+  }) =>
+    request<{ sessao: SessaoFeita }>("POST", "/cardios", corpo),
+  apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
   buscarExercicios: (q: string) =>
     request<{ id: string; nome: string; grupo: string }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),

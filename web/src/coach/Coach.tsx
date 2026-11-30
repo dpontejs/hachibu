@@ -30,6 +30,10 @@ const FRASES: Record<string, string> = {
   ler_plano: "Lendo seu plano de treino…",
   buscar_exercicio: "Procurando exercícios…",
   propor_plano: "Preparando a proposta do plano…",
+  registrar_corrida: "Registrando a corrida…",
+  registrar_cardio: "Registrando o cardio…",
+  historico_exercicio: "Olhando seu histórico do exercício…",
+  treinos_da_semana: "Vendo o que você treinou na semana…",
 };
 
 export function frasePasso(ferramenta: string | null): string {

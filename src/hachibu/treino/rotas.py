@@ -9,6 +9,7 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
+from hachibu.treino.aerobico import estado_progressao
 from hachibu.treino.exercicios import buscar, por_id
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import desativar_plano, plano_ativo, semana_corrida
@@ -62,6 +63,7 @@ def obter_plano(user_id: UserId, db: Db) -> dict:
         "origem": meta["origem"],
         "criado_em": meta["criado_em"],
         "semana_corrida": semana,
+        "progressao": estado_progressao(db, user_id),
         "dias": montar_semana(plano, semana),
         # O perfil pode ter mudado depois do plano: o aluno vê o que deixou de valer.
         "avisos": validar_plano(plano, perfil, semana_corrida=semana),
