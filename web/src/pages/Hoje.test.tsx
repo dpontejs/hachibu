@@ -114,6 +114,26 @@ describe("Hoje", () => {
     expect(fetchMock.mock.calls.some(([, i]) => i?.method === "DELETE")).toBe(false);
   });
 
+  it("dois toques em apagar não pedem duas vezes", async () => {
+    let soltar: () => void = () => {};
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        await new Promise<void>((r) => (soltar = r));
+        return new Response(null, { status: 204 });
+      }
+      return json(HOJE);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderHoje();
+    await user.click(await screen.findByRole("button", { name: /Almoço/ }));
+    const apagar = screen.getByRole("button", { name: /apagar almoço/i });
+    await user.click(apagar);
+    expect(apagar).toBeDisabled();
+    soltar();
+  });
+
   it("registra água e recarrega o dia", async () => {
     let agua = 1500;
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {

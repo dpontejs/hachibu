@@ -714,6 +714,8 @@ describe("Coach", () => {
     expect(frasePasso("buscar_exercicio")).toMatch(/exerc/i);
     expect(frasePasso("registrar_corrida")).toMatch(/corrida/i);
     expect(frasePasso("historico_exercicio")).toMatch(/hist/i);
+    expect(frasePasso("corrigir_refeicao")).toMatch(/corrig/i);
+    expect(frasePasso("apagar_refeicao")).toMatch(/apag/i);
   });
 
   it("pedido de outra tela não apaga o que o aluno já digitou", async () => {

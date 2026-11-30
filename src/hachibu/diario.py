@@ -91,21 +91,46 @@ def itens_da_taco(db, itens: list[tuple[int, float]]) -> list[dict]:
     return calculados
 
 
+class RefeicaoInexistente(LookupError):
+    pass
+
+
 def gravar_refeicao(
-    db, user_id: int, dia: str, criado_em: str, nome: str, itens: list[dict], totais: dict, fonte: str
+    db,
+    user_id: int,
+    dia: str,
+    criado_em: str,
+    nome: str,
+    itens: list[dict],
+    totais: dict,
+    fonte: str,
+    substitui: int | None = None,
 ) -> int:
+    """Grava a refeição. Com `substitui`, apaga a antiga (do usuário, do mesmo dia) na mesma transação:
+    corrigir nunca deixa as duas, nem nenhuma."""
     db.execute("BEGIN")
-    cur = db.execute(
-        "INSERT INTO meals (user_id, data, criado_em, nome, kcal, proteina_g, carbo_g, gordura_g, fonte) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (user_id, dia, criado_em, nome, *(totais[m] for m in MACROS), fonte),
-    )
-    db.executemany(
-        "INSERT INTO meal_items (meal_id, food_id, nome, gramas, kcal, proteina_g, carbo_g, gordura_g) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [(cur.lastrowid, i["food_id"], i["nome"], i["gramas"], *(i[m] for m in MACROS)) for i in itens],
-    )
-    db.execute("COMMIT")
+    try:
+        if substitui is not None and (
+            db.execute(
+                "DELETE FROM meals WHERE id = ? AND user_id = ? AND data = ?", (substitui, user_id, dia)
+            ).rowcount
+            == 0
+        ):
+            raise RefeicaoInexistente(substitui)
+        cur = db.execute(
+            "INSERT INTO meals (user_id, data, criado_em, nome, kcal, proteina_g, carbo_g, gordura_g, fonte) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, dia, criado_em, nome, *(totais[m] for m in MACROS), fonte),
+        )
+        db.executemany(
+            "INSERT INTO meal_items (meal_id, food_id, nome, gramas, kcal, proteina_g, carbo_g, gordura_g) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [(cur.lastrowid, i["food_id"], i["nome"], i["gramas"], *(i[m] for m in MACROS)) for i in itens],
+        )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
     return cur.lastrowid
 
 
@@ -136,15 +161,15 @@ def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db:
     return {"id": meal_id}
 
 
-def apagar_refeicao(db, user_id: int, meal_id: int) -> dict | None:
-    """Apaga a refeição (os itens saem em cascata). Devolve o que foi apagado, ou None se não é do usuário."""
+def apagar_refeicao(db, user_id: int, meal_id: int, dia: str | None = None) -> dict | None:
+    """Apaga a refeição (os itens saem em cascata). Com `dia`, só se for desse dia. Devolve o que foi
+    apagado, ou None se não é do usuário (ou de outro dia)."""
+    filtro, args = ("", [meal_id, user_id]) if dia is None else (" AND data = ?", [meal_id, user_id, dia])
     row = db.execute(
-        "SELECT id, data, nome, kcal, criado_em FROM meals WHERE id = ? AND user_id = ?", (meal_id, user_id)
+        f"DELETE FROM meals WHERE id = ? AND user_id = ?{filtro} RETURNING id, data, nome, kcal, criado_em",
+        args,
     ).fetchone()
-    if row is None:
-        return None
-    db.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
-    return dict(row)
+    return dict(row) if row else None
 
 
 @router.delete("/refeicoes/{meal_id}", status_code=204)
