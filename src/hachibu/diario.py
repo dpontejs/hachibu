@@ -184,12 +184,19 @@ def registrar_agua(dados: AguaIn, user_id: UserId, request: Request, db: Db) -> 
     return {"id": gravar_agua(db, user_id, _hoje(request), _agora(request).isoformat(), dados.ml)}
 
 
+def apagar_agua(db, user_id: int, agua_id: int, dia: str | None = None) -> dict | None:
+    """Apaga um registro de água do usuário (só do `dia`, se dado). None se não existe."""
+    filtro, args = ("", (agua_id, user_id)) if dia is None else (" AND data = ?", (agua_id, user_id, dia))
+    row = db.execute(
+        f"DELETE FROM water_logs WHERE id = ? AND user_id = ?{filtro} RETURNING id, ml", args
+    ).fetchone()
+    return dict(row) if row else None
+
+
 @router.delete("/agua/{agua_id}", status_code=204)
 def desfazer_agua(agua_id: int, user_id: UserId, db: Db) -> Response:
     """Desfaz um registro de água (ex.: digitou 3300 no lugar de 330)."""
-    apagado = db.execute(
-        "DELETE FROM water_logs WHERE id = ? AND user_id = ? RETURNING id", (agua_id, user_id)
-    ).fetchone()
+    apagado = apagar_agua(db, user_id, agua_id)
     if apagado is None:
         raise HTTPException(404, "agua_inexistente")
     return Response(status_code=204)

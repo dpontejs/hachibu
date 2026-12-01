@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
+import { EVENTO_REGISTRO } from "../coach/abrir";
 import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoResumo } from "../api";
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
@@ -30,6 +31,13 @@ export default function Hoje() {
 
   useEffect(() => {
     void carregar();
+  }, [carregar]);
+
+  // Refeição ou água registradas pelo coach (painel do desktop): o dia mostrado muda junto.
+  useEffect(() => {
+    const recarregar = () => void carregar();
+    window.addEventListener(EVENTO_REGISTRO, recarregar);
+    return () => window.removeEventListener(EVENTO_REGISTRO, recarregar);
   }, [carregar]);
 
   const [apagando, setApagando] = useState<number | null>(null);

@@ -37,6 +37,7 @@ def criar_tools(
     agora: Callable[[], datetime],
     foto: tuple[bytes, str] | None = None,
     visao=None,
+    fuso: str = f.FUSO_PADRAO,
 ) -> list[BaseTool]:
     """`foto` é a imagem anexada à mensagem atual (bytes, mime); `visao`, o modelo que a analisa."""
 
@@ -67,7 +68,7 @@ def criar_tools(
     @tool
     def saldo_do_dia() -> str:
         """Metas, quanto o aluno já consumiu hoje, quanto falta, água e as refeições do dia."""
-        return rodar(f.saldo_do_dia, agora())
+        return rodar(f.saldo_do_dia, agora(), fuso=fuso)
 
     @tool
     def buscar_alimento_taco(termo: str) -> str:
@@ -78,7 +79,7 @@ def criar_tools(
     def registrar_refeicao(nome: str, itens: list[ItemRefeicao]) -> str:
         """Registra uma refeição no diário de hoje. Cada item é um alimento da TACO (alimento_id) com gramas.
         As calorias e macros são calculados pelo sistema. Use só depois que o aluno confirmar os itens."""
-        return rodar(f.registrar_refeicao, nome, [i.model_dump() for i in itens], agora())
+        return rodar(f.registrar_refeicao, nome, [i.model_dump() for i in itens], agora(), fuso=fuso)
 
     @tool
     def corrigir_refeicao(id: int, nome: str, itens: list[ItemRefeicao]) -> str:
@@ -86,18 +87,24 @@ def criar_tools(
         numa operação só. Use quando o aluno corrigir algo ("era 100 g", "faltou o feijão"), em vez de
         registrar_refeicao, que contaria duas vezes. Se houver mais de uma refeição que possa ser a
         corrigida, pergunte qual antes."""
-        return rodar(f.corrigir_refeicao, id, nome, [i.model_dump() for i in itens], agora())
+        return rodar(f.corrigir_refeicao, id, nome, [i.model_dump() for i in itens], agora(), fuso=fuso)
 
     @tool
     def apagar_refeicao(id: int) -> str:
         """Apaga uma refeição de HOJE (id em saldo_do_dia), só quando o aluno pedir para tirar. Se houver
         mais de uma que possa ser a pedida, pergunte qual antes. Diga qual apagou."""
-        return rodar(f.apagar_refeicao, id, agora())
+        return rodar(f.apagar_refeicao, id, agora(), fuso=fuso)
 
     @tool
     def registrar_agua(ml: int) -> str:
-        """Registra água bebida agora, em ml (1 a 2000)."""
-        return rodar(f.registrar_agua, ml, agora())
+        """Registra água bebida agora, em ml (1 a 2000). Devolve o id (para desfazer, se errado)."""
+        return rodar(f.registrar_agua, ml, agora(), fuso=fuso)
+
+    @tool
+    def apagar_agua(id: int) -> str:
+        """Desfaz um registro de água de HOJE pelo id (os de hoje vêm em saldo_do_dia, campo agua).
+        Use quando o aluno disser que registrou errado; confirme com ele qual registro antes."""
+        return rodar(f.apagar_agua, id, agora(), fuso=fuso)
 
     @tool
     def ajustar_metas(
@@ -178,7 +185,7 @@ def criar_tools(
         esforço, pergunte antes). duracao_min: tempo total; esforco: 1 a 10 (10 = máximo);
         distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás). Devolve a progressão da
         corrida iniciante: evento "avancou", "repetiu" ou "concluiu" e quantas corridas faltam."""
-        return rodar(f.registrar_corrida, agora(), duracao_min, esforco, distancia_km, data)
+        return rodar(f.registrar_corrida, agora(), duracao_min, esforco, distancia_km, data, fuso=fuso)
 
     @tool
     def registrar_cardio(
@@ -187,7 +194,7 @@ def criar_tools(
         data: str | None = None,
     ) -> str:
         """Registra um cardio que o aluno contou que fez (não é corrida). data: AAAA-MM-DD, vazio = hoje."""
-        return rodar(f.registrar_cardio, agora(), modalidade, duracao_min, data)
+        return rodar(f.registrar_cardio, agora(), modalidade, duracao_min, data, fuso=fuso)
 
     @tool
     def registrar_atividade(
@@ -199,7 +206,7 @@ def criar_tools(
         """Registra outra modalidade que o aluno CONTOU que fez (jiu-jitsu, futebol, natação, dança...): nome
         curto, duração em minutos e intensidade. Use só o que ele disse; se faltar a intensidade, pergunte.
         data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás)."""
-        return rodar(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data)
+        return rodar(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data, fuso=fuso)
 
     @tool
     def historico_exercicio(exercicio_id: str, local: str | None = None) -> str:
@@ -211,7 +218,7 @@ def criar_tools(
     def treinos_da_semana() -> str:
         """Treinos feitos nesta semana (segunda a domingo): musculação, corrida, cardio e outras atividades,
         e a situação da progressão da corrida (semana e corridas que faltam para a próxima)."""
-        return rodar(f.treinos_da_semana, agora())
+        return rodar(f.treinos_da_semana, agora(), fuso=fuso)
 
     def aplicado(funcao, *args) -> str:
         """Depois da aprovação: diz claramente se gravou ou não (o modelo não afirma o que não houve)."""
@@ -290,6 +297,7 @@ def criar_tools(
         corrigir_refeicao,
         apagar_refeicao,
         registrar_agua,
+        apagar_agua,
         ajustar_metas,
         analisar_foto_refeicao,
         lembrar,

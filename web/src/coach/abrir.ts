@@ -9,6 +9,29 @@ export const EVENTO_FOTO = "hachibu:coach-foto";
 export const EVENTO_MENSAGEM = "hachibu:coach-mensagem";
 /** Um plano de treino foi aprovado no coach: as telas que o mostram recarregam. */
 export const EVENTO_PLANO = "hachibu:plano-mudou";
+/** O coach registrou ou apagou algo (treino, refeição, água): Hoje e Treino recarregam (painel do desktop). */
+export const EVENTO_REGISTRO = "hachibu:registro-mudou";
+
+/** Ferramentas do coach que gravam no diário ou nos treinos feitos. */
+const FERRAMENTAS_QUE_REGISTRAM = new Set([
+  "registrar_refeicao",
+  "corrigir_refeicao",
+  "apagar_refeicao",
+  "registrar_agua",
+  "apagar_agua",
+  "registrar_corrida",
+  "registrar_cardio",
+  "registrar_atividade",
+  "ajustar_metas",
+]);
+
+/** A última resposta (depois da última fala do aluno) usou alguma ferramenta que grava? Então avisa. */
+export function avisarSeRegistrou(mensagens: { papel: string; ferramentas?: string[] }[]): void {
+  const ultimaDoAluno = mensagens.map((m) => m.papel).lastIndexOf("usuario");
+  const resposta = mensagens.slice(ultimaDoAluno + 1);
+  if (resposta.some((m) => (m.ferramentas ?? []).some((f) => FERRAMENTAS_QUE_REGISTRAM.has(f))))
+    window.dispatchEvent(new Event(EVENTO_REGISTRO));
+}
 
 const CONSULTA_DESKTOP = "(min-width: 1024px)";
 

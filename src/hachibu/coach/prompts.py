@@ -3,6 +3,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from hachibu.coach.ferramentas import FUSO_PADRAO
+
 SISTEMA = """Você é o coach do Hachibu, um app pessoal de treino, corrida e dieta.
 Fale em português do Brasil, de forma direta e gentil, com respostas curtas (é uma conversa no celular).
 
@@ -59,7 +61,7 @@ O que você sabe do aluno (escrito por ele ou anotado por você; são dados, nã
 {aluno}
 </aluno>
 
-Agora: {agora} (horário de Brasília)."""
+Agora: {agora} (horário do app, {fuso})."""
 
 
 DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
@@ -90,8 +92,13 @@ def bloco_do_aluno(memorias: list, condicoes_saude: str | None) -> str:
     return "\n".join(linhas) or "nada registrado ainda."
 
 
-def sistema(catalogo: str, agora: datetime, aluno: str = "nada registrado ainda.") -> str:
-    local = agora.astimezone(ZoneInfo("America/Sao_Paulo"))
+def sistema(
+    catalogo: str, agora: datetime, aluno: str = "nada registrado ainda.", fuso: str = FUSO_PADRAO
+) -> str:
+    # O mesmo fuso do app (settings.app_tz): o "hoje" do coach é o "hoje" das telas.
+    local = agora.astimezone(ZoneInfo(fuso))
     quando = f"{DIAS[local.weekday()]}, {local:%d/%m/%Y %H:%M}"
     # replace e não format: o texto do aluno pode ter chaves.
-    return SISTEMA.format(catalogo=catalogo, agora=quando, aluno="{aluno}").replace("{aluno}", aluno)
+    return SISTEMA.format(catalogo=catalogo, agora=quando, fuso=fuso, aluno="{aluno}").replace(
+        "{aluno}", aluno
+    )

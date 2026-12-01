@@ -99,11 +99,13 @@ def _bloco_do_aluno(settings: Settings, user_id: int) -> str:
 
 
 def _agente(settings: Settings, modelo, user_id: int, agora: Callable[[], datetime], foto=None):
-    tools = criar_tools(settings.db_path, user_id, agora, foto=foto, visao=modelo)
+    tools = criar_tools(settings.db_path, user_id, agora, foto=foto, visao=modelo, fuso=settings.app_tz)
     return create_agent(
         modelo,
         tools=tools,
-        system_prompt=sistema(catalogo_skills(), agora(), _bloco_do_aluno(settings, user_id)),
+        system_prompt=sistema(
+            catalogo_skills(), agora(), _bloco_do_aluno(settings, user_id), fuso=settings.app_tz
+        ),
         checkpointer=_checkpointer(settings),
     )
 

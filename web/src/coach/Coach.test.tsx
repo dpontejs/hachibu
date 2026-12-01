@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Coach, { CHAVE_THREAD, frasePasso, nomeFerramenta } from "./Coach";
-import { EVENTO_MENSAGEM, EVENTO_PLANO } from "./abrir";
+import { EVENTO_MENSAGEM, EVENTO_PLANO, EVENTO_REGISTRO } from "./abrir";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -489,6 +489,59 @@ describe("Coach", () => {
 
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it("resposta que registrou algo avisa as outras telas; só conversar, não", async () => {
+      const ouvinte = vi.fn();
+      window.addEventListener(EVENTO_REGISTRO, ouvinte);
+      const respostas = [
+        { papel: "coach", texto: "Quanto falta hoje: 900 kcal.", ferramentas: ["saldo_do_dia"] },
+        { papel: "coach", texto: "Registrei 30 min de corrida.", ferramentas: ["registrar_corrida"] },
+      ];
+      let n = 0;
+      mockFetch((u, init) => {
+        if (u === "/api/coach" && init?.method === "POST") {
+          const r = respostas[n++];
+          return json({ thread_id: "t-r", processando: false, mensagens: [{ papel: "usuario", texto: "x", ferramentas: [] }, r], pendente: null });
+        }
+      });
+      const user = userEvent.setup();
+      renderCoach();
+      const caixa = screen.getByRole("textbox", { name: /mensagem para o coach/i });
+      await user.type(caixa, "quanto falta?");
+      await user.click(screen.getByRole("button", { name: /enviar/i }));
+      expect(await screen.findByText("Quanto falta hoje: 900 kcal.")).toBeInTheDocument();
+      expect(ouvinte).not.toHaveBeenCalled();
+      await user.type(caixa, "corri 30 min");
+      await user.click(screen.getByRole("button", { name: /enviar/i }));
+      expect(await screen.findByText("Registrei 30 min de corrida.")).toBeInTheDocument();
+      expect(ouvinte).toHaveBeenCalledTimes(1);
+      window.removeEventListener(EVENTO_REGISTRO, ouvinte);
+    });
+
+    it("registro que chega pela recuperação (conexão perdida) também avisa as outras telas", async () => {
+      const ouvinte = vi.fn();
+      window.addEventListener(EVENTO_REGISTRO, ouvinte);
+      mockFetch((u, init) => {
+        if (u === "/api/coach" && init?.method === "POST") throw new TypeError("Load failed");
+        if (u.startsWith("/api/coach/"))
+          return json({
+            thread_id: u.split("/").pop(),
+            processando: false,
+            mensagens: [
+              { papel: "usuario", texto: "bebi 500 ml", ferramentas: [] },
+              { papel: "coach", texto: "Registrei 500 ml.", ferramentas: ["registrar_agua"] },
+            ],
+            pendente: null,
+          });
+      });
+      const user = userEvent.setup();
+      renderCoach();
+      await user.type(screen.getByRole("textbox", { name: /mensagem para o coach/i }), "bebi 500 ml");
+      await user.click(screen.getByRole("button", { name: /enviar/i }));
+      expect(await screen.findByText("Registrei 500 ml.")).toBeInTheDocument();
+      expect(ouvinte).toHaveBeenCalledTimes(1);
+      window.removeEventListener(EVENTO_REGISTRO, ouvinte);
     });
 
     it("mostra os passos reais enquanto o coach trabalha", async () => {
