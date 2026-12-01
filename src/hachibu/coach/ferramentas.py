@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from pydantic import ValidationError
 
 from hachibu import cardapio as _cardapio
-from hachibu import gasto_real, memorias, peso
+from hachibu import compras, gasto_real, memorias, peso
 from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
     MACROS,
@@ -324,6 +324,13 @@ def validar_cardapio(
     if erros:
         raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros))
     return {"modelos": resumo, "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)}}
+
+
+def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
+    lista = compras.montar(db, user_id, compras.segunda_da_semana(hoje(fuso, agora)))
+    if lista is None:
+        raise ErroFerramenta("o aluno ainda não tem cardápio, então não há lista de compras.")
+    return lista
 
 
 def aplicar_cardapio(

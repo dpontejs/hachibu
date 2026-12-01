@@ -297,6 +297,12 @@ def criar_tools(
         return rodar(f.ler_cardapio)
 
     @tool
+    def ler_lista_compras() -> str:
+        """Lista de compras da semana, calculada do cardápio (cozido já convertido em cru, ovo em unidades),
+        por categoria, com o que o aluno já marcou como comprado. Não muda nada."""
+        return rodar(f.ler_lista_compras, agora(), fuso=fuso)
+
+    @tool
     def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
         """Propõe o cardápio da semana para o aluno aprovar. Monte 1 a 3 dias-modelo (ex.: A, B, Fim de
         semana), cada um com as refeições e os alimentos da TACO em gramas, e diga em `semana` qual
@@ -367,6 +373,7 @@ def criar_tools(
         buscar_exercicio,
         propor_plano,
         ler_cardapio,
+        ler_lista_compras,
         propor_cardapio,
         registrar_corrida,
         registrar_cardio,

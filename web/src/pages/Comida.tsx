@@ -5,6 +5,7 @@ import { abrirCoachPorFoto } from "../coach/abrir";
 import { horaEmBrasilia } from "../formato";
 import { Icone } from "../ui";
 import Cardapio from "./Cardapio";
+import Compras from "./Compras";
 
 const ESPERA_MS = 250;
 const MAX_ITENS = 30;
@@ -314,21 +315,25 @@ function Diario() {
 const ABAS = [
   { id: "diario", rotulo: "DIÁRIO" },
   { id: "cardapio", rotulo: "CARDÁPIO" },
+  { id: "compras", rotulo: "COMPRAS" },
 ] as const;
+type Aba = (typeof ABAS)[number]["id"];
 
 /**
- * Tela Comida: registrar o que comeu (Diário) e o cardápio da semana. A aba fica na URL (?aba=cardapio). Os
+ * Tela Comida: registrar o que comeu (Diário), o cardápio da semana e a lista de compras. A aba fica na URL
+ * (?aba=cardapio, ?aba=compras). Os
  * painéis já abertos ficam montados (o inativo escondido): ir ao Cardápio conferir não apaga o prato em montagem.
  */
 export default function Comida() {
   const [busca, setBusca] = useSearchParams();
   const base = useId();
   const abas = useRef<(HTMLButtonElement | null)[]>([]);
-  const aba = busca.get("aba") === "cardapio" ? "cardapio" : "diario";
+  const pedida = busca.get("aba");
+  const aba: Aba = ABAS.find((a) => a.id === pedida)?.id ?? "diario";
   // Um painel só monta na primeira visita (o Cardápio não busca nada para quem só registra refeições).
   const [visitadas, setVisitadas] = useState(() => new Set<string>([aba]));
   if (!visitadas.has(aba)) setVisitadas(new Set(visitadas).add(aba));
-  const escolher = (id: (typeof ABAS)[number]["id"]) =>
+  const escolher = (id: Aba) =>
     setBusca(id === "diario" ? {} : { aba: id }, { replace: true });
 
   function teclado(ev: KeyboardEvent<HTMLDivElement>) {
@@ -376,7 +381,14 @@ export default function Comida() {
           aria-labelledby={`${base}-${a.id}`}
           hidden={aba !== a.id}
         >
-          {visitadas.has(a.id) && (a.id === "cardapio" ? <Cardapio /> : <Diario />)}
+          {visitadas.has(a.id) &&
+            (a.id === "cardapio" ? (
+              <Cardapio />
+            ) : a.id === "compras" ? (
+              <Compras aoVerCardapio={() => escolher("cardapio")} />
+            ) : (
+              <Diario />
+            ))}
         </div>
       ))}
     </div>

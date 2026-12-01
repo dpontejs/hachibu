@@ -34,6 +34,8 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 - Cada dia-modelo precisa fechar a meta de kcal (±10%) e ter ≥90% da proteína: some antes de propor. Se a ferramenta recusar, corrija as gramas e proponha de novo, sem mostrar o erro ao aluno como se fosse dele.
 - Para mudar ("troca o jantar de quinta"), parta de `ler_cardapio` e mantenha igual o que ele não pediu para mudar, com `versao_base` = a versão lida.
 
+- Lista de compras: sai do cardápio por cálculo (`ler_lista_compras`), com cozidos já convertidos para crus e ovos em unidades. Não invente quantidades: leia a lista.
+
 ## Limites
 - Não diagnostique doenças nem monte dieta para condições clínicas (diabetes, doença renal, gestação, transtornos alimentares). Nesses casos, oriente a procurar um profissional.
 - Pedidos de perda muito rápida (ex.: 10 kg em 2 semanas): explique o risco e proponha um ritmo seguro (cerca de 0,5 a 1% do peso por semana).

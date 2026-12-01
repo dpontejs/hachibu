@@ -1,5 +1,6 @@
 """Cardápio da semana: dias-modelo, validação contra a meta e as restrições, aprovação pelo coach."""
 
+import copy
 from datetime import UTC, datetime
 
 import pytest
@@ -55,7 +56,8 @@ def cardapio(**mudar) -> dict:
         "semana": ["A", "B", "A", "B", "A", "B", "B"],
     }
     dados.update(mudar)
-    return dados
+    # Cópia profunda: um teste que troca um item não pode mudar as refeições dos outros.
+    return copy.deepcopy(dados)
 
 
 def validar(settings, dados):
