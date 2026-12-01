@@ -45,10 +45,14 @@ def test_registrar_corrida_pela_conversa_conta_na_progressao(tools):
     assert r["progressao"] == {"semana": 2, "evento": "avancou", "faltam": 3}
 
 
-def test_corrida_de_ontem_e_dia_do_plano(tools):
+def test_corrida_de_outro_dia_e_dia_do_plano(tools):
+    # O plano BASE tem corrida na segunda, na terça e na sexta (depois da musculação).
+    r = chamar(tools, "registrar_corrida", duracao_min=20, esforco=5, data="2026-11-24")
+    assert r["sessao"]["data"] == "2026-11-24"
+    assert r["sessao"]["plano_dia"] == 1  # terça
+    # Quinta não tem corrida no plano: vale como registro livre, sem marcar o dia.
     r = chamar(tools, "registrar_corrida", duracao_min=20, esforco=5, data="2026-11-26")
-    assert r["sessao"]["data"] == "2026-11-26"
-    assert r["sessao"]["plano_dia"] == 3  # quinta
+    assert r["sessao"]["plano_dia"] is None
 
 
 def test_valores_invalidos_voltam_como_erro_legivel(tools):

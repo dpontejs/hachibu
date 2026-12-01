@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { EVENTO_REGISTRO } from "../coach/abrir";
 import Hoje from "./Hoje";
 
 const HOJE = {
@@ -268,5 +269,15 @@ describe("Hoje", () => {
       expect(await screen.findByText("1,5 / 3 L")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("registro feito pelo coach (painel do desktop) recarrega o dia", async () => {
+    let agua = 1500;
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...HOJE, agua_ml: agua })));
+    renderHoje();
+    expect(await screen.findByText("1,5 / 3 L")).toBeInTheDocument();
+    agua = 2000; // o coach registrou 500 ml
+    window.dispatchEvent(new Event(EVENTO_REGISTRO));
+    expect(await screen.findByText("2 / 3 L")).toBeInTheDocument();
   });
 });

@@ -79,6 +79,18 @@ def _data(valor: date | None, hoje: date) -> str:
     return valor.isoformat()
 
 
+def _dia_do_plano(db, user_id: int, plano_dia: int | None, tipo: str) -> int | None:
+    """O registro só marca o dia do plano se aquele dia tem esse treino (corrida, cardio ou atividade).
+    Fora disso vale como registro livre: senão uma corrida num dia de academia marcaria o dia como feito."""
+    if plano_dia is None:
+        return None
+    ativo = plano_ativo(db, user_id)
+    if ativo is None:
+        return None
+    dia = ativo[1].dias[plano_dia]
+    return plano_dia if getattr(dia, tipo) is not None else None
+
+
 def tem_progressao(db, user_id: int) -> bool:
     ativo = plano_ativo(db, user_id)
     return plano_tem_progressao(ativo[1] if ativo else None)
@@ -161,7 +173,7 @@ def registrar_corrida(db, user_id: int, hoje: date, dados: CorridaIn) -> dict:
             "corrida",
             "Corrida",
             data,
-            dados.plano_dia,
+            _dia_do_plano(db, user_id, dados.plano_dia, "corrida"),
             duracao_min=dados.duracao_min,
             distancia_km=dados.distancia_km,
             esforco=dados.esforco,
@@ -197,7 +209,7 @@ def registrar_cardio(db, user_id: int, hoje: date, dados: CardioIn) -> dict:
         "cardio",
         NOMES_CARDIO[dados.modalidade],
         data,
-        dados.plano_dia,
+        _dia_do_plano(db, user_id, dados.plano_dia, "cardio"),
         duracao_min=dados.duracao_min,
         modalidade=dados.modalidade,
     )
@@ -213,7 +225,7 @@ def registrar_atividade(db, user_id: int, hoje: date, dados: AtividadeIn) -> dic
         "atividade",
         dados.nome,
         data,
-        dados.plano_dia,
+        _dia_do_plano(db, user_id, dados.plano_dia, "atividade"),
         duracao_min=dados.duracao_min,
         intensidade=dados.intensidade,
     )

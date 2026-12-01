@@ -34,7 +34,8 @@ from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
 from hachibu.treino.validador import validar_plano, volume_corrida
 
-FUSO = "America/Sao_Paulo"
+# Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
+FUSO_PADRAO = "America/Sao_Paulo"
 DEFICIT_MAXIMO = 0.25
 
 
@@ -57,11 +58,19 @@ def ler_diagnostico(db, user_id: int) -> dict:
     return diagnostico(_perfil(db, user_id)).model_dump()
 
 
-def saldo_do_dia(db, user_id: int, agora: datetime) -> dict:
-    resumo = resumo_do_dia(db, user_id, hoje(FUSO, agora).isoformat())
+def saldo_do_dia(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
+    resumo = resumo_do_dia(db, user_id, hoje(fuso, agora).isoformat())
     if resumo is None:
         raise ErroFerramenta("O aluno ainda não preencheu o perfil. Peça para preencher a tela Perfil.")
     resumo["faltam"] = {m: round(max(resumo["metas"][m] - resumo["consumido"][m], 0), 1) for m in MACROS}
+    # Os registros de água de hoje, com id: o coach só desfaz o que consegue apontar.
+    resumo["agua"] = [
+        dict(r)
+        for r in db.execute(
+            "SELECT id, ml, criado_em FROM water_logs WHERE user_id = ? AND data = ? ORDER BY id",
+            (user_id, hoje(fuso, agora).isoformat()),
+        )
+    ]
     return resumo
 
 
@@ -72,7 +81,13 @@ def buscar_alimento_taco(db, user_id: int, termo: str) -> list[dict]:
 
 
 def registrar_refeicao(
-    db, user_id: int, nome: str, itens: list[dict], agora: datetime, substitui: int | None = None
+    db,
+    user_id: int,
+    nome: str,
+    itens: list[dict],
+    agora: datetime,
+    substitui: int | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> dict:
     if not nome.strip() or not itens or len(itens) > 30:
         raise ErroFerramenta("Informe um nome e de 1 a 30 itens (alimento_id da TACO e gramas).")
@@ -93,7 +108,7 @@ def registrar_refeicao(
         meal_id = gravar_refeicao(
             db,
             user_id,
-            hoje(FUSO, agora).isoformat(),
+            hoje(fuso, agora).isoformat(),
             agora.isoformat(),
             nome.strip(),
             calculados,
@@ -112,23 +127,38 @@ _SEM_REFEICAO = (
 )
 
 
-def corrigir_refeicao(db, user_id: int, meal_id: int, nome: str, itens: list[dict], agora: datetime) -> dict:
+def corrigir_refeicao(
+    db, user_id: int, meal_id: int, nome: str, itens: list[dict], agora: datetime, fuso: str = FUSO_PADRAO
+) -> dict:
     """Troca a refeição de hoje pela versão corrigida numa operação só (se algo falhar, a antiga fica)."""
-    return registrar_refeicao(db, user_id, nome, itens, agora, substitui=meal_id)
+    return registrar_refeicao(db, user_id, nome, itens, agora, substitui=meal_id, fuso=fuso)
 
 
-def apagar_refeicao(db, user_id: int, meal_id: int, agora: datetime) -> dict:
-    apagada = _apagar_refeicao(db, user_id, meal_id, dia=hoje(FUSO, agora).isoformat())
+def apagar_refeicao(db, user_id: int, meal_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
+    apagada = _apagar_refeicao(db, user_id, meal_id, dia=hoje(fuso, agora).isoformat())
     if apagada is None:
         raise ErroFerramenta(_SEM_REFEICAO.format(id=meal_id))
     return {"apagada": apagada}
 
 
-def registrar_agua(db, user_id: int, ml: int, agora: datetime) -> dict:
+def registrar_agua(db, user_id: int, ml: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
     if not 1 <= ml <= 2000:
         raise ErroFerramenta("Água: informe de 1 a 2000 ml por registro.")
-    gravar_agua(db, user_id, hoje(FUSO, agora).isoformat(), agora.isoformat(), ml)
-    return {"ml": ml}
+    id_ = gravar_agua(db, user_id, hoje(fuso, agora).isoformat(), agora.isoformat(), ml)
+    return {"id": id_, "ml": ml}
+
+
+def apagar_agua(db, user_id: int, agua_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
+    """Desfaz um registro de água de hoje (ex.: o aluno disse "3 copos" e virou 2000 ml)."""
+    apagado = db.execute(
+        "DELETE FROM water_logs WHERE id = ? AND user_id = ? AND data = ? RETURNING id, ml",
+        (agua_id, user_id, hoje(fuso, agora).isoformat()),
+    ).fetchone()
+    if apagado is None:
+        raise ErroFerramenta(
+            f"não há registro de água #{agua_id} de hoje. Os de hoje estão em saldo_do_dia (agua)."
+        )
+    return {"apagado": dict(apagado)}
 
 
 def validar_ajuste_metas(
@@ -319,8 +349,10 @@ def aplicar_plano(db, user_id: int, plano: PlanoIn, versao_base: int | None = No
 # ---------- registro de treino ----------
 
 
-def _registro(funcao, modelo, db, user_id: int, agora: datetime, data: str | None, **campos) -> dict:
-    dia = hoje(FUSO, agora)
+def _registro(
+    funcao, modelo, db, user_id: int, agora: datetime, data: str | None, fuso: str = FUSO_PADRAO, **campos
+) -> dict:
+    dia = hoje(fuso, agora)
     try:
         quando = date.fromisoformat(data) if data else dia
     except ValueError:
@@ -358,6 +390,7 @@ def registrar_corrida(
     esforco: int,
     distancia_km: float | None = None,
     data: str | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> dict:
     return _registro(
         aerobico.registrar_corrida,
@@ -366,6 +399,7 @@ def registrar_corrida(
         user_id,
         agora,
         data,
+        fuso=fuso,
         duracao_min=duracao_min,
         esforco=esforco,
         distancia_km=distancia_km,
@@ -373,7 +407,13 @@ def registrar_corrida(
 
 
 def registrar_cardio(
-    db, user_id: int, agora: datetime, modalidade: str, duracao_min: float, data: str | None = None
+    db,
+    user_id: int,
+    agora: datetime,
+    modalidade: str,
+    duracao_min: float,
+    data: str | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> dict:
     return _registro(
         aerobico.registrar_cardio,
@@ -382,6 +422,7 @@ def registrar_cardio(
         user_id,
         agora,
         data,
+        fuso=fuso,
         modalidade=modalidade,
         duracao_min=duracao_min,
     )
@@ -395,6 +436,7 @@ def registrar_atividade(
     duracao_min: float,
     intensidade: str,
     data: str | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> dict:
     return _registro(
         aerobico.registrar_atividade,
@@ -403,6 +445,7 @@ def registrar_atividade(
         user_id,
         agora,
         data,
+        fuso=fuso,
         nome=nome,
         duracao_min=duracao_min,
         intensidade=intensidade,
@@ -453,9 +496,9 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
     }
 
 
-def treinos_da_semana(db, user_id: int, agora: datetime) -> dict:
+def treinos_da_semana(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
     """O que foi feito de segunda a domingo desta semana e a situação da progressão da corrida."""
-    dia = hoje(FUSO, agora)
+    dia = hoje(fuso, agora)
     seg = dia - timedelta(days=dia.weekday())
     dom = seg + timedelta(days=6)
     feitos = db.execute(

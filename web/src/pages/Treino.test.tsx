@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EVENTO_PLANO } from "../coach/abrir";
+import { EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 import Treino from "./Treino";
 
 function json(body: unknown, status = 200): Response {
@@ -139,6 +139,25 @@ describe("Treino", () => {
     window.dispatchEvent(new Event(EVENTO_PLANO));
     await new Promise((r) => setTimeout(r, 10));
     expect((globalThis.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeGreaterThan(antes);
+  });
+
+  it("registro feito pelo coach (painel do desktop) recarrega os treinos feitos", async () => {
+    let feitas: unknown[] = [];
+    servidor((u) => {
+      if (u === "/api/plano") return json(PLANO);
+      if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+      if (u.startsWith("/api/sessoes?")) return json(feitas);
+    });
+    renderTreino();
+    await screen.findByRole("region", { name: /hoje/i });
+    const consultas = () =>
+      (globalThis.fetch as unknown as { mock: { calls: [RequestInfo][] } }).mock.calls.filter(([u]) =>
+        String(u).startsWith("/api/sessoes?"),
+      ).length;
+    const antes = consultas();
+    feitas = [];
+    window.dispatchEvent(new Event(EVENTO_REGISTRO));
+    await waitFor(() => expect(consultas()).toBeGreaterThan(antes));
   });
 
   it("se carregar falhar, oferece tentar de novo", async () => {

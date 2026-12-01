@@ -12,7 +12,7 @@ import {
   type SessaoFeita,
   type SessaoTreino,
 } from "../api";
-import { abrirCoachCom, EVENTO_PLANO } from "../coach/abrir";
+import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 const PEDIDO_AJUSTAR = "Meu plano de treino não cabe mais no meu perfil. Me ajuda a ajustar?";
@@ -660,6 +660,16 @@ export default function Treino() {
     window.addEventListener(EVENTO_PLANO, recarregar);
     return () => window.removeEventListener(EVENTO_PLANO, recarregar);
   }, [carregar]);
+
+  // Corrida, cardio ou atividade registrados pelo coach (painel do desktop): os feitos e a progressão mudam.
+  useEffect(() => {
+    const recarregar = () => {
+      carregarSessoes();
+      void carregar();
+    };
+    window.addEventListener(EVENTO_REGISTRO, recarregar);
+    return () => window.removeEventListener(EVENTO_REGISTRO, recarregar);
+  }, [carregar, carregarSessoes]);
 
   // PWA aberto de um dia para o outro: o "hoje" muda quando a tela volta.
   useEffect(() => {

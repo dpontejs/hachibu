@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, ApiError, ConexaoPerdida, mensagemDeErro, Redirecionado, type ConversaCoach, type MensagemCoach, type PendenciaCoach, type RespostaCoach } from "../api";
 import { Icone } from "../ui";
-import { EVENTO_FOTO, EVENTO_MENSAGEM, EVENTO_PLANO, gravarThread, lerThread } from "./abrir";
+import { avisarSeRegistrou, EVENTO_FOTO, EVENTO_MENSAGEM, EVENTO_PLANO, gravarThread, lerThread } from "./abrir";
 import Aprovacao from "./Aprovacao";
 
 export { CHAVE_THREAD } from "./abrir";
@@ -538,6 +538,7 @@ export default function Coach({
       });
       if (!montado.current) return;
       aplicar(r);
+      avisarSeRegistrou(r.mensagens);
       soltarPrevia(previaEnviada);
     } catch (e) {
       if (!montado.current) return;
@@ -594,6 +595,7 @@ export default function Coach({
       if (!montado.current) return;
       aplicar(r);
       avisarPlano();
+      avisarSeRegistrou(r.mensagens);
     } catch (e) {
       if (!montado.current) return;
       // Conexão perdida: o servidor pode ter aplicado a decisão sem a resposta chegar; ela vem pelo
