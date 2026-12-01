@@ -402,6 +402,53 @@ describe("Treino", () => {
       });
     });
 
+    it("registra a atividade do dia (jiu-jitsu) com a duração e a intensidade do plano", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      const jiu = { nome: "Jiu-jitsu", duracao_min: 60, intensidade: "intensa" };
+      const dias = PLANO.dias.map((d) => (d.dia === 0 ? { ...d, atividade: jiu } : d));
+      const feita = {
+        id: 4,
+        tipo: "atividade",
+        data: "2026-11-30",
+        nome: "Jiu-jitsu",
+        plano_dia: 0,
+        local: null,
+        series: 0,
+        duracao_min: 75,
+        intensidade: "moderada",
+      };
+      let gravada = false; // como o servidor: depois do POST, a lista da semana traz a atividade
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json({ ...PLANO, dias });
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json(gravada ? [feita] : []);
+        if (u === "/api/atividades" && init?.method === "POST") {
+          gravada = true;
+          return json({ sessao: feita });
+        }
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar jiu-jitsu/i }));
+      const minutos = within(hoje).getByLabelText(/minutos de jiu-jitsu/i);
+      expect(minutos).toHaveValue("60");
+      expect(within(hoje).getByRole("radio", { name: /intensa/i })).toBeChecked();
+      await user.clear(minutos);
+      await user.type(minutos, "75");
+      await user.click(within(hoje).getByRole("radio", { name: /moderada/i }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar jiu-jitsu/i }));
+      const post = chamadas.find((c) => c.url === "/api/atividades")!;
+      expect(JSON.parse(String(post.init!.body))).toEqual({
+        nome: "Jiu-jitsu",
+        duracao_min: 75,
+        intensidade: "moderada",
+        plano_dia: 0,
+        data: "2026-11-30",
+      });
+      expect(await within(hoje).findByText(/jiu-jitsu feito/i)).toBeInTheDocument();
+    });
+
     it("mostra a corrida feita na hora, mesmo se a recarga falhar (sem convite a salvar de novo)", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       let gets = 0;

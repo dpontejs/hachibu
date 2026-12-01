@@ -190,6 +190,18 @@ def criar_tools(
         return rodar(f.registrar_cardio, agora(), modalidade, duracao_min, data)
 
     @tool
+    def registrar_atividade(
+        nome: str,
+        duracao_min: float,
+        intensidade: Literal["leve", "moderada", "intensa"],
+        data: str | None = None,
+    ) -> str:
+        """Registra outra modalidade que o aluno CONTOU que fez (jiu-jitsu, futebol, natação, dança...): nome
+        curto, duração em minutos e intensidade. Use só o que ele disse; se faltar a intensidade, pergunte.
+        data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás)."""
+        return rodar(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data)
+
+    @tool
     def historico_exercicio(exercicio_id: str, local: str | None = None) -> str:
         """Cargas e repetições das 5 últimas sessões com um exercício (id do catálogo: use buscar_exercicio)
         e a melhor série. local: opcional, para comparar só a mesma academia."""
@@ -197,8 +209,8 @@ def criar_tools(
 
     @tool
     def treinos_da_semana() -> str:
-        """Treinos feitos nesta semana (segunda a domingo): musculação, corrida e cardio, e a situação da
-        progressão da corrida (semana e corridas que faltam para a próxima)."""
+        """Treinos feitos nesta semana (segunda a domingo): musculação, corrida, cardio e outras atividades,
+        e a situação da progressão da corrida (semana e corridas que faltam para a próxima)."""
         return rodar(f.treinos_da_semana, agora())
 
     def aplicado(funcao, *args) -> str:
@@ -288,6 +300,7 @@ def criar_tools(
         propor_plano,
         registrar_corrida,
         registrar_cardio,
+        registrar_atividade,
         historico_exercicio,
         treinos_da_semana,
         criar_tool_carregar_skill(),
