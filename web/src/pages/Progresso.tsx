@@ -76,10 +76,22 @@ function CardGasto({ g }: { g: GastoReal }) {
       </h2>
       {g.disponivel && g.gasto_kcal !== undefined ? (
         <>
-          <p className="progresso__atual" aria-label={`Gasto real: ${kcal(g.gasto_kcal)} kcal por dia`}>
+          <p
+            className="progresso__atual"
+            role="group"
+            aria-label={
+              `Gasto real: ${kcal(g.gasto_kcal)} kcal por dia` +
+              (g.erro_kcal ? `, mais ou menos ${kcal(g.erro_kcal)} (faixa provável)` : "")
+            }
+          >
             <span className="vt progresso__numero">{kcal(g.gasto_kcal)}</span>
             <span className="vt mudo"> kcal/dia</span>
-            {g.erro_kcal ? <span className="vt mudo progresso__erro"> ± {kcal(g.erro_kcal)}</span> : null}
+            {g.erro_kcal ? (
+              <span className="vt mudo progresso__erro" title="faixa provável: diminui com mais pesagens">
+                {" "}
+                ± {kcal(g.erro_kcal)}
+              </span>
+            ) : null}
           </p>
           <p className="mudo progresso__variacao">
             Em {g.dias} dias ({g.dias_completos} com refeições completas) você comeu em média{" "}
@@ -345,8 +357,6 @@ function GraficoPeso({ pesagens }: { pesagens: Pesagem[] }) {
   );
 }
 
-const SEMANAS_PROGRESSAO = 9;
-
 /** "Supino 53,3 → 57 kg ▲": carga estimada para 1 repetição da melhor série, da 1ª à última semana. */
 function CardForca({ forca }: { forca: ProgressoTreino["forca"] }) {
   return (
@@ -365,14 +375,15 @@ function CardForca({ forca }: { forca: ProgressoTreino["forca"] }) {
           </p>
           <ul className="progresso__linhas">
             {forca.map((f) => (
-              <li key={f.exercicio_id} aria-label={f.nome}>
+              <li key={f.exercicio_id}>
                 <span className="progresso__nome">{f.nome}</span>
                 <span className="vt">
-                  {decimal(f.inicio, f.unidade === "kg" ? undefined : 0)} → {decimal(f.atual)} {f.unidade}
+                  {decimal(f.inicio)} → {decimal(f.atual)} {f.unidade}
                 </span>
-                <span className="vt progresso__seta" aria-label={f.variacao > 0 ? "subiu" : f.variacao < 0 ? "caiu" : "igual"}>
+                <span className="vt progresso__seta" aria-hidden="true">
                   {f.variacao > 0 ? "▲" : f.variacao < 0 ? "▼" : "="}
                 </span>
+                <span className="sr-only">{f.variacao > 0 ? "subiu" : f.variacao < 0 ? "caiu" : "igual"}</span>
               </li>
             ))}
           </ul>
@@ -383,9 +394,8 @@ function CardForca({ forca }: { forca: ProgressoTreino["forca"] }) {
 }
 
 const ritmo = (minKm: number) => {
-  const min = Math.floor(minKm);
-  const seg = Math.round((minKm - min) * 60);
-  return `${min}:${String(seg).padStart(2, "0")}/km`;
+  const total = Math.round(minKm * 60); // em segundos antes de dividir: nunca "6:60"
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}/km`;
 };
 
 function CardCorrida({ corrida }: { corrida: ProgressoTreino["corrida"] }) {
@@ -400,7 +410,9 @@ function CardCorrida({ corrida }: { corrida: ProgressoTreino["corrida"] }) {
         <p className="mudo progresso__variacao">
           {p.concluida
             ? "Progressão de iniciante concluída."
-            : `Progressão: semana ${p.semana} de ${SEMANAS_PROGRESSAO} (faltam ${p.faltam} corridas para a próxima).`}
+            : `Progressão: semana ${p.semana} de ${corrida.total_semanas_progressao} (${
+                p.faltam === 1 ? "falta 1 corrida" : `faltam ${p.faltam} corridas`
+              } para a próxima).`}
         </p>
       )}
       {comCorrida.length === 0 ? (
@@ -409,9 +421,12 @@ function CardCorrida({ corrida }: { corrida: ProgressoTreino["corrida"] }) {
         <ul className="progresso__linhas">
           {[...corrida.semanas].reverse().map((s) => (
             <li key={s.semana}>
-              <span className="vt mudo">{diaMes(s.semana)}</span>
+              <span className="vt mudo">
+                <span className="sr-only">semana de </span>
+                {diaMes(s.semana)}
+              </span>
               <span className="vt">
-                {s.corridas}× · {s.minutos} min
+                {s.corridas} {s.corridas === 1 ? "corrida" : "corridas"} · {s.minutos} min
               </span>
               <span className="vt">{s.ritmo_min_km ? ritmo(s.ritmo_min_km) : "—"}</span>
             </li>

@@ -71,7 +71,7 @@ function abrir() {
   return user;
 }
 
-const SEM_TREINO = { forca: [], corrida: { semanas: [], progressao: null } };
+const SEM_TREINO = { forca: [], corrida: { semanas: [], progressao: null, total_semanas_progressao: 9 } };
 const TREINO = {
   forca: [
     {
@@ -90,7 +90,8 @@ const TREINO = {
       { semana: "2026-11-16", corridas: 2, minutos: 50, ritmo_min_km: 7.25 },
       { semana: "2026-11-23", corridas: 3, minutos: 81, ritmo_min_km: 6.5 },
     ],
-    progressao: { semana: 4, faltam: 2, concluida: false },
+    progressao: { semana: 4, faltam: 1, concluida: false },
+    total_semanas_progressao: 9,
   },
 };
 
@@ -245,11 +246,13 @@ describe("Progresso · gasto real", () => {
     });
     const user = abrir();
     const card = await screen.findByRole("region", { name: /gasto real/i });
-    expect(await within(card).findByLabelText("Gasto real: 2.375 kcal por dia")).toBeInTheDocument();
+    expect(await within(card).findByLabelText(/^Gasto real: 2\.375 kcal por dia/)).toBeInTheDocument();
     expect(card).toHaveTextContent(/26 com refeições completas/i);
     expect(card).toHaveTextContent(/comeu em média 2\.100 kcal/i);
     expect(card).toHaveTextContent(/fórmula: 2\.692/i);
     expect(card).toHaveTextContent("± 210");
+    // O leitor de tela também ouve a faixa.
+    expect(within(card).getByLabelText(/mais ou menos 210/i)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: /ajustar com o coach/i }));
     expect(screen.getByTestId("destino")).toHaveTextContent(/gasto real/i);
   });
@@ -263,9 +266,11 @@ describe("Progresso · força e corrida", () => {
     });
     abrir();
     const forca = await screen.findByRole("region", { name: /força/i });
-    const supino = within(forca).getByRole("listitem", { name: /supino reto com barra/i });
+    // O texto da linha é o nome acessível: nome, valores e a direção (lida, não só a seta).
+    const supino = within(forca).getByText("Supino reto com barra").closest("li")!;
     expect(supino).toHaveTextContent("53,3 → 57 kg");
-    expect(within(forca).getByRole("listitem", { name: /flexão/i })).toHaveTextContent("15 → 20 reps");
+    expect(supino).toHaveTextContent("subiu");
+    expect(within(forca).getByText("Flexão de braços").closest("li")).toHaveTextContent("15 → 20 reps");
   });
 
   it("mostra a corrida por semana com o ritmo em min/km e a progressão", async () => {
@@ -276,6 +281,7 @@ describe("Progresso · força e corrida", () => {
     abrir();
     const corrida = await screen.findByRole("region", { name: /corrida/i });
     expect(corrida).toHaveTextContent(/semana 4 de 9/i);
+    expect(corrida).toHaveTextContent(/falta 1 corrida para/i);
     expect(corrida).toHaveTextContent("6:30/km");
     expect(corrida).toHaveTextContent("7:15/km");
   });

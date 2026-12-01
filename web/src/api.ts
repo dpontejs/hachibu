@@ -337,6 +337,7 @@ export interface ProgressoTreino {
   corrida: {
     semanas: { semana: string; corridas: number; minutos: number; ritmo_min_km: number | null }[];
     progressao: { semana: number; faltam: number; concluida: boolean } | null;
+    total_semanas_progressao: number;
   };
 }
 

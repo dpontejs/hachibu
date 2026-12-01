@@ -23,8 +23,14 @@ MAX_EXERCICIOS = 6
 SEMANAS_CORRIDA = 6
 
 
+# Acima disso Epley superestima e fica instável: repetições extras não sobem a estimativa.
+MAX_REPS_EPLEY = 12
+
+
 def e1rm(carga: float, reps: int) -> float:
-    return round(carga * (1 + reps / 30), 1)
+    if reps <= 1:
+        return round(carga, 1)
+    return round(carga * (1 + min(reps, MAX_REPS_EPLEY) / 30), 1)
 
 
 def _segunda(d: date) -> date:
@@ -32,12 +38,17 @@ def _segunda(d: date) -> date:
 
 
 def resumo_forca(series: list[dict]) -> list[dict]:
-    """`series`: dicts com data, exercicio_id, carga_kg (None = peso corporal) e reps."""
+    """`series`: dicts com data, exercicio_id, carga_kg (None ou 0 = peso corporal), reps e sessao_id."""
+    # Uma unidade por exercício: kg se houve alguma série com carga na janela, senão repetições. Misturar
+    # as duas daria "12 → 6 kg ▼" (repetições comparadas com kg).
+    com_carga = {s["exercicio_id"] for s in series if s["carga_kg"]}
     por_ex: dict[str, dict[str, dict]] = defaultdict(dict)
     sessoes: dict[str, set] = defaultdict(set)
     for s in series:
         semana = _segunda(date.fromisoformat(s["data"])).isoformat()
-        corporal = s["carga_kg"] is None
+        corporal = not s["carga_kg"]
+        if corporal == (s["exercicio_id"] in com_carga):
+            continue  # série da outra unidade
         valor = float(s["reps"]) if corporal else e1rm(s["carga_kg"], s["reps"])
         atual = por_ex[s["exercicio_id"]].get(semana)
         if atual is None or valor > atual["valor"]:
@@ -48,7 +59,7 @@ def resumo_forca(series: list[dict]) -> list[dict]:
                 "reps": s["reps"],
                 "corporal": corporal,
             }
-        sessoes[s["exercicio_id"]].add(s["data"])
+        sessoes[s["exercicio_id"]].add(s.get("sessao_id", s["data"]))
     saida = []
     for ex_id, semanas in por_ex.items():
         if len(semanas) < 2:
@@ -79,15 +90,15 @@ def resumo_corrida(db, user_id: int, hoje: date) -> dict:
     }
     for r in db.execute(
         "SELECT data, duracao_min, distancia_km FROM sessoes WHERE user_id = ? AND tipo = 'corrida' "
-        "AND finalizada_em IS NOT NULL AND data >= ?",
-        (user_id, inicio.isoformat()),
+        "AND finalizada_em IS NOT NULL AND data >= ? AND data <= ?",
+        (user_id, inicio.isoformat(), hoje.isoformat()),
     ):
         s = por_semana.get(_segunda(date.fromisoformat(r["data"])).isoformat())
         if s is None:
             continue
         s["corridas"] += 1
         s["minutos"] += r["duracao_min"] or 0
-        if r["distancia_km"]:
+        if r["distancia_km"] and r["duracao_min"]:
             s["min_dist"] += r["duracao_min"] or 0
             s["km"] += r["distancia_km"]
     semanas = [
@@ -100,7 +111,11 @@ def resumo_corrida(db, user_id: int, hoje: date) -> dict:
         for k, v in sorted(por_semana.items())
     ]
     progressao = aerobico.estado_progressao(db, user_id) if aerobico.tem_progressao(db, user_id) else None
-    return {"semanas": semanas, "progressao": progressao}
+    return {
+        "semanas": semanas,
+        "progressao": progressao,
+        "total_semanas_progressao": aerobico.SEMANA_CONCLUIDA - 1,
+    }
 
 
 @router.get("/progresso/treino")
@@ -109,10 +124,10 @@ def get_progresso_treino(request: Request, user_id: UserId, db: Db) -> dict:
     series = [
         dict(r)
         for r in db.execute(
-            "SELECT s.data, x.exercicio_id, x.carga_kg, x.reps FROM series x "
+            "SELECT s.data, x.sessao_id, x.exercicio_id, x.carga_kg, x.reps FROM series x "
             "JOIN sessoes s ON s.id = x.sessao_id "
-            "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data >= ?",
-            (user_id, (_segunda(hoje) - timedelta(weeks=SEMANAS - 1)).isoformat()),
+            "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data >= ? AND s.data <= ?",
+            (user_id, (_segunda(hoje) - timedelta(weeks=SEMANAS - 1)).isoformat(), hoje.isoformat()),
         )
     ]
     return {"forca": resumo_forca(series), "corrida": resumo_corrida(db, user_id, hoje)}
