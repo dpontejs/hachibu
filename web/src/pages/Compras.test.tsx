@@ -1,29 +1,31 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import type { ListaCompras } from "../api";
 import { EVENTO_CARDAPIO } from "../coach/abrir";
 import Comida from "./Comida";
+import { formaNoCardapio } from "./Compras";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const LISTA = {
+const LISTA: ListaCompras = {
   semana: "2026-11-30",
   versao_cardapio: 1,
   grupos: [
     {
       categoria: "Carnes e derivados",
       itens: [
-        { alimento_id: 409, nome: "Frango, peito, sem pele, cru", gramas: 1870, quantidade: "1,9 kg", de: ["Frango, peito, sem pele, cozido", "Frango, peito, sem pele, grelhado"], comprado: false },
+        { alimento_id: 409, nome: "Frango, peito, sem pele, cru", gramas: 1870, quantidade: "1,9 kg", de: ["Frango, peito, sem pele, cozido", "Frango, peito, sem pele, grelhado"], comprado: false, ja_comprado: null },
       ],
     },
     {
       categoria: "Cereais e derivados",
       itens: [
-        { alimento_id: 4, nome: "Arroz, tipo 1, cru", gramas: 1128, quantidade: "1,2 kg", de: ["Arroz, tipo 1, cozido"], comprado: true },
-        { alimento_id: 53, nome: "Pão, trigo, francês", gramas: 700, quantidade: "700 g", de: [], comprado: false },
+        { alimento_id: 4, nome: "Arroz, tipo 1, cru", gramas: 1128, quantidade: "1,2 kg", de: ["Arroz, tipo 1, cozido"], comprado: true, ja_comprado: null },
+        { alimento_id: 53, nome: "Pão, trigo, francês", gramas: 700, quantidade: "700 g", de: [], comprado: false, ja_comprado: null },
       ],
     },
   ],
@@ -74,6 +76,68 @@ describe("Compras", () => {
     await user.click(pao);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(pao).toBeChecked();
+  });
+
+  it("toques seguidos vão em fila e, se falharem, a tela volta ao que o servidor tem", async () => {
+    let soltar: (r: Response) => void = () => {};
+    const puts: boolean[] = [];
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        puts.push(JSON.parse(String(init.body)).comprado);
+        return new Promise<Response>((r) => (soltar = r));
+      }
+      return json({ lista: LISTA });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    abrir();
+    const pao = await screen.findByRole("checkbox", { name: /Pão, trigo, francês/ });
+    await user.click(pao);
+    await user.click(pao);
+    // O segundo toque espera o primeiro: o servidor aplica na ordem dos toques.
+    expect(puts).toEqual([true]);
+    soltar(json({ detail: "sem rede" }, 503));
+    await waitFor(() => expect(puts).toEqual([true, false]));
+    soltar(json({ detail: "sem rede" }, 503));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // Os dois falharam: vale o que o servidor tem (não comprado), não o desfazer do desfazer.
+    await waitFor(() => expect(pao).not.toBeChecked());
+  });
+
+  it("item que aumentou no cardápio mostra quanto já foi comprado", async () => {
+    const lista = structuredClone(LISTA);
+    lista.grupos[1].itens[0] = { ...lista.grupos[1].itens[0], comprado: false, quantidade: "2,3 kg", ja_comprado: "1,2 kg" };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ lista })));
+    abrir();
+    const arroz = await screen.findByRole("checkbox", { name: /Arroz, tipo 1, cru/ });
+    expect(arroz).not.toBeChecked();
+    expect(arroz.closest("label")).toHaveTextContent("já comprou 1,2 kg");
+  });
+
+  it("tudo comprado com o filtro ligado avisa em vez de ficar em branco", async () => {
+    const lista = structuredClone(LISTA);
+    for (const g of lista.grupos) for (const i of g.itens) i.comprado = true;
+    vi.stubGlobal("fetch", vi.fn(async () => json({ lista })));
+    const user = userEvent.setup();
+    abrir();
+    await screen.findByRole("checkbox", { name: /Arroz, tipo 1, cru/ });
+    await user.click(screen.getByRole("checkbox", { name: /só o que falta/i }));
+    expect(screen.getByText(/tudo comprado/i)).toBeInTheDocument();
+  });
+
+  it("recarrega quando o app volta para a tela (a semana pode ter virado)", async () => {
+    const fetchMock = vi.fn(async () => json({ lista: LISTA }));
+    vi.stubGlobal("fetch", fetchMock);
+    abrir();
+    await screen.findByRole("group", { name: "Carnes e derivados" });
+    const antes = fetchMock.mock.calls.length;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(antes + 1));
+  });
+
+  it("forma no cardápio tira o que repete o nome da compra, mesmo sem espaço depois da vírgula", () => {
+    expect(formaNoCardapio("Frango, peito, sem pele, grelhado", "Frango, peito, sem pele, cru")).toBe("grelhado");
+    expect(formaNoCardapio("Abadejo, filé, congelado,cozido", "Abadejo, filé, congelado, cru")).toBe("cozido");
   });
 
   it("esconder comprados deixa só o que falta", async () => {

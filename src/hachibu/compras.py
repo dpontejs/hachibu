@@ -18,16 +18,19 @@ from hachibu.cardapio import CardapioIn, ativo
 from hachibu.db import Db
 from hachibu.diario import hoje
 
-# Cozido → cru (ids da TACO). Só pares em que a TACO descreve o mesmo corte ou o mesmo grão nas duas formas.
+# Cozido → cru (ids da TACO). Só pares em que a TACO descreve o mesmo corte ou o mesmo grão nas duas formas e
+# a razão de energia dá um rendimento plausível (teste test_fatores_de_conversao_plausiveis). Ficam de fora:
+# hambúrguer e lombo assado (a gordura que pinga leva calorias junto), camarão e peixe congelado (o cru da
+# TACO é diluído em água), abóbora. Esses aparecem na lista como estão no cardápio.
 CRU_DE: dict[int, int] = {
     1: 2, 3: 4, 5: 6,  # arroz integral, tipo 1, tipo 2
     561: 562, 563: 564, 565: 566, 567: 568, 569: 570, 571: 572, 573: 574,  # feijões
     577: 578,  # lentilha
     86: 87, 88: 89, 91: 92, 129: 130,  # batata baroa, doce, inglesa; mandioca
-    100: 101, 109: 110, 70: 71, 97: 98, 112: 113, 118: 117, 64: 65,  # legumes cozidos
+    100: 101, 109: 110, 70: 71, 97: 98, 112: 113, 118: 117,  # legumes cozidos
     408: 409, 410: 409, 398: 399,  # frango
-    377: 376, 429: 427, 432: 433, 417: 415,  # patinho, bisteca, lombo, hambúrguer
-    284: 285, 317: 316, 273: 275, 274: 275, 276: 275, 301: 302,  # pescados
+    377: 376, 429: 427,  # patinho, bisteca
+    317: 316, 301: 302,  # salmão, merluza
     488: 489, 490: 489,  # ovo cozido, frito → ovo cru (contado em unidades)
 }  # fmt: skip
 # Ovo se compra por unidade: ~50 g cada, sem conversão pela energia (a do frito inclui o óleo).
@@ -52,9 +55,9 @@ def segunda_da_semana(dia: date) -> date:
     return dia - timedelta(days=dia.weekday())
 
 
-def quantidade(gramas: float, nome: str) -> str:
+def quantidade(gramas: float, unidades: bool = False) -> str:
     """Para cima, sempre: faltar no meio da semana é pior que sobrar um pouco."""
-    if nome.startswith("Ovo, de galinha"):
+    if unidades:
         return f"{math.ceil(gramas / GRAMAS_POR_OVO)} un"
     if gramas <= 1000:
         g = math.ceil(gramas / 10) * 10
@@ -72,6 +75,8 @@ def _somar(db, cardapio: CardapioIn) -> dict[int, dict]:
             for i in r.itens:
                 comido[i.alimento_id] = comido.get(i.alimento_id, 0) + i.gramas
     ids = set(comido) | {CRU_DE[i] for i in comido if i in CRU_DE}
+    if not ids:
+        return {}
     foods = {
         r["id"]: dict(r)
         for r in db.execute(
@@ -81,6 +86,8 @@ def _somar(db, cardapio: CardapioIn) -> dict[int, dict]:
     }
     itens: dict[int, dict] = {}
     for alimento, gramas in comido.items():
+        if alimento not in foods:
+            continue  # id fora da TACO (cardápio digitado): fica fora da lista em vez de derrubá-la
         compra = CRU_DE.get(alimento, alimento)
         if compra != alimento and alimento not in OVOS and foods[compra]["kcal"] > 0:
             gramas = gramas * foods[alimento]["kcal"] / foods[compra]["kcal"]
@@ -96,22 +103,29 @@ def montar(db, user_id: int, semana: date) -> dict | None:
     if atual is None:
         return None
     marcados = {
-        r["alimento_id"]
+        r["alimento_id"]: r["gramas"]
         for r in db.execute(
-            "SELECT alimento_id FROM compras_marcadas WHERE user_id = ? AND semana = ?",
+            "SELECT alimento_id, gramas FROM compras_marcadas WHERE user_id = ? AND semana = ?",
             (user_id, semana.isoformat()),
         )
     }
     grupos: dict[str, list[dict]] = {}
     for alimento_id, item in _somar(db, atual[1]).items():
+        unidades = alimento_id in OVOS
+        marcado = marcados.get(alimento_id)
+        # Comprado é o que cobre a lista de agora: se o cardápio aumentou o item, o comprado não basta mais.
+        comprado = marcado is not None and marcado >= round(item["gramas"])
         grupos.setdefault(item["categoria"], []).append(
             {
                 "alimento_id": alimento_id,
                 "nome": item["nome"],
                 "gramas": round(item["gramas"]),
-                "quantidade": quantidade(item["gramas"], item["nome"]),
+                "quantidade": quantidade(item["gramas"], unidades),
                 "de": sorted(item["de"]),
-                "comprado": alimento_id in marcados,
+                "comprado": comprado,
+                "ja_comprado": quantidade(marcado, unidades)
+                if marcado is not None and not comprado
+                else None,
             }
         )
     ordem = {c: i for i, c in enumerate(ORDEM)}
@@ -128,12 +142,18 @@ def montar(db, user_id: int, semana: date) -> dict | None:
 def marcar(db, user_id: int, semana: date, alimento_id: int, comprado: bool) -> bool:
     """Marca ou desmarca um item da lista desta semana. False se o item não está na lista."""
     lista = montar(db, user_id, semana)
-    if lista is None or not any(i["alimento_id"] == alimento_id for g in lista["grupos"] for i in g["itens"]):
+    item = (
+        next((i for g in lista["grupos"] for i in g["itens"] if i["alimento_id"] == alimento_id), None)
+        if lista
+        else None
+    )
+    if item is None:
         return False
     if comprado:
         db.execute(
-            "INSERT OR IGNORE INTO compras_marcadas (user_id, semana, alimento_id) VALUES (?, ?, ?)",
-            (user_id, semana.isoformat(), alimento_id),
+            "INSERT INTO compras_marcadas (user_id, semana, alimento_id, gramas) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (user_id, semana, alimento_id) DO UPDATE SET gramas = excluded.gramas",
+            (user_id, semana.isoformat(), alimento_id, item["gramas"]),
         )
     else:
         db.execute(

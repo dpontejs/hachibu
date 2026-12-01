@@ -369,6 +369,8 @@ export interface ItemCompra {
   /** Nomes no cardápio quando a compra é a forma crua (["Arroz, tipo 1, cozido"]). */
   de: string[];
   comprado: boolean;
+  /** Marcado antes de o cardápio aumentar o item: quanto já foi comprado ("1,2 kg"). */
+  ja_comprado: string | null;
 }
 
 export interface ListaCompras {
