@@ -34,8 +34,36 @@ function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: stri
   return { carga: "", reps: String(e.reps_min) };
 }
 
-function Buscar({ onEscolher, onFechar }: { onEscolher: (id: string) => void; onFechar: () => void }) {
+type Substituto = { id: string; nome: string; tipo: "movimento" | "grupo" };
+
+function Buscar({
+  onEscolher,
+  onFechar,
+  trocarDe,
+  naSessao = [],
+}: {
+  onEscolher: (id: string) => void;
+  onFechar: () => void;
+  /** Exercício que vai ser trocado: mostra os substitutos dele antes da busca. */
+  trocarDe?: string;
+  /** Ids que já estão na sessão: não aparecem como substitutos. */
+  naSessao?: string[];
+}) {
   const [q, setQ] = useState("");
+  const [substitutos, setSubstitutos] = useState<Substituto[]>([]);
+  const chaveSessao = naSessao.join(",");
+  useEffect(() => {
+    if (!trocarDe) return;
+    let vivo = true;
+    const fora = new Set(chaveSessao.split(","));
+    api
+      .substitutos(trocarDe)
+      .then((r) => vivo && setSubstitutos(r.filter((s) => !fora.has(s.id))))
+      .catch(() => vivo && setSubstitutos([]));
+    return () => {
+      vivo = false;
+    };
+  }, [trocarDe, chaveSessao]);
   const [achados, setAchados] = useState<{ id: string; nome: string; grupo: string }[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) return setAchados([]);
@@ -56,12 +84,35 @@ function Buscar({ onEscolher, onFechar }: { onEscolher: (id: string) => void; on
       <input
         type="search"
         aria-label="Buscar exercício"
-        placeholder="Buscar exercício (ex.: remada)"
-        autoFocus
+        placeholder={trocarDe ? "Buscar outro exercício" : "Buscar exercício (ex.: remada)"}
+        // Na troca, os substitutos vêm primeiro: sem foco, o teclado do iPhone não os cobre.
+        autoFocus={!trocarDe}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onFechar()}
       />
+      {q.trim().length < 2 &&
+        (["movimento", "grupo"] as const).map((tipo) => {
+          const lista = substitutos.filter((s) => s.tipo === tipo);
+          if (!lista.length) return null;
+          const titulo = tipo === "movimento" ? "Mesmo movimento" : "Mesmo músculo";
+          return (
+            <div key={tipo} className="sessao__substitutos">
+              <p className="rotulo px" id={`subst-${tipo}`}>
+                {titulo.toUpperCase()}
+              </p>
+              <ul aria-labelledby={`subst-${tipo}`}>
+                {lista.map((s) => (
+                  <li key={s.id}>
+                    <button type="button" onClick={() => onEscolher(s.id)}>
+                      {s.nome}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       <ul>
         {achados.map((a) => (
           <li key={a.id}>
@@ -85,8 +136,10 @@ function Exercicio({
   onMarcar,
   onDesmarcar,
   onTrocar,
+  naSessao,
 }: {
   e: ExercicioSessao;
+  naSessao: string[];
   ocupado: boolean;
   somenteLeitura: boolean;
   onMarcar: (ordem: number, carga: number | null, reps: number) => void;
@@ -123,6 +176,8 @@ function Exercicio({
       </p>
       {trocando && (
         <Buscar
+          trocarDe={e.exercicio_id}
+          naSessao={naSessao}
           onFechar={() => setTrocando(false)}
           onEscolher={(id) => {
             setTrocando(false);
@@ -335,6 +390,7 @@ export default function SessaoTreino() {
         <Exercicio
           key={`${e.ordem}-${e.exercicio_id}`}
           e={e}
+          naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
           ocupado={ocupado}
           somenteLeitura={somenteLeitura}
           onMarcar={(ordem, carga, reps) =>

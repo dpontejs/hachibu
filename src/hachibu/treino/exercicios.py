@@ -113,3 +113,17 @@ def _sem_acento(texto: str) -> str:
 def buscar(q: str) -> list[Exercicio]:
     termo = _sem_acento(q.strip())
     return [e for e in CATALOGO if termo in _sem_acento(e.nome) or termo in e.id]
+
+
+def substitutos(id_: str, equipamento: str) -> list[tuple[Exercicio, str]]:
+    """Trocas para a academia lotada: mesmo grupo e padrão de movimento ("movimento", o mesmo estímulo)
+    primeiro, depois o mesmo grupo ("grupo"); só o que cabe no equipamento do aluno."""
+    base = por_id(id_)
+    if base is None:
+        return []
+    candidatos = [
+        e for e in CATALOGO if e.id != id_ and e.grupo == base.grupo and equipamento in e.equipamentos
+    ]
+    movimento = [(e, "movimento") for e in candidatos if e.padrao == base.padrao]
+    grupo = [(e, "grupo") for e in candidatos if e.padrao != base.padrao]
+    return movimento + grupo
