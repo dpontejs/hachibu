@@ -202,7 +202,8 @@ function Exercicio({
       {trocando && e.feitas.length > 0 && (
         <p className="mudo sessao__aviso-busca">
           {e.feitas.length === 1 ? "A série feita fica" : `As ${e.feitas.length} séries feitas ficam`} neste
-          exercício; o novo entra logo abaixo, com as que faltam.
+          exercício; o novo entra logo abaixo
+          {e.feitas.length < e.series_planejadas ? ", com as que faltam." : "."}
         </p>
       )}
       {trocando && (
@@ -212,7 +213,9 @@ function Exercicio({
           onFechar={() => setTrocando(false)}
           onEscolher={(id) => {
             setTrocando(false);
-            setValores({});
+            // Com séries feitas, este exercício continua: só as linhas extras somem (o novo entra abaixo).
+            if (e.feitas.length) setExtras(0);
+            else setValores({});
             onTrocar(id);
           }}
         />

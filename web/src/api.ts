@@ -670,6 +670,7 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
+    if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";
     if (e.status === 429) return "Muitas tentativas. Espere alguns minutos.";
     if (e.status >= 500) return "O servidor tropeçou. Tente de novo.";

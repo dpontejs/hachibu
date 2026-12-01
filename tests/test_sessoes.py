@@ -250,3 +250,21 @@ def test_trocar_com_series_feitas_respeita_o_limite_de_exercicios(com_plano):
     serie(com_plano, s["id"], 0, 0, 10, 10)
     r = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "rosca_halteres"})
     assert r.status_code == 422
+
+
+def test_repetir_a_mesma_troca_nao_duplica_o_exercicio_novo(com_plano):
+    # Clique duplo ou retry por rede ruim na academia: PUT é idempotente.
+    s = iniciar(com_plano, plano_dia=0)
+    serie(com_plano, s["id"], 0, 0, 40, 10)
+    url = f"/api/sessoes/{s['id']}/exercicios/0"
+    primeira = com_plano.put(url, json={"exercicio_id": "supino_maquina"}).json()["exercicios"]
+    segunda = com_plano.put(url, json={"exercicio_id": "supino_maquina"}).json()["exercicios"]
+    assert segunda == primeira
+
+
+def test_series_feitas_com_lacuna_mantem_a_posicao(com_plano):
+    s = iniciar(com_plano, plano_dia=0)
+    serie(com_plano, s["id"], 0, 0, 40, 10)
+    serie(com_plano, s["id"], 0, 2, 40, 8)  # pulou a segunda
+    ex = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "supino_maquina"}).json()
+    assert ex["exercicios"][0]["series_planejadas"] == 3
