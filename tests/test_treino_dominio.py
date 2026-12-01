@@ -331,7 +331,8 @@ def test_validador_exige_um_dia_sem_treino_pesado():
             cardio=CardioPlano(modalidade="caminhada", duracao_min=30, intensidade="leve"),
         ),
     )
-    assert validar_plano(com_recuperacao, corredor(dias_semana=7)) == []
+    # 6 corridas pedidas: o que se testa aqui é a recuperação valer como dia sem treino pesado.
+    assert validar_plano(com_recuperacao, corredor(dias_semana=7, corridas_semana=6)) == []
 
 
 def test_corridas_nao_comem_a_musculacao():
@@ -416,7 +417,7 @@ def test_sem_minutos_de_cardio_e_objetivo_perder_vira_pergunta():
     assert any("cardio" in a for a in pontos)
 
 
-def test_cardio_leve_nao_conta_mas_moderado_conta_como_dia_de_treino():
+def test_cardio_leve_nao_conta_mas_moderado_conta_como_treino_pesado():
     leves = plano_de(*[cardio(i) for i in range(7)])
     assert validar_plano(leves, corredor(dias_semana=1)) == []
     # Moderado conta como treino pesado: a semana inteira assim fica sem descanso.
@@ -622,3 +623,20 @@ def test_referencia_do_primeiro_plano_conta_o_longao_cortado():
     plano, _ = gerar_plano_base(p)
     # O coach devolve o longão (40 min) no lugar de uma leve (30 min): cabe no limite de 10%.
     assert volume_corrida(referencia_de_volume(p), 1) == volume_corrida(plano, 1) + 10
+
+
+def test_validador_limita_as_corridas_ao_que_o_aluno_pediu():
+    # "Dias por semana" não conta a corrida: o limite dela é o número de corridas do perfil.
+    plano = plano_de(perna(0), *[corrida(i, minutos=20) for i in (1, 2, 3, 4, 5)])
+    erros = validar_plano(plano, corredor(dias_semana=1, corridas_semana=3))
+    assert any("corridas" in e and "3" in e for e in erros)
+    assert not any("corridas" in e for e in validar_plano(plano, corredor(dias_semana=1, corridas_semana=5)))
+
+
+def test_intervalado_sem_lugar_vira_pergunta_e_nao_some_calado():
+    # Avançado com 3 dias de corpo inteiro: o intervalado não cabe longe da perna pesada.
+    p = perfil(dias_semana=3, corridas_semana=3, nivel_corrida="avancado", corrida_quando="automatico")
+    plano, pontos = gerar_plano_base(p)
+    tipos = [d.corrida.tipo for d in plano.dias if d.corrida]
+    if "intervalado" not in tipos:
+        assert any("intervalado" in ponto for ponto in pontos)

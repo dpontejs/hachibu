@@ -173,8 +173,12 @@ def _duro(dia: DiaPlano | None) -> bool:
     return bool(dia and dia.corrida and dia.corrida.tipo in ("intervalado", "longao"))
 
 
-def _proteger_treinos_duros(dias: list[DiaPlano], nivel_corrida: str, maximo_min: int) -> None:
-    """Intervalado e longão: nunca depois de perna pesada nem em dias seguidos. Sem lugar, viram leves."""
+def _proteger_treinos_duros(dias: list[DiaPlano], nivel_corrida: str, maximo_min: int) -> list[str]:
+    """Intervalado e longão: nunca depois de perna pesada nem em dias seguidos. Sem lugar, viram leves.
+
+    Devolve os tipos que viraram leves, para o rascunho perguntar (nada some calado).
+    """
+    perdidos: list[str] = []
 
     def ruim(i: int) -> bool:
         return perna_pesada(dias[(i - 1) % 7]) or _duro(dias[(i - 1) % 7]) or _duro(dias[(i + 1) % 7])
@@ -198,6 +202,9 @@ def _proteger_treinos_duros(dias: list[DiaPlano], nivel_corrida: str, maximo_min
             )
             if livre is not None:
                 livre.corrida, dia.corrida = original, livre.corrida
+            else:
+                perdidos.append(tipo)
+    return perdidos
 
 
 def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
@@ -338,7 +345,16 @@ def _gerar(perfil: PerfilIn):
             f"Você marcou 7 dias: deixei {DIAS_NOMES[livre.dia]} como recuperação (cardio leve). "
             "Prefere descanso total nesse dia?"
         )
-    _proteger_treinos_duros(dias, nivel_corrida, maximo_corrida)
+    perdidos = _proteger_treinos_duros(dias, nivel_corrida, maximo_corrida)
+    if perdidos:
+        nomes_perdidos = " e ".join(
+            {"longao": "o longão", "intervalado": "o intervalado"}[t] for t in perdidos
+        )
+        pontos.append(
+            f"Não achei lugar para {nomes_perdidos} longe da musculação pesada de perna e de outro treino "
+            "duro: ficou como corrida leve. Quer reorganizar a semana para caber?"
+        )
+    cortados = cortados + perdidos
     return PlanoIn(dias=dias), pontos, cortados, lambda tipo: _corrida(nivel_corrida, tipo, maximo_corrida)
 
 
