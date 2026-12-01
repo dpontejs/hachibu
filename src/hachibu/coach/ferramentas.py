@@ -40,6 +40,8 @@ from hachibu.treino.validador import validar_plano, volume_corrida
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
 FUSO_PADRAO = "America/Sao_Paulo"
 DEFICIT_MAXIMO = 0.25
+# Quanto o gasto medido pode se afastar da fórmula nos limites de segurança da meta.
+DIVERGENCIA_MAXIMA = 0.15
 
 
 class ErroFerramenta(Exception):
@@ -180,12 +182,25 @@ def validar_ajuste_metas(
             f"{kcal} kcal fica abaixo do piso de segurança ({piso} kcal). Proponha outra meta."
         )
     real = gasto_real.do_usuario(db, user_id, hoje(fuso, agora or datetime.now(UTC)))
-    gasto = real["gasto_kcal"] if real.get("disponivel") else gasto_diario(perfil)
-    qual = "gasto real" if real.get("disponivel") else "gasto diário"
+    formula = gasto_diario(perfil)
+    gasto, qual, diverge = formula, "gasto diário", False
+    if real.get("disponivel"):
+        # O gasto medido, preso a ±15% da fórmula: registro parcial (o viés mais comum) o subestima, e o lado
+        # seguro do limite é um gasto maior. Fora da faixa, o coach é avisado para conferir os registros.
+        medido = real["gasto_kcal"]
+        gasto = min(max(medido, (1 - DIVERGENCIA_MAXIMA) * formula), (1 + DIVERGENCIA_MAXIMA) * formula)
+        diverge = gasto != medido
+        qual = "gasto real"
     minimo = round(gasto * (1 - DEFICIT_MAXIMO))
     if kcal < minimo:
+        aviso = (
+            f" O gasto medido ({real['gasto_kcal']} kcal) diverge muito da fórmula ({round(formula)} kcal): "
+            "confira com o aluno se as refeições estão completas."
+            if diverge
+            else ""
+        )
         raise ErroFerramenta(
-            f"{kcal} kcal é um déficit maior que 25% do {qual} ({round(gasto)} kcal). "
+            f"{kcal} kcal é um déficit maior que 25% do {qual} ({round(gasto)} kcal).{aviso} "
             f"O mínimo é {minimo} kcal. Se um nutricionista prescreveu menos, "
             "o aluno preenche a meta dele no Perfil."
         )

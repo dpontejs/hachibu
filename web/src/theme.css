@@ -2988,6 +2988,10 @@ input[type="number"] {
   flex-direction: column;
   gap: 10px;
 }
+.progresso__gasto .botao,
+.progresso__perfil .botao {
+  min-height: 44px;
+}
 .progresso__gasto {
   display: flex;
   flex-direction: column;

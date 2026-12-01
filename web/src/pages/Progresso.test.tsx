@@ -190,6 +190,7 @@ describe("Progresso · peso", () => {
     window.dispatchEvent(new Event(EVENTO_REGISTRO));
     expect(await screen.findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
   });
+});
 
 describe("Progresso · gasto real", () => {
   it("sem dados suficientes, diz o que falta", async () => {
@@ -200,6 +201,16 @@ describe("Progresso · gasto real", () => {
     expect(within(card).getByText(/2\.692/)).toBeInTheDocument(); // o da fórmula, para comparar
   });
 
+  it("se o gasto real falhar, o peso continua na tela", async () => {
+    servidor((u) => {
+      if (u === "/api/pesos") return json(COM_DADOS);
+      if (u === "/api/gasto-real") return json({ detail: "x" }, 500);
+    });
+    abrir();
+    expect(await screen.findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /gasto real/i })).not.toBeInTheDocument();
+  });
+
   it("com dados, mostra o gasto medido, a conta e leva ao coach", async () => {
     servidor((u) => {
       if (u === "/api/pesos") return json(COM_DADOS);
@@ -208,10 +219,10 @@ describe("Progresso · gasto real", () => {
     const user = abrir();
     const card = await screen.findByRole("region", { name: /gasto real/i });
     expect(await within(card).findByLabelText("Gasto real: 2.375 kcal por dia")).toBeInTheDocument();
+    expect(card).toHaveTextContent(/26 com refeições completas/i);
     expect(card).toHaveTextContent(/comeu em média 2\.100 kcal/i);
     expect(card).toHaveTextContent(/fórmula: 2\.692/i);
     await user.click(within(card).getByRole("button", { name: /ajustar com o coach/i }));
     expect(screen.getByTestId("destino")).toHaveTextContent(/gasto real/i);
   });
-});
 });

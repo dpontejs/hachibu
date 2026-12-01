@@ -19,10 +19,13 @@ export default function Progresso() {
   const [gasto, setGasto] = useState<GastoReal | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const carregar = useCallback(async () => {
+    // O gasto real é um extra: se ele falhar, o peso continua na tela.
+    void api
+      .gastoReal()
+      .then(setGasto)
+      .catch(() => setGasto(null));
     try {
-      const [p, g] = await Promise.all([api.pesos(), api.gastoReal()]);
-      setDados(p);
-      setGasto(g);
+      setDados(await api.pesos());
       setErro(null);
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -71,7 +74,8 @@ function CardGasto({ g }: { g: GastoReal }) {
             <span className="vt mudo"> kcal/dia</span>
           </p>
           <p className="mudo progresso__variacao">
-            Nos últimos {g.dias} dias você comeu em média <span className="vt">{kcal(g.ingestao_media ?? 0)}</span> kcal
+            Em {g.dias} dias ({g.dias_completos} com refeições completas) você comeu em média{" "}
+            <span className="vt">{kcal(g.ingestao_media ?? 0)}</span> kcal
             e o peso variou <span className="vt">{comSinal(g.variacao_semanal_kg ?? 0)}</span> kg/semana. Pela
             fórmula: <span className="vt">{kcal(g.formula_kcal ?? 0)}</span> kcal.
           </p>
@@ -91,7 +95,7 @@ function CardGasto({ g }: { g: GastoReal }) {
       ) : (
         <>
           <p className="mudo progresso__variacao">
-            Quanto você gasta de verdade, pelo que comeu e pelo que o peso fez. Ainda falta: {g.motivo}
+            Quanto você gasta de verdade, pelo que comeu e pelo que o peso fez. {g.motivo}
           </p>
           {g.formula_kcal !== undefined && (
             <p className="mudo progresso__variacao">

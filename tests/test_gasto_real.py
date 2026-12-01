@@ -58,6 +58,27 @@ def test_dia_com_menos_da_metade_da_meta_nao_conta_como_completo():
     assert r["disponivel"] is False and "refeições" in r["motivo"]
 
 
+def test_pesagens_amontoadas_no_fim_nao_bastam():
+    # 4 pesagens, 26 dias de intervalo, mas 3 delas na última semana: a primeira dominaria a regressão.
+    pesagens = [{"data": (HOJE - timedelta(days=d)).isoformat(), "peso_kg": 78.0} for d in (27, 4, 3, 2)]
+    r = estimar(pesagens, _consumo(2200), HOJE, META)
+    assert r["disponivel"] is False and "cada semana" in r["motivo"]
+
+
+def test_pesagens_frequentes_mas_em_poucos_dias_explicam_o_intervalo():
+    pesagens = [
+        {"data": (HOJE - timedelta(days=d)).isoformat(), "peso_kg": 78.0} for d in (1, 2, 3, 4, 5, 6, 8, 10)
+    ]
+    r = estimar(pesagens, _consumo(2200), HOJE, META)
+    assert r["disponivel"] is False and "cada semana" in r["motivo"] and "8 de" not in r["motivo"]
+
+
+def test_regua_do_dia_completo_nao_afrouxa_com_meta_baixa():
+    # Meta de nutricionista em 1.200: um dia de 900 kcal não pode contar como completo para quem gasta 2.692.
+    r = estimar(_pesagens_semanais(78.0, 0.0), _consumo(900), HOJE, 1200, formula_kcal=2692)
+    assert r["disponivel"] is False and "refeições" in r["motivo"]
+
+
 def test_resultado_impossivel_nao_vira_numero():
     # Comendo 1200 e ganhando 1 kg por semana: os registros não fecham (refeições faltando).
     r = estimar(_pesagens_semanais(78.0, 1.0), _consumo(1200), HOJE, 1200)
@@ -104,6 +125,19 @@ def test_rota_mostra_o_gasto_real_ao_lado_da_formula(aluno, settings):
 def test_rota_sem_dados_diz_o_que_falta(aluno):
     r = aluno.get("/api/gasto-real").json()
     assert r["disponivel"] is False and "pesagens" in r["motivo"]
+
+
+def test_registro_parcial_nao_afrouxa_o_limite_de_deficit(aluno, settings):
+    # Registra ~65% do que come com o peso parado: o "gasto real" sai ~1.750, muito abaixo da fórmula.
+    # O limite usa o gasto real preso a ±15% da fórmula: o mínimo fica perto de 75% de 85% da fórmula.
+    from hachibu.coach import ferramentas as f
+    from hachibu.db import connect
+
+    _semear(settings, 1750, 78.0, 0.0)
+    db = connect(settings.db_path)
+    with pytest.raises(f.ErroFerramenta, match="diverge"):
+        f.validar_ajuste_metas(db, 1, kcal=1600)
+    db.close()
 
 
 def test_ajuste_de_meta_usa_o_gasto_real_quando_existe(aluno, settings):
