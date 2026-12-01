@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoResumo } from "../api";
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
 
 const GOTAS = 12;
+
+/** Por quanto tempo o "desfazer" da água fica na tela. */
+const DESFAZER_MS = 8000;
 
 export function gotasCheias(aguaMl: number, metaMl: number): number {
   if (!metaMl || metaMl <= 0) return 0;
@@ -47,10 +50,49 @@ export default function Hoje() {
     }
   }
 
+  /** Último registro de água, para desfazer por alguns segundos. */
+  const [ultimoAgua, setUltimoAgua] = useState<{ id: number; ml: number } | null>(null);
+  const timerDesfazer = useRef<number | undefined>(undefined);
+  const [aguaManual, setAguaManual] = useState(false);
+  const [mlTexto, setMlTexto] = useState("");
+  const [erroMl, setErroMl] = useState<string | null>(null);
+  useEffect(() => () => window.clearTimeout(timerDesfazer.current), []);
+
   async function beber(ml: number) {
     setBebendo(true);
     try {
-      await api.addAgua(ml);
+      const { id } = await api.addAgua(ml);
+      setUltimoAgua({ id, ml });
+      window.clearTimeout(timerDesfazer.current);
+      timerDesfazer.current = window.setTimeout(() => setUltimoAgua(null), DESFAZER_MS);
+      await carregar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setBebendo(false);
+    }
+  }
+
+  async function beberManual(ev: FormEvent) {
+    ev.preventDefault();
+    const ml = Number(mlTexto);
+    if (!Number.isInteger(ml) || ml < 1 || ml > 2000) {
+      setErroMl("Entre 1 e 2000 ml.");
+      return;
+    }
+    setErroMl(null);
+    await beber(ml);
+    setMlTexto("");
+    setAguaManual(false);
+  }
+
+  async function desfazerAgua() {
+    if (!ultimoAgua) return;
+    setBebendo(true);
+    try {
+      await api.desfazerAgua(ultimoAgua.id);
+      window.clearTimeout(timerDesfazer.current);
+      setUltimoAgua(null);
       await carregar();
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -163,7 +205,58 @@ export default function Hoje() {
           <button type="button" className="botao-agua" disabled={bebendo} onClick={() => beber(500)}>
             +500 ml
           </button>
+          <button
+            type="button"
+            className="botao-agua"
+            aria-expanded={aguaManual}
+            disabled={bebendo}
+            onClick={() => {
+              setAguaManual((a) => !a);
+              setErroMl(null);
+            }}
+          >
+            outro
+          </button>
         </div>
+        {aguaManual && (
+          <form className="agua__manual" onSubmit={beberManual} noValidate>
+            <label className="campo campo--num">
+              <span className="campo__caixa">
+                <input
+                  type="number"
+                  aria-label="Quantos ml"
+                  inputMode="numeric"
+                  min={1}
+                  max={2000}
+                  autoFocus
+                  value={mlTexto}
+                  onChange={(e) => {
+                    setMlTexto(e.target.value);
+                    setErroMl(null);
+                  }}
+                  aria-invalid={erroMl !== null}
+                  aria-describedby={erroMl ? "erro-agua" : undefined}
+                />
+                <span className="campo__unidade vt" aria-hidden="true">
+                  ml
+                </span>
+              </span>
+              {erroMl && (
+                <span className="campo__erro" id="erro-agua">
+                  {erroMl}
+                </span>
+              )}
+            </label>
+            <button type="submit" className="botao-agua" disabled={bebendo || mlTexto === ""}>
+              adicionar
+            </button>
+          </form>
+        )}
+        {ultimoAgua && (
+          <button type="button" className="link-acento agua__desfazer" disabled={bebendo} onClick={desfazerAgua}>
+            desfazer +{ultimoAgua.ml} ml
+          </button>
+        )}
       </section>
 
       <section className="refeicoes" aria-labelledby="refeicoes-titulo">

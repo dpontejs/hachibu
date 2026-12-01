@@ -580,6 +580,28 @@ input[type="number"] {
   font-size: 22px;
   line-height: 1;
   padding: 7px 10px 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+/* Quantidade digitada: campo com "ml" dentro e o botão ao lado. */
+.agua__manual {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.agua__manual .campo {
+  flex: 1;
+}
+.agua__manual .botao-agua {
+  flex: 0 0 auto;
+}
+.agua__desfazer {
+  align-self: flex-start;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
   cursor: pointer;
 }
 .botao-agua:hover:not(:disabled) {

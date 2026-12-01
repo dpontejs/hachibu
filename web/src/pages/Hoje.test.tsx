@@ -155,4 +155,69 @@ describe("Hoje", () => {
     const post = fetchMock.mock.calls.find(([u]) => String(u) === "/api/agua");
     expect(post?.[1]?.credentials).toBe("include");
   });
+
+  describe("água manual e desfazer", () => {
+    function servidorAgua() {
+      let agua = 1500;
+      const registros = new Map<number, number>();
+      let proximo = 1;
+      const chamadas: { url: string; method: string; body?: unknown }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+          const u = String(url);
+          const method = init?.method ?? "GET";
+          chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+          if (u === "/api/agua" && method === "POST") {
+            const ml = JSON.parse(String(init!.body)).ml;
+            agua += ml;
+            registros.set(proximo, ml);
+            return json({ id: proximo++ }, 201);
+          }
+          const apagar = u.match(/^\/api\/agua\/(\d+)$/);
+          if (apagar && method === "DELETE") {
+            agua -= registros.get(Number(apagar[1])) ?? 0;
+            return new Response(null, { status: 204 });
+          }
+          return json({ ...HOJE, agua_ml: agua });
+        }),
+      );
+      return chamadas;
+    }
+
+    it("registra uma quantidade digitada", async () => {
+      const chamadas = servidorAgua();
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: /^outro$/i }));
+      await user.type(screen.getByRole("spinbutton", { name: /quantos ml/i }), "330");
+      await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.method === "POST")).toBe(true));
+      expect(chamadas.find((c) => c.method === "POST")!.body).toEqual({ ml: 330 });
+      expect(await screen.findByText("1,8 / 3 L")).toBeInTheDocument();
+    });
+
+    it("quantidade fora da faixa avisa no campo e não grava", async () => {
+      const chamadas = servidorAgua();
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: /^outro$/i }));
+      const campo = screen.getByRole("spinbutton", { name: /quantos ml/i });
+      await user.type(campo, "3300");
+      await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
+      expect(campo).toHaveAccessibleDescription("Entre 1 e 2000 ml.");
+      expect(chamadas.some((c) => c.method === "POST")).toBe(false);
+    });
+
+    it("desfazer apaga o último registro", async () => {
+      const chamadas = servidorAgua();
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: "+500 ml" }));
+      await user.click(await screen.findByRole("button", { name: /desfazer \+500 ml/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.method === "DELETE" && c.url === "/api/agua/1")).toBe(true));
+      expect(await screen.findByText("1,5 / 3 L")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
+    });
+  });
 });
