@@ -1,0 +1,127 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { EVENTO_REGISTRO } from "../coach/abrir";
+import Progresso from "./Progresso";
+
+function json(body: unknown, status = 200): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const VAZIO = { pesagens: [], atual_kg: null, variacao_semanal_kg: null, peso_perfil: 80, atualizar_perfil: false };
+const COM_DADOS = {
+  pesagens: [
+    { id: 3, data: "2026-11-30", peso_kg: 78.4 },
+    { id: 2, data: "2026-11-23", peso_kg: 78.9 },
+    { id: 1, data: "2026-11-16", peso_kg: 79.5 },
+  ],
+  atual_kg: 78.4,
+  variacao_semanal_kg: -0.55,
+  peso_perfil: 80,
+  atualizar_perfil: false,
+};
+
+type Chamada = { url: string; method: string; body?: unknown };
+function servidor(rotas: (u: string, method: string) => Response | undefined) {
+  const chamadas: Chamada[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return rotas(u, method) ?? json({ detail: "x" }, 404);
+    }),
+  );
+  return chamadas;
+}
+
+function abrir() {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <Progresso />
+    </MemoryRouter>,
+  );
+  return user;
+}
+
+describe("Progresso · peso", () => {
+  it("sem pesagens convida a registrar e não inventa tendência", async () => {
+    servidor((u) => (u === "/api/pesos" ? json(VAZIO) : undefined));
+    abrir();
+    expect(await screen.findByText(/registre seu peso/i)).toBeInTheDocument();
+    expect(screen.queryByText(/kg\/semana/)).not.toBeInTheDocument();
+  });
+
+  it("registra o peso digitado com vírgula e recarrega", async () => {
+    let dados: unknown = VAZIO;
+    const chamadas = servidor((u, m) => {
+      if (u === "/api/pesos" && m === "POST") {
+        dados = COM_DADOS;
+        return json({ id: 3, data: "2026-11-30", peso_kg: 78.4 }, 201);
+      }
+      if (u === "/api/pesos") return json(dados);
+    });
+    const user = abrir();
+    await user.type(await screen.findByRole("textbox", { name: /peso de hoje/i }), "78,4");
+    await user.click(screen.getByRole("button", { name: /registrar peso/i }));
+    await waitFor(() => expect(chamadas.find((c) => c.method === "POST")?.body).toEqual({ peso_kg: 78.4 }));
+    const card = screen.getByRole("region", { name: /peso/i });
+    expect(await within(card).findByText("78,4")).toBeInTheDocument();
+    expect(within(card).getByText(/−0,55 kg\/semana/)).toBeInTheDocument();
+  });
+
+  it("peso fora da faixa avisa no campo e não grava", async () => {
+    const chamadas = servidor((u) => (u === "/api/pesos" ? json(VAZIO) : undefined));
+    const user = abrir();
+    const campo = await screen.findByRole("textbox", { name: /peso de hoje/i });
+    await user.type(campo, "500");
+    await user.click(screen.getByRole("button", { name: /registrar peso/i }));
+    expect(campo).toHaveAccessibleDescription(/30 a 250 kg/i);
+    expect(chamadas.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("peso longe do Perfil pergunta antes de atualizar as metas", async () => {
+    const PERFIL = { sexo: "M", idade: 30, altura_cm: 180, peso_kg: 80, objetivo: "perder" };
+    const chamadas = servidor((u, m) => {
+      if (u === "/api/pesos") return json({ ...COM_DADOS, atual_kg: 77.6, atualizar_perfil: true });
+      if (u === "/api/perfil" && m === "GET") return json({ perfil: PERFIL, metas: {} });
+      if (u === "/api/perfil" && m === "PUT") return json({ perfil: { ...PERFIL, peso_kg: 77.6 }, metas: {} });
+    });
+    const user = abrir();
+    await user.click(await screen.findByRole("button", { name: /atualizar metas com 77,6 kg/i }));
+    await waitFor(() => expect(chamadas.find((c) => c.method === "PUT")?.body).toEqual({ ...PERFIL, peso_kg: 77.6 }));
+  });
+
+  it("lista as pesagens e apaga uma", async () => {
+    let dados = COM_DADOS;
+    const chamadas = servidor((u, m) => {
+      if (u === "/api/pesos/2" && m === "DELETE") {
+        dados = { ...COM_DADOS, pesagens: COM_DADOS.pesagens.filter((p) => p.id !== 2) };
+        return json(null, 204);
+      }
+      if (u === "/api/pesos") return json(dados);
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = abrir();
+    const lista = await screen.findByRole("list", { name: /pesagens/i });
+    await user.click(within(lista).getByRole("button", { name: /apagar 78,9 kg de 23\/11/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.method === "DELETE")).toBe(true));
+    await waitFor(() => expect(within(lista).queryByText(/78,9/)).not.toBeInTheDocument());
+  });
+
+  it("pesagem registrada pelo coach (desktop) recarrega", async () => {
+    let dados: unknown = VAZIO;
+    servidor((u) => (u === "/api/pesos" ? json(dados) : undefined));
+    abrir();
+    await screen.findByText(/registre seu peso/i);
+    dados = COM_DADOS;
+    window.dispatchEvent(new Event(EVENTO_REGISTRO));
+    expect(await screen.findByText("78,4")).toBeInTheDocument();
+  });
+});

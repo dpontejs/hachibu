@@ -17,6 +17,7 @@ MIGRACOES = [
     "010_registro_aerobico.sql",
     "011_atividade_diaria.sql",
     "012_atividade_feita.sql",
+    "013_pesagens.sql",
 ]
 
 CONVITE = "convite-teste"

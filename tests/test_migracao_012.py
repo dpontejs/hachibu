@@ -41,7 +41,8 @@ def test_migracao_012_preserva_series_e_aceita_atividade(tmp_path):
     caminho = str(tmp_path / "t.db")
     _banco_ate_011(caminho)
     conn = connect(caminho)
-    assert migrate(conn) == ["012_atividade_feita.sql"]
+    # A partir da 011, a 012 é a primeira aplicada (as posteriores vêm junto).
+    assert migrate(conn)[0] == "012_atividade_feita.sql"
     assert conn.execute("SELECT COUNT(*) FROM series WHERE sessao_id = 7").fetchone()[0] == 2
     assert (
         conn.execute("SELECT exercicio_id FROM sessao_exercicios WHERE sessao_id = 7").fetchone()[0]
