@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { api, ApiError, mensagemDeErro, type Alimento } from "../api";
 import { abrirCoachPorFoto } from "../coach/abrir";
 import { horaEmBrasilia } from "../formato";
 import { Icone } from "../ui";
+import Cardapio from "./Cardapio";
 
 const ESPERA_MS = 250;
 const MAX_ITENS = 30;
@@ -41,7 +42,7 @@ const NOME_CAMPO: Record<string, string> = {
   itens: "Itens",
 };
 
-export default function Comida() {
+function Diario() {
   const navegar = useNavigate();
   const busca = useRef<HTMLInputElement>(null);
   const [termo, setTermo] = useState("");
@@ -142,11 +143,10 @@ export default function Comida() {
   const noPrato = new Set(prato.map((i) => i.alimento.id));
 
   return (
-    <div className="comida">
+    <div className="comida__diario">
       <header className="comida__topo">
         <div className="comida__cabeca">
           <div>
-            <div className="rotulo px">COMIDA</div>
             <h1 className="comida__titulo">Montar refeição</h1>
           </div>
           <button type="button" className="botao-foto" onClick={() => abrirCoachPorFoto(navegar)}>
@@ -307,6 +307,42 @@ export default function Comida() {
           {salvando ? "Salvando…" : "Salvar refeição"}
         </button>
       </form>
+    </div>
+  );
+}
+
+const ABAS = [
+  { id: "diario", rotulo: "DIÁRIO" },
+  { id: "cardapio", rotulo: "CARDÁPIO" },
+] as const;
+
+/** Tela Comida: registrar o que comeu (Diário) e o cardápio da semana. A aba fica na URL (?aba=cardapio). */
+export default function Comida() {
+  const [busca, setBusca] = useSearchParams();
+  const base = useId();
+  const aba = busca.get("aba") === "cardapio" ? "cardapio" : "diario";
+  return (
+    <div className="comida">
+      <div className="rotulo px">COMIDA</div>
+      <div className="abas" role="tablist" aria-label="Comida">
+        {ABAS.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="tab"
+            id={`${base}-${a.id}`}
+            aria-selected={aba === a.id}
+            aria-controls={`${base}-painel`}
+            className={`abas__aba px${aba === a.id ? " abas__aba--on" : ""}`}
+            onClick={() => setBusca(a.id === "diario" ? {} : { aba: a.id }, { replace: true })}
+          >
+            {a.rotulo}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${base}-painel`} aria-labelledby={`${base}-${aba}`}>
+        {aba === "cardapio" ? <Cardapio /> : <Diario />}
+      </div>
     </div>
   );
 }

@@ -341,6 +341,25 @@ export interface ProgressoTreino {
   };
 }
 
+export interface DiaModeloResumo {
+  nome: string;
+  /** Dias da semana em que vale ("segunda", "quarta"...). */
+  dias: string[];
+  kcal: number;
+  proteina_g: number;
+  carbo_g: number;
+  gordura_g: number;
+  /** Cada item já em texto: "Arroz, tipo 1, cozido · 150 g". */
+  refeicoes: { nome: string; itens: string[] }[];
+}
+
+export interface Cardapio {
+  versao: number;
+  criado_em: string;
+  modelos: DiaModeloResumo[];
+  semana: { dia: string; modelo: string }[];
+}
+
 export interface SessaoFeita {
   id: number;
   tipo: "musculacao" | "corrida" | "cardio" | "atividade";
@@ -730,6 +749,7 @@ export const api = {
   pesos: () => request<ResumoPeso>("GET", "/pesos"),
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
+  cardapio: () => request<{ cardapio: Cardapio | null }>("GET", "/cardapio"),
   registrarPeso: (peso_kg: number, data?: string) =>
     request<Pesagem>("POST", "/pesos", data ? { peso_kg, data } : { peso_kg }),
   apagarPeso: (id: number) => request<unknown>("DELETE", `/pesos/${id}`),

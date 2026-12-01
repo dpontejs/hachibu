@@ -42,6 +42,41 @@ function Semana({ dias }: { dias: DiaResumo[] }) {
   );
 }
 
+interface ModeloResumo {
+  nome: string;
+  dias: string[];
+  kcal: number;
+  proteina_g: number;
+  refeicoes: { nome: string; itens: string[] }[];
+}
+
+const milhar = (n: number) => new Intl.NumberFormat("pt-BR").format(n);
+
+/** O cardápio proposto: um bloco por dia-modelo, uma refeição por linha. */
+function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
+  return (
+    <div className="aprovacao__semana">
+      {modelos.map((m) => (
+        <section key={m.nome} role="group" aria-label={`dia ${m.nome}`} className="aprovacao__dia">
+          <h4>
+            <span className="px">DIA {m.nome.toUpperCase()}</span> {m.dias.map((d) => d.slice(0, 3)).join(", ")}
+          </h4>
+          <p className="aprovacao__totais vt">
+            {milhar(m.kcal)} kcal · {m.proteina_g} g prot
+          </p>
+          <ul>
+            {m.refeicoes.map((r, i) => (
+              <li key={i}>
+                <strong>{r.nome}:</strong> {r.itens.join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function numero(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
@@ -65,6 +100,9 @@ export default function Aprovacao({
   const [motivo, setMotivo] = useState("");
   const ajuste = pendente.ferramenta === "ajustar_metas";
   const plano = pendente.ferramenta === "propor_plano";
+  const cardapio = pendente.ferramenta === "propor_cardapio";
+  const modelos = Array.isArray(pendente.args.modelos) ? (pendente.args.modelos as ModeloResumo[]) : [];
+  const metaCardapio = pendente.args.meta as { kcal?: number; proteina_g?: number } | undefined;
   const mudancas = Array.isArray(pendente.args.mudancas)
     ? pendente.args.mudancas.filter((m): m is string => typeof m === "string")
     : [];
@@ -93,7 +131,13 @@ export default function Aprovacao({
       <header className="aprovacao__topo">
         <span className="aprovacao__sinal" aria-hidden="true" />
         <h3 id={titulo} className="rotulo px">
-          {ajuste ? "PEDIDO DE AJUSTE" : plano ? "PROPOSTA DE PLANO" : "PEDIDO DO COACH"}
+          {ajuste
+            ? "PEDIDO DE AJUSTE"
+            : plano
+              ? "PROPOSTA DE PLANO"
+              : cardapio
+                ? "PROPOSTA DE CARDÁPIO"
+                : "PEDIDO DO COACH"}
         </h3>
       </header>
 
@@ -140,6 +184,15 @@ export default function Aprovacao({
         </>
       ) : plano && semana.length > 0 ? (
         <Semana dias={semana} />
+      ) : cardapio && modelos.length > 0 ? (
+        <>
+          {metaCardapio?.kcal !== undefined && (
+            <p className="mudo aprovacao__meta">
+              Meta: {milhar(metaCardapio.kcal)} kcal · {metaCardapio.proteina_g} g de proteína
+            </p>
+          )}
+          <Modelos modelos={modelos} />
+        </>
       ) : (
         <p className="aprovacao__descricao">{pendente.descricao}</p>
       )}

@@ -982,10 +982,118 @@ input[type="number"] {
 
 /* ---------- Comida ---------- */
 
-.comida {
+.comida,
+.comida__diario {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* Abas de uma tela (Comida: Diário · Cardápio). */
+.abas {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+}
+.abas__aba {
+  min-height: 44px;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  background: none;
+  color: var(--mudo);
+  font-size: 10px;
+  cursor: pointer;
+}
+.abas__aba--on {
+  border-color: var(--acento);
+  color: var(--acento);
+  background: var(--acento-fundo);
+}
+.abas__aba:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+/* ---------- Cardápio ---------- */
+
+.cardapio {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cardapio--vazio p {
+  margin: 0;
+}
+.cardapio--vazio .mudo {
+  font-size: 13px;
+  max-width: 52ch;
+}
+.cardapio__dias {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cardapio__dia {
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  background: none;
+  color: var(--mudo);
+  font-size: 8px;
+  cursor: pointer;
+}
+.cardapio__dia--on {
+  border-color: var(--acento);
+  color: var(--acento);
+  background: var(--acento-fundo);
+}
+.cardapio__dia:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.cardapio__painel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cardapio__cabeca {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cardapio__cabeca h2 {
+  margin: 0;
+}
+.cardapio__modelo {
+  color: var(--acento);
+}
+.cardapio__totais {
+  font-size: 13px;
+}
+.cardapio__totais .vt {
+  font-size: 20px;
+}
+.cardapio__refeicoes {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cardapio__refeicao dt {
+  font-size: 8px;
+  text-transform: uppercase;
+  color: var(--mudo);
+  margin-bottom: 4px;
+}
+.cardapio__refeicao dd {
+  margin: 0;
+}
+.cardapio__refeicao ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 14px;
 }
 .comida__titulo {
   font-size: 22px;
@@ -2626,6 +2734,14 @@ input[type="number"] {
   padding-left: 16px;
   font-size: 13px;
   color: var(--mudo);
+}
+.aprovacao__totais {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.aprovacao__meta {
+  margin: 0 0 8px;
+  font-size: 13px;
 }
 .aprovacao__corrida {
   color: var(--acento);

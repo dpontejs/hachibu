@@ -1,0 +1,252 @@
+"""Cardápio da semana: 1 a 7 dias-modelo ("A", "B", "fim de semana") distribuídos pelos 7 dias.
+
+O coach propõe e o aluno aprova (ver coach.ferramentas). Aqui ficam a forma, a conta de kcal e macros pela
+TACO, as checagens contra a meta e as restrições, e as versões gravadas.
+"""
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from hachibu.alimentos import normalizar
+from hachibu.auth import UserId
+from hachibu.db import Db
+
+DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+# Cada dia-modelo fica a até ±10% da meta de kcal e com pelo menos 90% da proteína.
+TOLERANCIA_KCAL = 0.10
+PISO_PROTEINA = 0.90
+
+Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+
+
+class ItemCardapio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alimento_id: int = Field(description="id da TACO (buscar_alimento_taco)")
+    gramas: float = Field(gt=0, le=1500)
+
+
+class RefeicaoCardapio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nome: Nome = Field(description="ex.: Café, Almoço, Lanche, Jantar")
+    itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+
+
+class DiaModelo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nome: Nome = Field(description="ex.: A, B, Fim de semana")
+    refeicoes: list[RefeicaoCardapio] = Field(min_length=1, max_length=8)
+
+
+class CardapioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    modelos: list[DiaModelo] = Field(min_length=1, max_length=7)
+    semana: list[str] = Field(
+        description="7 nomes de dia-modelo, de segunda (posição 0) a domingo (posição 6)"
+    )
+
+    @model_validator(mode="after")
+    def _coerente(self):
+        chaves = [normalizar(m.nome) for m in self.modelos]
+        repetidos = {m.nome for m, c in zip(self.modelos, chaves, strict=True) if chaves.count(c) > 1}
+        if repetidos:
+            raise ValueError(f"nome de dia-modelo repetido: {', '.join(sorted(repetidos))}")
+        if len(self.semana) != 7:
+            raise ValueError(f"a semana precisa de 7 dias (segunda a domingo), veio com {len(self.semana)}")
+        por_chave = {c: m.nome for m, c in zip(self.modelos, chaves, strict=True)}
+        desconhecidos = sorted({d for d in self.semana if normalizar(d) not in por_chave})
+        if desconhecidos:
+            raise ValueError(f"a semana usa dia-modelo que não existe: {', '.join(desconhecidos)}")
+        # Grava o nome como está no modelo: "a " na semana vira "A".
+        self.semana = [por_chave[normalizar(d)] for d in self.semana]
+        sem_uso = [m.nome for m in self.modelos if m.nome not in self.semana]
+        if sem_uso:
+            raise ValueError(f"dia-modelo sem nenhum dia na semana: {', '.join(sem_uso)}")
+        return self
+
+
+class AlimentosInexistentes(Exception):
+    def __init__(self, ids: list[int]):
+        super().__init__(ids)
+        self.ids = ids
+
+
+def _alimentos(db, cardapio: CardapioIn) -> dict[int, dict]:
+    ids = sorted({i.alimento_id for m in cardapio.modelos for r in m.refeicoes for i in r.itens})
+    linhas = db.execute(
+        f"SELECT id, nome, categoria, kcal, proteina_g, carbo_g, gordura_g FROM foods "
+        f"WHERE id IN ({', '.join('?' for _ in ids)})",
+        ids,
+    ).fetchall()
+    achados = {r["id"]: dict(r) for r in linhas}
+    faltando = [i for i in ids if i not in achados]
+    if faltando:
+        raise AlimentosInexistentes(faltando)
+    return achados
+
+
+def _gramas(g: float) -> str:
+    return f"{g:g}"
+
+
+def resumir(db, cardapio: CardapioIn) -> list[dict]:
+    """Um bloco por dia-modelo: dias em que vale, kcal e macros do dia, refeições em texto."""
+    alimentos = _alimentos(db, cardapio)
+    blocos = []
+    for m in cardapio.modelos:
+        total = {"kcal": 0.0, "proteina_g": 0.0, "carbo_g": 0.0, "gordura_g": 0.0}
+        refeicoes = []
+        for r in m.refeicoes:
+            for i in r.itens:
+                for k in total:
+                    total[k] += alimentos[i.alimento_id][k] * i.gramas / 100
+            refeicoes.append(
+                {
+                    "nome": r.nome,
+                    "itens": [f"{alimentos[i.alimento_id]['nome']} · {_gramas(i.gramas)} g" for i in r.itens],
+                }
+            )
+        blocos.append(
+            {
+                "nome": m.nome,
+                "dias": [DIAS[d] for d, nome in enumerate(cardapio.semana) if nome == m.nome],
+                **{k: round(v) for k, v in total.items()},
+                "refeicoes": refeicoes,
+            }
+        )
+    return blocos
+
+
+# ---------- restrições ----------
+
+# Palavras que não nomeiam alimento: o que sobra de "Não como camarão" é "camarao".
+LIGACAO = {
+    "nao",
+    "sem",
+    "como",
+    "come",
+    "comer",
+    "evito",
+    "evita",
+    "evitar",
+    "alergia",
+    "alergico",
+    "alergica",
+    "intolerancia",
+    "intolerante",
+    "restricao",
+    "tenho",
+    "posso",
+    "pode",
+    "nada",
+    "muito",
+    "pouco",
+    "pouca",
+    "qualquer",
+    "tipo",
+    "alimento",
+    "alimentos",
+    "comida",
+    "gosto",
+    "gosta",
+    "nenhum",
+    "nenhuma",
+    "mais",
+    "menos",
+    "para",
+    "pois",
+    "porque",
+}
+
+
+def _raiz(palavra: str) -> str:
+    """Plural simples: camarões → camarao, pães → pao, ovos → ovo."""
+    for fim, troca in (("oes", "ao"), ("aes", "ao"), ("ns", "m")):
+        if palavra.endswith(fim):
+            return palavra[: -len(fim)] + troca
+    return palavra[:-1] if palavra.endswith("s") and len(palavra) > 4 else palavra
+
+
+def termos_da_restricao(texto: str) -> set[str]:
+    return {_raiz(p) for p in normalizar(texto).split() if len(p) >= 4 and p not in LIGACAO}
+
+
+def viola_restricao(nome_alimento: str, restricao: str) -> bool:
+    """Só quando TODOS os termos da restrição estão no nome do alimento. "Carne de porco" não barra a carne
+    bovina: um bloqueio errado tornaria impossível propor um cardápio válido. O resto fica com o coach."""
+    termos = termos_da_restricao(restricao)
+    return bool(termos) and termos <= {_raiz(p) for p in normalizar(nome_alimento).split()}
+
+
+def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, restricoes: list[str]):
+    """Devolve (resumo, lista de problemas em português). Lista vazia = cardápio dentro das regras."""
+    resumo = resumir(db, cardapio)
+    erros = []
+    for bloco in resumo:
+        nome = bloco["nome"]
+        if abs(bloco["kcal"] - meta_kcal) > meta_kcal * TOLERANCIA_KCAL:
+            erros.append(f"dia {nome}: {bloco['kcal']} kcal, fora de ±10% da meta ({round(meta_kcal)} kcal)")
+        if bloco["proteina_g"] < meta_proteina * PISO_PROTEINA:
+            erros.append(
+                f"dia {nome}: {bloco['proteina_g']} g de proteína, abaixo de 90% da meta "
+                f"({round(meta_proteina)} g)"
+            )
+    nomes = {a["nome"] for a in _alimentos(db, cardapio).values()}
+    for alimento in sorted(nomes):
+        for r in restricoes:
+            if viola_restricao(alimento, r):
+                erros.append(f"{alimento} contraria a restrição do aluno: {r}")
+    return resumo, erros
+
+
+# ---------- versões ----------
+
+
+def ativo(db, user_id: int) -> tuple[dict, CardapioIn] | None:
+    row = db.execute(
+        "SELECT versao, dados, criado_em FROM cardapios WHERE user_id = ? AND ativo = 1", (user_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    return {"versao": row["versao"], "criado_em": row["criado_em"]}, CardapioIn.model_validate_json(
+        row["dados"]
+    )
+
+
+def gravar(db, user_id: int, cardapio: CardapioIn) -> int:
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        ultima = db.execute(
+            "SELECT MAX(versao) AS v FROM cardapios WHERE user_id = ?", (user_id,)
+        ).fetchone()["v"]
+        versao = (ultima or 0) + 1
+        db.execute("UPDATE cardapios SET ativo = 0 WHERE user_id = ?", (user_id,))
+        db.execute(
+            "INSERT INTO cardapios (user_id, versao, dados, criado_em, ativo) VALUES (?, ?, ?, ?, 1)",
+            (user_id, versao, cardapio.model_dump_json(), datetime.now(UTC).isoformat()),
+        )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    return versao
+
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/cardapio")
+def rota_cardapio(user_id: UserId, db: Db) -> dict:
+    atual = ativo(db, user_id)
+    if atual is None:
+        return {"cardapio": None}
+    meta, cardapio = atual
+    return {
+        "cardapio": {
+            **meta,
+            "modelos": resumir(db, cardapio),
+            "semana": [{"dia": DIAS[i], "modelo": nome} for i, nome in enumerate(cardapio.semana)],
+        }
+    }

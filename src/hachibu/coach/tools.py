@@ -13,6 +13,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
+from hachibu.cardapio import CardapioIn
 from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import analisar_foto, casar_com_taco
 from hachibu.coach.skills import criar_tool_carregar_skill
@@ -290,6 +291,47 @@ def criar_tools(
         return aplicado(f.aplicar_plano, plano, versao_base)
 
     @tool
+    def ler_cardapio() -> str:
+        """Cardápio da semana atual do aluno: versão, dias-modelo com ids da TACO e gramas (para propor
+        mudanças a partir dele) e o resumo com kcal e proteína de cada dia-modelo."""
+        return rodar(f.ler_cardapio)
+
+    @tool
+    def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
+        """Propõe o cardápio da semana para o aluno aprovar. Monte 1 a 3 dias-modelo (ex.: A, B, Fim de
+        semana), cada um com as refeições e os alimentos da TACO em gramas, e diga em `semana` qual
+        dia-modelo vale em cada dia (7 nomes, segunda a domingo). Cada dia-modelo precisa fechar a meta de
+        kcal (±10%) e ter pelo menos 90% da proteína; alimento que contraria uma restrição é recusado.
+        versao_base: a versão de ler_cardapio (vazio se ele ainda não tem cardápio). Só grava depois da
+        aprovação."""
+        db = connect(db_path)
+        try:
+            card = f.validar_cardapio(db, user_id, cardapio, versao_base)
+        except f.ErroFerramenta as e:
+            return (
+                f"erro: {e} (se o aluno já tinha aprovado esta proposta, nada foi gravado: "
+                "explique e proponha de novo)"
+            )
+        except Exception:
+            log.exception("validação do cardápio falhou")
+            return "erro: não consegui validar o cardápio agora. Tente de novo."
+        finally:
+            db.close()
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_cardapio",
+                "args": {"justificativa": justificativa, **card},
+                "descricao": (
+                    f"Cardápio da semana com {len(card['modelos'])} dia(s)-modelo. Motivo: {justificativa}"
+                ),
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.aplicar_cardapio, cardapio, versao_base)
+
+    @tool
     def analisar_foto_refeicao() -> str:
         """Analisa a foto de prato anexada à mensagem atual: lista os alimentos com gramas estimadas, já
         casados com a TACO (alimento_id e kcal). Não registra nada: mostre a lista ao aluno e só chame
@@ -324,6 +366,8 @@ def criar_tools(
         ler_plano,
         buscar_exercicio,
         propor_plano,
+        ler_cardapio,
+        propor_cardapio,
         registrar_corrida,
         registrar_cardio,
         registrar_atividade,

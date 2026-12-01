@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from pydantic import ValidationError
 
+from hachibu import cardapio as _cardapio
 from hachibu import gasto_real, memorias, peso
 from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
@@ -27,6 +28,7 @@ from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
+from hachibu.perfil import ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
@@ -277,6 +279,58 @@ def esquecer_gosto(db, user_id: int, id_: int) -> dict:
             "Diga isso a ele e continue respeitando a restrição."
         )
     raise ErroFerramenta(f"não existe memória #{id_}. Confira os ids no bloco do aluno.")
+
+
+# ---------- cardápio ----------
+
+
+def ler_cardapio(db, user_id: int) -> dict:
+    atual = _cardapio.ativo(db, user_id)
+    if atual is None:
+        raise ErroFerramenta(
+            "o aluno ainda não tem cardápio. Converse sobre refeições e preferências e use propor_cardapio."
+        )
+    meta, cardapio = atual
+    return {
+        "versao": meta["versao"],
+        "cardapio": cardapio.model_dump(),
+        "resumo": _cardapio.resumir(db, cardapio),
+    }
+
+
+def validar_cardapio(
+    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None
+) -> dict:
+    """Confere contra a meta atual, as restrições do aluno e a versão de partida; devolve o que o card mostra.
+
+    Mesma regra do plano: se outro cardápio foi aprovado depois que o coach leu, aplicar este desfaria aquele.
+    """
+    _perfil(db, user_id)
+    atual = _cardapio.ativo(db, user_id)
+    versao_ativa = atual[0]["versao"] if atual else None
+    if versao_ativa != versao_base:
+        raise ErroFerramenta(
+            f"o cardápio mudou desde que esta proposta foi montada (agora é a versão {versao_ativa}). Nada "
+            "foi gravado: leia o cardápio de novo (ler_cardapio) e proponha a partir dele."
+        )
+    metas = ler_metas(db, user_id)
+    restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
+    try:
+        resumo, erros = _cardapio.problemas(db, cardapio, metas.kcal, metas.proteina_g, restricoes)
+    except _cardapio.AlimentosInexistentes as e:
+        raise ErroFerramenta(
+            f"alimento_id que não existe na TACO: {', '.join(map(str, e.ids))}. Use buscar_alimento_taco."
+        ) from None
+    if erros:
+        raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros))
+    return {"modelos": resumo, "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)}}
+
+
+def aplicar_cardapio(
+    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None
+) -> dict:
+    validar_cardapio(db, user_id, cardapio, versao_base)  # meta ou restrições podem ter mudado até aprovar
+    return {"versao": _cardapio.gravar(db, user_id, cardapio)}
 
 
 # ---------- treino ----------

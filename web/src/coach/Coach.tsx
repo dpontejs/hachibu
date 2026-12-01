@@ -5,6 +5,7 @@ import {
   avisarSeRegistrou,
   EVENTO_FOTO,
   EVENTO_MENSAGEM,
+  EVENTO_CARDAPIO,
   EVENTO_PLANO,
   EVENTO_REGISTRO,
   gravarThread,
@@ -592,8 +593,10 @@ export default function Coach({
     const controle = new AbortController();
     abortar.current = controle;
     const eraPlano = pendente?.ferramenta === "propor_plano";
+    const eraCardapio = pendente?.ferramenta === "propor_cardapio";
     const avisarPlano = () => {
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
+      if (eraCardapio && aprovar) window.dispatchEvent(new Event(EVENTO_CARDAPIO));
     };
     try {
       const r = await api.coachDecidir(id, aprovar, motivo, {
