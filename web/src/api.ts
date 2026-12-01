@@ -305,6 +305,20 @@ export interface ResumoPeso {
   origem_metas: "formula" | "profissional" | "coach";
 }
 
+export interface GastoReal {
+  disponivel: boolean;
+  /** Sem dados suficientes: o que falta (pesagens ou dias com refeições completas). */
+  motivo?: string;
+  gasto_kcal?: number;
+  ingestao_media?: number;
+  variacao_semanal_kg?: number;
+  dias_completos?: number;
+  dias?: number;
+  pesagens?: number;
+  /** O gasto pela fórmula (TMB × fator + treinos), para comparar. */
+  formula_kcal?: number;
+}
+
 export interface SessaoFeita {
   id: number;
   tipo: "musculacao" | "corrida" | "cardio" | "atividade";
@@ -692,6 +706,7 @@ export const api = {
   apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
   pesos: () => request<ResumoPeso>("GET", "/pesos"),
+  gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   registrarPeso: (peso_kg: number, data?: string) =>
     request<Pesagem>("POST", "/pesos", data ? { peso_kg, data } : { peso_kg }),
   apagarPeso: (id: number) => request<unknown>("DELETE", `/pesos/${id}`),

@@ -4,11 +4,11 @@ Não sabem nada de LLM. Quem chama (tools do agente, um futuro MCP externo) deci
 o modelo nunca escolhe o usuário. Erro de uso vira ErroFerramenta com mensagem em português para o modelo ler.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import ValidationError
 
-from hachibu import memorias, peso
+from hachibu import gasto_real, memorias, peso
 from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
     MACROS,
@@ -40,6 +40,8 @@ from hachibu.treino.validador import validar_plano, volume_corrida
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
 FUSO_PADRAO = "America/Sao_Paulo"
 DEFICIT_MAXIMO = 0.25
+# Quanto o gasto medido pode se afastar da fórmula nos limites de segurança da meta.
+DIVERGENCIA_MAXIMA = 0.15
 
 
 class ErroFerramenta(Exception):
@@ -168,27 +170,43 @@ def validar_ajuste_metas(
     proteina_g: int | None = None,
     carbo_g: int | None = None,
     gordura_g: int | None = None,
+    agora: datetime | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> Metas:
-    """Limites em código: nunca abaixo do piso e déficit de no máximo 25% do gasto diário."""
+    """Limites em código: nunca abaixo do piso e déficit de no máximo 25% do gasto diário. O gasto é o real
+    (comida × peso) quando há dados para ele; senão, o da fórmula."""
     perfil = _perfil(db, user_id)
     piso = PISO_KCAL[perfil.sexo]
     if kcal < piso:
         raise ErroFerramenta(
             f"{kcal} kcal fica abaixo do piso de segurança ({piso} kcal). Proponha outra meta."
         )
-    gasto = gasto_diario(perfil)
+    real = gasto_real.do_usuario(db, user_id, hoje(fuso, agora or datetime.now(UTC)))
+    formula = gasto_diario(perfil)
+    gasto, qual, diverge = formula, "gasto diário", False
+    if real.get("disponivel"):
+        # O gasto medido, preso a ±15% da fórmula: registro parcial (o viés mais comum) o subestima, e o lado
+        # seguro do limite é um gasto maior. Fora da faixa, o coach é avisado para conferir os registros.
+        medido = real["gasto_kcal"]
+        gasto = min(max(medido, (1 - DIVERGENCIA_MAXIMA) * formula), (1 + DIVERGENCIA_MAXIMA) * formula)
+        diverge = gasto != medido
+        qual = "gasto real"
     minimo = round(gasto * (1 - DEFICIT_MAXIMO))
     if kcal < minimo:
+        aviso = (
+            f" O gasto medido ({real['gasto_kcal']} kcal) diverge muito da fórmula ({round(formula)} kcal): "
+            "confira com o aluno se as refeições estão completas."
+            if diverge
+            else ""
+        )
         raise ErroFerramenta(
-            f"{kcal} kcal é um déficit maior que 25% do gasto diário ({round(gasto)} kcal). "
+            f"{kcal} kcal é um déficit maior que 25% do {qual} ({round(gasto)} kcal).{aviso} "
             f"O mínimo é {minimo} kcal. Se um nutricionista prescreveu menos, "
             "o aluno preenche a meta dele no Perfil."
         )
     maximo = round(gasto * 1.25)
     if kcal > maximo:
-        raise ErroFerramenta(
-            f"{kcal} kcal passa do máximo razoável ({maximo} kcal, 25% acima do gasto diário)."
-        )
+        raise ErroFerramenta(f"{kcal} kcal passa do máximo razoável ({maximo} kcal, 25% acima do {qual}).")
     for nome, valor, teto in (
         ("proteína", proteina_g, 400),
         ("carboidrato", carbo_g, 900),
@@ -223,8 +241,9 @@ def aplicar_ajuste_metas(
     proteina_g: int | None = None,
     carbo_g: int | None = None,
     gordura_g: int | None = None,
+    fuso: str = FUSO_PADRAO,
 ) -> dict:
-    metas = validar_ajuste_metas(db, user_id, kcal, proteina_g, carbo_g, gordura_g)
+    metas = validar_ajuste_metas(db, user_id, kcal, proteina_g, carbo_g, gordura_g, agora=agora, fuso=fuso)
     db.execute(
         "UPDATE goals SET kcal = ?, proteina_g = ?, carbo_g = ?, gordura_g = ?, origem = 'coach', "
         "ajustada_em = ? WHERE user_id = ?",
@@ -473,6 +492,10 @@ def registrar_peso(
     resumo = peso.ler_pesos(db, user_id, dia)
     resumo.pop("pesagens")
     return {"pesagem": pesagem, "resumo": resumo}
+
+
+def ler_gasto_real(db, user_id: int, agora: datetime | None = None, fuso: str = FUSO_PADRAO) -> dict:
+    return gasto_real.do_usuario(db, user_id, hoje(fuso, agora or datetime.now(UTC)))
 
 
 def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None = None) -> dict:

@@ -116,12 +116,14 @@ def criar_tools(
     ) -> str:
         """Propõe uma nova meta diária. O aluno vê a proposta e a justificativa e aprova antes de valer.
         Macros omitidos são completados pela fórmula. Metas abaixo do piso ou com déficit acima de 25% do
-        gasto diário são recusadas pelo sistema."""
+        gasto (o real, se ler_gasto_real tiver dados; senão o da fórmula) são recusadas pelo sistema."""
         db = connect(db_path)
         try:
             # Valida antes de pedir aprovação: proposta inválida nunca chega ao aluno.
-            proposta = f.validar_ajuste_metas(db, user_id, kcal, proteina_g, carbo_g, gordura_g)
-            atual = f.saldo_do_dia(db, user_id, agora())["metas"]
+            proposta = f.validar_ajuste_metas(
+                db, user_id, kcal, proteina_g, carbo_g, gordura_g, agora=agora(), fuso=fuso
+            )
+            atual = f.saldo_do_dia(db, user_id, agora(), fuso=fuso)["metas"]
         except f.ErroFerramenta as e:
             return f"erro: {e}"
         finally:
@@ -143,7 +145,7 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_ajuste_metas, kcal, agora(), proteina_g, carbo_g, gordura_g)
+        return aplicado(f.aplicar_ajuste_metas, kcal, agora(), proteina_g, carbo_g, gordura_g, fuso)
 
     @tool
     def lembrar(tipo: Literal["restricao", "condicao", "gosto"], texto: str) -> str:
@@ -207,6 +209,14 @@ def criar_tools(
         curto, duração em minutos e intensidade. Use só o que ele disse; se faltar a intensidade, pergunte.
         data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás)."""
         return rodar(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data, fuso=fuso)
+
+    @tool
+    def ler_gasto_real() -> str:
+        """Gasto real do aluno, medido: média do que comeu nos últimos 28 dias menos a variação do peso
+        (1 kg ≈ 7.700 kcal), ao lado do gasto pela fórmula (formula_kcal). Se disponivel vier false, o
+        motivo diz o que falta (pesagens ou dias com refeições completas). Use antes de propor ajuste de meta
+        e explique a conta ao aluno."""
+        return rodar(f.ler_gasto_real, agora(), fuso=fuso)
 
     @tool
     def registrar_peso(peso_kg: float, data: str | None = None) -> str:
@@ -318,6 +328,7 @@ def criar_tools(
         registrar_cardio,
         registrar_atividade,
         registrar_peso,
+        ler_gasto_real,
         historico_exercicio,
         treinos_da_semana,
         criar_tool_carregar_skill(),

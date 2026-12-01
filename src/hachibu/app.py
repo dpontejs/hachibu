@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from hachibu import alimentos, auth, diario, memorias, perfil, peso
+from hachibu import alimentos, auth, diario, gasto_real, memorias, perfil, peso
 from hachibu.coach import rotas as coach_rotas
 from hachibu.config import Settings
 from hachibu.db import connect, migrate
@@ -34,6 +34,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(treino_sessoes.router)
     app.include_router(treino_aerobico.router)
     app.include_router(peso.router)
+    app.include_router(gasto_real.router)
     app.state.modelo_coach = _modelo_coach(settings)
 
     @app.get("/healthz")

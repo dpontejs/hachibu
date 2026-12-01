@@ -39,6 +39,14 @@ def _dias(d: str, hoje: date) -> int:
     return (hoje - date.fromisoformat(d)).days
 
 
+def inclinacao_por_dia(pesagens: list[dict], hoje: date) -> float:
+    """Inclinação (kg por dia) da regressão linear das pesagens. Exige pelo menos 2 datas diferentes."""
+    xs = [-_dias(p["data"], hoje) for p in pesagens]
+    ys = [p["peso_kg"] for p in pesagens]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sum((x - mx) ** 2 for x in xs)
+
+
 def resumo_peso(pesagens: list[dict], hoje: date, peso_perfil: float, origem_metas: str = "formula") -> dict:
     """`pesagens`: dicts com data (ISO) e peso_kg, em qualquer ordem."""
     ordenadas = sorted(pesagens, key=lambda p: p["data"])
@@ -57,13 +65,7 @@ def resumo_peso(pesagens: list[dict], hoje: date, peso_perfil: float, origem_met
         and intervalo >= 7
         and (len(janela) >= MIN_PESAGENS_TENDENCIA or intervalo >= MIN_INTERVALO_TENDENCIA_DIAS)
     ):
-        xs = [-_dias(p["data"], hoje) for p in janela]
-        ys = [p["peso_kg"] for p in janela]
-        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        inclinacao = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sum(
-            (x - mx) ** 2 for x in xs
-        )
-        variacao = round(inclinacao * 7, 2)  # kg por semana
+        variacao = round(inclinacao_por_dia(janela, hoje) * 7, 2)  # kg por semana
     return {
         "atual_kg": atual,
         "ultima_data": ordenadas[-1]["data"] if ordenadas else None,

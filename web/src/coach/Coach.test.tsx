@@ -205,7 +205,8 @@ describe("Coach", () => {
 
       const card = await screen.findByRole("region", { name: /pedido de ajuste/i });
       expect(within(card).getByText("Três semanas sem perder peso com a meta atual.")).toBeInTheDocument();
-      expect(await within(card).findByLabelText("kcal atual")).toHaveTextContent("2200");
+      // O card mostra "…" até /api/hoje responder: espera o valor, não só o elemento (corrida no teste).
+      await waitFor(() => expect(within(card).getByLabelText("kcal atual")).toHaveTextContent("2200"));
       expect(within(card).getByLabelText("kcal proposta")).toHaveTextContent("2000");
       expect(screen.getByRole("textbox", { name: /mensagem para o coach/i })).toBeDisabled();
 
