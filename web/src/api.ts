@@ -339,8 +339,11 @@ async function lerEventos(
   resp: Response,
   aoEvento: (tipo: string, dado: unknown) => void,
   aoSinal?: () => void,
+  sinal?: AbortSignal,
 ): Promise<void> {
   const leitor = resp.body?.getReader();
+  // Abortar depois de a resposta começar: cancela a leitura explicitamente (o iOS pode deixar o read pendurado).
+  sinal?.addEventListener("abort", () => void leitor?.cancel().catch(() => undefined), { once: true });
   const decodificador = new TextDecoder();
   let resto = "";
   const processar = (bloco: string) => {
@@ -483,7 +486,7 @@ async function coachStream(
         const { status, detail } = dado as { status: number; detail: unknown };
         erro = new ApiError(status, detail);
       }
-    }, aoSinal);
+    }, aoSinal, sinal);
   } catch {
     throw new ConexaoPerdida();
   }
@@ -600,7 +603,7 @@ export const api = {
     threadId: string,
     aprovar: boolean,
     motivo?: string,
-    opcoes: { aoPasso?: (ferramenta: string) => void; aoSinal?: () => void } = {},
+    opcoes: { aoPasso?: (ferramenta: string) => void; aoSinal?: () => void; sinal?: AbortSignal } = {},
   ) =>
     coachStream(
       `/api/coach/${encodeURIComponent(threadId)}/decisao`,

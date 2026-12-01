@@ -566,32 +566,53 @@ export default function Coach({
   }
 
   async function decidir(aprovar: boolean, motivo?: string) {
-    if (!threadId || decidindo) return;
+    if (!threadId || decidindo || aguardando) return;
+    const id = threadId;
     setDecidindo(true);
     setErro(null);
-    try {
-      const eraPlano = pendente?.ferramenta === "propor_plano";
-      aplicar(
-        await api.coachDecidir(threadId, aprovar, motivo, {
-          aoPasso: (f) => {
-            setPasso(f);
-            setPassoEm(Date.now());
-          },
-          aoSinal: () => setPassoEm(Date.now()),
-        }),
-      );
+    setPasso(null);
+    setPassoEm(Date.now());
+    // O mesmo vigia das mensagens: sem nem a batida de 15 s (o iOS matou a conexão), corta e busca no histórico.
+    ultimoSinal.current = Date.now();
+    const controle = new AbortController();
+    abortar.current = controle;
+    const eraPlano = pendente?.ferramenta === "propor_plano";
+    const avisarPlano = () => {
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
+    };
+    try {
+      const r = await api.coachDecidir(id, aprovar, motivo, {
+        aoPasso: (f) => {
+          setPasso(f);
+          setPassoEm(Date.now());
+        },
+        aoSinal: () => {
+          ultimoSinal.current = Date.now();
+        },
+        sinal: controle.signal,
+      });
+      if (!montado.current) return;
+      aplicar(r);
+      avisarPlano();
     } catch (e) {
-      setErro(mensagemDeErro(e));
-      // 409: a pendência já foi resolvida (outra aba?). Rede ou tempo esgotado: o servidor pode ter aplicado a
-      // decisão sem a resposta chegar. Nos dois casos, traz o estado real em vez de deixar o card velho.
-      if (!(e instanceof ApiError) || e.status === 409) {
+      if (!montado.current) return;
+      // Conexão perdida: o servidor pode ter aplicado a decisão sem a resposta chegar; ela vem pelo
+      // histórico, sem "sem conexão" na tela. 409: a pendência já foi resolvida (outra aba?).
+      const perdida = e instanceof ConexaoPerdida;
+      const jaDecidida = e instanceof ApiError && e.status === 409;
+      // 409 (outra aba decidiu, ou duas decisões juntas): o recarregar mostra o estado real, sem texto cru.
+      if (!perdida && !jaDecidida) setErro(mensagemDeErro(e));
+      if (perdida || !(e instanceof ApiError) || e.status === 409) {
         const minha = ++geracao.current;
-        await recarregar(threadId, () => geracao.current === minha);
+        await recarregar(id, () => geracao.current === minha);
+        avisarPlano(); // se foi aprovado, o plano mudou: a aba Treino recarrega
       }
     } finally {
-      setDecidindo(false);
-      setPasso(null);
+      if (abortar.current === controle) abortar.current = null;
+      if (montado.current) {
+        setDecidindo(false);
+        setPasso(null);
+      }
     }
   }
 
@@ -801,7 +822,8 @@ export default function Coach({
           </>
         )}
 
-        {aguardando && !envio && pensando}
+        {/* Esperando uma resposta (outra aba) ou o coach trabalhando depois de aprovar ou recusar. */}
+        {(aguardando || decidindo) && !envio && pensando}
 
         {pendente && !envio && <Aprovacao
             // Cada proposta é um card novo: recusar e receber outra não deixa o motivo antigo aberto.
@@ -810,9 +832,6 @@ export default function Coach({
             decidindo={decidindo}
             onDecidir={decidir}
           />}
-
-        {/* Depois de aprovar ou recusar, o coach trabalha de novo: os passos aparecem como nas mensagens. */}
-        {decidindo && !envio && pensando}
 
         {erro && (
           <p className="aviso coach__erro" role="alert">
