@@ -248,3 +248,34 @@ def test_cota_estourada_nao_deixa_conversa_reservada(app, settings, aluno):
     assert enviar(aluno, "oi", thread_id=ID).status_code == 429
     app.state.settings = settings
     assert enviar(aluno, "oi", thread_id=ID).status_code == 200
+
+
+def test_decisao_tambem_vai_por_stream_com_passos_e_fim(app, aluno):
+    # Recusar pode levar o coach a reler o plano e escrever de novo: no iPhone, uma requisição sem bytes por
+    # ~60 s cai. Pelo stream, as batidas e os passos mantêm a conexão viva, como nas mensagens.
+    app.state.modelo_coach = roteiro(
+        chamada("ajustar_metas", {"kcal": 2400, "justificativa": "x"}, "c1"),
+        chamada("saldo_do_dia", {}, "c2"),
+        "Mantive a meta. Quer outro ajuste?",
+    )
+    enviar(aluno, "ajusta", thread_id=ID)
+    r = aluno.post(
+        f"/api/coach/{ID}/decisao",
+        json={"aprovar": False, "motivo": "agora não"},
+        headers={"Accept": "text/event-stream"},
+    )
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    evs = eventos(r.text)
+    assert ("passo", {"ferramenta": "saldo_do_dia"}) in evs
+    tipo, fim = evs[-1]
+    assert tipo == "fim" and fim["pendente"] is None
+    assert fim["mensagens"][-1]["texto"] == "Mantive a meta. Quer outro ajuste?"
+
+
+def test_decisao_por_stream_sem_pendencia_continua_409(app, aluno):
+    app.state.modelo_coach = roteiro("Oi!")
+    enviar(aluno, "oi", thread_id=ID)
+    r = aluno.post(
+        f"/api/coach/{ID}/decisao", json={"aprovar": True}, headers={"Accept": "text/event-stream"}
+    )
+    assert r.status_code == 409

@@ -496,6 +496,32 @@ describe("Coach", () => {
       expect(await screen.findByText("Arroz 150 g e frango 120 g. Confere?")).toBeInTheDocument();
     });
 
+    it("aprovar ou recusar também vai pelo stream, com os passos do coach", async () => {
+      sessionStorage.setItem(CHAVE_THREAD, "t-d");
+      const s = sse();
+      const chamadas = mockFetch((u, init) => {
+        if (u === "/api/coach/t-d")
+          return json({
+            thread_id: "t-d",
+            mensagens: [],
+            pendente: { ferramenta: "propor_plano", args: { justificativa: "x", mudancas: [], semana: [] }, descricao: "Plano" },
+          });
+        if (u === "/api/coach/t-d/decisao" && init?.method === "POST") return s.resposta;
+      });
+      const user = userEvent.setup();
+      renderCoach();
+      const card = await screen.findByRole("region", { name: /proposta de plano/i });
+      await user.click(within(card).getByRole("button", { name: /^recusar$/i }));
+      await user.click(within(card).getByRole("button", { name: /confirmar recusa/i }));
+      const decisao = chamadas.find((c) => c.url === "/api/coach/t-d/decisao")!;
+      expect(new Headers(decisao.init!.headers).get("Accept")).toBe("text/event-stream");
+      s.evento("passo", { ferramenta: "ler_plano" });
+      expect(await screen.findByText(/lendo seu plano/i)).toBeInTheDocument();
+      s.evento("fim", { thread_id: "t-d", mensagens: [{ papel: "coach", texto: "Ok, mantive.", ferramentas: [] }], pendente: null });
+      s.fechar();
+      expect(await screen.findByText("Ok, mantive.")).toBeInTheDocument();
+    });
+
     it("conversa nova já guarda o id antes da resposta chegar", async () => {
       const s = sse();
       const chamadas = mockFetch((u, init) =>

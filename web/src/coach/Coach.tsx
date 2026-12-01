@@ -365,7 +365,7 @@ export default function Coach({
   );
 
   // Durante a espera, o relógio anda para o aviso de passo demorado.
-  const esperando = envio !== null || aguardando;
+  const esperando = envio !== null || aguardando || decidindo;
   useEffect(() => {
     if (!esperando) return;
     setAgora(Date.now());
@@ -571,7 +571,15 @@ export default function Coach({
     setErro(null);
     try {
       const eraPlano = pendente?.ferramenta === "propor_plano";
-      aplicar(await api.coachDecidir(threadId, aprovar, motivo));
+      aplicar(
+        await api.coachDecidir(threadId, aprovar, motivo, {
+          aoPasso: (f) => {
+            setPasso(f);
+            setPassoEm(Date.now());
+          },
+          aoSinal: () => setPassoEm(Date.now()),
+        }),
+      );
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -583,6 +591,7 @@ export default function Coach({
       }
     } finally {
       setDecidindo(false);
+      setPasso(null);
     }
   }
 
@@ -801,6 +810,9 @@ export default function Coach({
             decidindo={decidindo}
             onDecidir={decidir}
           />}
+
+        {/* Depois de aprovar ou recusar, o coach trabalha de novo: os passos aparecem como nas mensagens. */}
+        {decidindo && !envio && pensando}
 
         {erro && (
           <p className="aviso coach__erro" role="alert">

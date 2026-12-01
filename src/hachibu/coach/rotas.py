@@ -245,9 +245,15 @@ async def conversar(
     except BaseException:
         _desfazer(request, thread_id, nova)
         raise
-    kwargs = {"mensagem": mensagem, "foto": anexo}
-    # O agente é síncrono e a chamada ao modelo leva segundos: fora do event loop. Começa aqui, e não
-    # dentro do stream: se o app desconectar antes do primeiro byte, o trabalho segue e fica salvo.
+    return await _rodar(request, user_id, thread_id, nova, {"mensagem": mensagem, "foto": anexo})
+
+
+async def _rodar(request: Request, user_id: int, thread_id: str, nova: bool, kwargs: dict):
+    """Roda o agente e responde: por stream (passos e batidas) se o app pedir, senão em JSON.
+
+    O agente é síncrono e a chamada ao modelo leva segundos: fora do event loop. Começa aqui, e não
+    dentro do stream: se o app desconectar antes do primeiro byte, o trabalho segue e fica salvo.
+    """
     loop = asyncio.get_running_loop()
     fila: asyncio.Queue[str] = asyncio.Queue()
 
@@ -309,15 +315,18 @@ async def _eventos(thread_id: str, tarefa: asyncio.Future, fila: asyncio.Queue):
 
 
 @router.post("/{thread_id}/decisao")
-def decidir(thread_id: str, dados: DecisaoIn, request: Request, user_id: UserId, db: Db) -> dict:
+async def decidir(thread_id: str, dados: DecisaoIn, request: Request, user_id: UserId, db: Db):
+    """Aprovar ou recusar: o mesmo caminho das mensagens (stream com batidas, se o app pedir). Depois da
+    decisão o coach pode reler o plano e reescrever, e o iPhone derruba uma requisição muda por ~60 s."""
     modelo = _modelo(request)
     _exigir_dono(db, user_id, thread_id)
     settings = request.app.state.settings
-    if historico(settings, modelo, user_id, thread_id).pendente is None:
+    atual = await run_in_threadpool(historico, settings, modelo, user_id, thread_id)
+    if atual.pendente is None:
         raise HTTPException(409, "nada_para_decidir")
     decisao = {"aprovar": dados.aprovar, "motivo": dados.motivo}
     _reservar(request, db, user_id, thread_id, False, "")
-    return _saida(thread_id, _executar(request, user_id, thread_id, False, {"decisao": decisao}))
+    return await _rodar(request, user_id, thread_id, False, {"decisao": decisao})
 
 
 # Declarada antes de /{thread_id}: senão "conversas" seria lido como o id de uma thread.
