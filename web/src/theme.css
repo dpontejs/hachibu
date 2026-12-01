@@ -2781,6 +2781,11 @@ input[type="number"] {
 .sessao__substitutos .rotulo {
   margin: 4px 0 0;
   color: var(--mudo);
+  text-transform: uppercase;
+}
+.sessao__aviso-busca {
+  font-size: 13px;
+  margin: 0;
 }
 .sessao__descanso {
   position: fixed;

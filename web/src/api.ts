@@ -636,7 +636,7 @@ export const api = {
   locais: () => request<string[]>("GET", "/locais"),
   /** Trocas na sessão (academia lotada): mesmo movimento primeiro, depois mesmo grupo; no equipamento do perfil. */
   substitutos: (exercicioId: string) =>
-    request<{ id: string; nome: string; grupo: string; tipo: "movimento" | "grupo" }[]>(
+    request<{ id: string; nome: string; grupo: string; tipo: "movimento" | "musculo" }[]>(
       "GET",
       `/exercicios/${encodeURIComponent(exercicioId)}/substitutos`,
     ),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   api,
@@ -34,7 +34,7 @@ function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: stri
   return { carga: "", reps: String(e.reps_min) };
 }
 
-type Substituto = { id: string; nome: string; tipo: "movimento" | "grupo" };
+type Substituto = { id: string; nome: string; tipo: "movimento" | "musculo" };
 
 function Buscar({
   onEscolher,
@@ -51,15 +51,31 @@ function Buscar({
 }) {
   const [q, setQ] = useState("");
   const [substitutos, setSubstitutos] = useState<Substituto[]>([]);
+  const [estado, setEstado] = useState<"carregando" | "erro" | "pronto">("carregando");
+  const busca = useRef<HTMLInputElement>(null);
+  const uid = useId();
   const chaveSessao = naSessao.join(",");
   useEffect(() => {
     if (!trocarDe) return;
     let vivo = true;
     const fora = new Set(chaveSessao.split(","));
+    setEstado("carregando");
     api
       .substitutos(trocarDe)
-      .then((r) => vivo && setSubstitutos(r.filter((s) => !fora.has(s.id))))
-      .catch(() => vivo && setSubstitutos([]));
+      .then((r) => {
+        if (!vivo) return;
+        const lista = r.filter((s) => !fora.has(s.id));
+        setSubstitutos(lista);
+        setEstado("pronto");
+        // Nada para sugerir: o caminho é a busca, então o foco vai para ela.
+        if (!lista.length) busca.current?.focus();
+      })
+      .catch(() => {
+        if (!vivo) return;
+        setSubstitutos([]);
+        setEstado("erro");
+        busca.current?.focus();
+      });
     return () => {
       vivo = false;
     };
@@ -86,22 +102,30 @@ function Buscar({
         aria-label="Buscar exercício"
         placeholder={trocarDe ? "Buscar outro exercício" : "Buscar exercício (ex.: remada)"}
         // Na troca, os substitutos vêm primeiro: sem foco, o teclado do iPhone não os cobre.
+        ref={busca}
         autoFocus={!trocarDe}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onFechar()}
       />
+      {trocarDe && q.trim().length < 2 && estado !== "carregando" && !substitutos.length && (
+        <p className="mudo sessao__aviso-busca">
+          {estado === "erro"
+            ? "Não deu para carregar os substitutos: busque abaixo."
+            : "Sem substitutos no seu equipamento: busque abaixo."}
+        </p>
+      )}
       {q.trim().length < 2 &&
-        (["movimento", "grupo"] as const).map((tipo) => {
+        (["movimento", "musculo"] as const).map((tipo) => {
           const lista = substitutos.filter((s) => s.tipo === tipo);
           if (!lista.length) return null;
           const titulo = tipo === "movimento" ? "Mesmo movimento" : "Mesmo músculo";
           return (
             <div key={tipo} className="sessao__substitutos">
-              <p className="rotulo px" id={`subst-${tipo}`}>
-                {titulo.toUpperCase()}
+              <p className="rotulo px" id={`${uid}-${tipo}`}>
+                {titulo}
               </p>
-              <ul aria-labelledby={`subst-${tipo}`}>
+              <ul aria-labelledby={`${uid}-${tipo}`}>
                 {lista.map((s) => (
                   <li key={s.id}>
                     <button type="button" onClick={() => onEscolher(s.id)}>
@@ -163,6 +187,7 @@ function Exercicio({
           <button
             type="button"
             className="sessao__link"
+            aria-expanded={trocando}
             onClick={() => setTrocando((t) => !t)}
             disabled={ocupado}
           >

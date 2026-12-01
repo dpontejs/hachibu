@@ -117,13 +117,21 @@ def buscar(q: str) -> list[Exercicio]:
 
 def substitutos(id_: str, equipamento: str) -> list[tuple[Exercicio, str]]:
     """Trocas para a academia lotada: mesmo grupo e padrão de movimento ("movimento", o mesmo estímulo)
-    primeiro, depois o mesmo grupo ("grupo"); só o que cabe no equipamento do aluno."""
+    primeiro, depois o mesmo músculo ("musculo"); só o que cabe no equipamento do aluno.
+
+    Core não troca um exercício que não é de core (ex.: superman, de lombar, não substitui uma puxada).
+    """
     base = por_id(id_)
     if base is None:
         return []
     candidatos = [
-        e for e in CATALOGO if e.id != id_ and e.grupo == base.grupo and equipamento in e.equipamentos
+        e
+        for e in CATALOGO
+        if e.id != id_
+        and e.grupo == base.grupo
+        and equipamento in e.equipamentos
+        and (e.padrao != "core" or base.padrao == "core")
     ]
     movimento = [(e, "movimento") for e in candidatos if e.padrao == base.padrao]
-    grupo = [(e, "grupo") for e in candidatos if e.padrao != base.padrao]
-    return movimento + grupo
+    musculo = [(e, "musculo") for e in candidatos if e.padrao != base.padrao]
+    return movimento + musculo

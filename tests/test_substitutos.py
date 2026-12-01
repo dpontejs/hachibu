@@ -8,7 +8,7 @@ def test_mesmo_movimento_antes_do_mesmo_grupo():
     tipos = [t for _, t in lista]
     assert tipos == sorted(tipos, key=lambda t: t != "movimento")  # todos os "movimento" antes
     movimento = {e.id for e, t in lista if t == "movimento"}
-    grupo = {e.id for e, t in lista if t == "grupo"}
+    grupo = {e.id for e, t in lista if t == "musculo"}
     assert {"supino_halteres", "supino_maquina", "flexao"} <= movimento
     assert {"crucifixo_halteres", "crossover"} <= grupo
     assert "supino_reto" not in movimento | grupo
@@ -22,7 +22,7 @@ def test_respeita_o_equipamento_do_aluno():
 
 def test_isolado_sem_par_cai_no_mesmo_grupo():
     lista = substitutos("cadeira_extensora", "academia")
-    assert lista and all(t == "grupo" and e.grupo == "quadriceps" for e, t in lista)
+    assert lista and all(t == "musculo" and e.grupo == "quadriceps" for e, t in lista)
 
 
 def test_exercicio_desconhecido_nao_tem_substitutos():
@@ -48,3 +48,11 @@ def test_rota_usa_o_equipamento_do_perfil(make_user):
 
 def test_rota_sem_perfil_pede_o_perfil(make_user):
     assert make_user().get("/api/exercicios/supino_reto/substitutos").status_code == 409
+
+
+def test_movimento_tem_o_mesmo_padrao_e_core_nao_substitui_puxada():
+    base = por_id("barra_fixa")
+    lista = substitutos("barra_fixa", "academia")
+    assert all(e.padrao == base.padrao for e, t in lista if t == "movimento")
+    # Superman (lombar, padrão core) está no grupo costas, mas não troca uma puxada.
+    assert "superman" not in {e.id for e, _ in lista}
