@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 from pydantic import ValidationError
 
-from hachibu import memorias
+from hachibu import memorias, peso
 from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
     MACROS,
@@ -450,6 +450,29 @@ def registrar_atividade(
         duracao_min=duracao_min,
         intensidade=intensidade,
     )
+
+
+def registrar_peso(
+    db, user_id: int, agora: datetime, peso_kg: float, data: str | None = None, fuso: str = FUSO_PADRAO
+) -> dict:
+    """Grava a pesagem que o aluno contou e devolve a tendência (atual, variação por semana e se o peso do
+    Perfil ficou desatualizado)."""
+    _perfil(db, user_id)
+    dia = hoje(fuso, agora)
+    try:
+        quando = date.fromisoformat(data) if data else None
+    except ValueError:
+        raise ErroFerramenta("pesagem recusada: a data precisa estar no formato AAAA-MM-DD") from None
+    try:
+        dados = peso.PesoIn(peso_kg=peso_kg, data=quando)
+        pesagem = peso.registrar_peso(db, user_id, dia, dados)
+    except ValidationError:
+        raise ErroFerramenta("o peso precisa ser de 30 a 250 kg") from None
+    except ValueError as e:
+        raise ErroFerramenta(f"pesagem recusada: {e}") from None
+    resumo = peso.ler_pesos(db, user_id, dia)
+    resumo.pop("pesagens")
+    return {"pesagem": pesagem, "resumo": resumo}
 
 
 def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None = None) -> dict:

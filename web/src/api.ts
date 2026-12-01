@@ -284,6 +284,27 @@ export interface ResumoSessao {
   volume_kg: number;
 }
 
+export interface Pesagem {
+  id: number;
+  data: string;
+  peso_kg: number;
+}
+
+export interface ResumoPeso {
+  pesagens: Pesagem[];
+  /** Média dos últimos 7 dias (ou a última pesagem): o peso do dia oscila com água e sal. */
+  atual_kg: number | null;
+  /** Data da última pesagem (mesmo quando ela é antiga demais para ser o "atual"). */
+  ultima_data: string | null;
+  /** Inclinação por semana (regressão); null sem pesagens separadas por uma semana. */
+  variacao_semanal_kg: number | null;
+  peso_perfil: number;
+  /** O peso se afastou do Perfil (e das metas): a tela pergunta se atualiza. */
+  atualizar_perfil: boolean;
+  /** De onde vêm as metas: atualizar o Perfil recalcula pela fórmula (o ajuste do coach some). */
+  origem_metas: "formula" | "profissional" | "coach";
+}
+
 export interface SessaoFeita {
   id: number;
   tipo: "musculacao" | "corrida" | "cardio" | "atividade";
@@ -670,6 +691,10 @@ export const api = {
   }) => request<{ sessao: SessaoFeita }>("POST", "/atividades", corpo),
   apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
+  pesos: () => request<ResumoPeso>("GET", "/pesos"),
+  registrarPeso: (peso_kg: number, data?: string) =>
+    request<Pesagem>("POST", "/pesos", data ? { peso_kg, data } : { peso_kg }),
+  apagarPeso: (id: number) => request<unknown>("DELETE", `/pesos/${id}`),
   /** Trocas na sessão (academia lotada): mesmo movimento primeiro, depois mesmo grupo; no equipamento do perfil. */
   substitutos: (exercicioId: string) =>
     request<{ id: string; nome: string; grupo: string; tipo: "movimento" | "musculo" }[]>(

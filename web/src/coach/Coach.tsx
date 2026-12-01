@@ -42,6 +42,9 @@ const FRASES: Record<string, string> = {
   propor_plano: "Preparando a proposta do plano…",
   registrar_corrida: "Registrando a corrida…",
   registrar_cardio: "Registrando o cardio…",
+  registrar_atividade: "Registrando a atividade…",
+  registrar_peso: "Registrando seu peso…",
+  apagar_agua: "Desfazendo o registro de água…",
   historico_exercicio: "Olhando seu histórico do exercício…",
   treinos_da_semana: "Vendo o que você treinou na semana…",
 };

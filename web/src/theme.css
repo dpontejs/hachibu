@@ -2976,3 +2976,101 @@ input[type="number"] {
   padding: 0;
   cursor: pointer;
 }
+
+/* Progresso: peso com tendência, gráfico e pesagens. */
+.progresso {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.progresso__peso {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.progresso__atual {
+  margin: 0;
+}
+.progresso__numero {
+  font-size: 44px;
+  line-height: 1;
+}
+.progresso__variacao {
+  margin: 0;
+  font-size: 13px;
+}
+.progresso__perfil {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--acento);
+  background: var(--acento-fundo);
+}
+.progresso__perfil p {
+  margin: 0;
+  font-size: 14px;
+}
+.progresso__grafico {
+  margin: 0;
+}
+.progresso__grafico svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: pan-y;
+}
+.progresso__leitura {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.progresso__grade {
+  stroke: var(--linha);
+  stroke-width: 1;
+}
+.progresso__escala {
+  font-family: var(--f-num);
+  font-size: 14px;
+  fill: var(--mudo);
+}
+.progresso__delta {
+  font-size: 18px;
+}
+.progresso__mira {
+  stroke: var(--trilho);
+  stroke-width: 1;
+}
+.progresso__form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.progresso__form .campo {
+  flex: 1;
+}
+.progresso__form .botao {
+  min-height: 44px;
+}
+.progresso__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.progresso__lista li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-top: 1px solid var(--linha);
+  font-size: 20px;
+}
+.progresso__lista li .vt:first-child {
+  color: var(--mudo);
+  width: 52px;
+}
+.progresso__lista .treino__livre {
+  margin-left: auto;
+  min-height: 44px;
+}

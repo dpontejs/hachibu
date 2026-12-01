@@ -22,6 +22,7 @@ const FERRAMENTAS_QUE_REGISTRAM = new Set([
   "registrar_corrida",
   "registrar_cardio",
   "registrar_atividade",
+  "registrar_peso",
   "ajustar_metas",
 ]);
 
