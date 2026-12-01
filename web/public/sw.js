@@ -26,7 +26,8 @@ self.addEventListener("notificationclick", (event) => {
       const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const janela of janelas) {
         if ("focus" in janela) {
-          await janela.navigate(url).catch(() => {});
+          // Já está na sessão: só traz para a frente (navegar recarregaria o app).
+          if (new URL(janela.url).pathname !== url) await janela.navigate(url).catch(() => {});
           return janela.focus();
         }
       }

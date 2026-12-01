@@ -286,8 +286,24 @@ describe("SessaoTreino", () => {
 
 // ---------- aviso de fim do descanso ----------
 
-function comPush({ inscrito, permissao = "granted" }: { inscrito: boolean; permissao?: NotificationPermission }) {
-  const sub = { toJSON: () => ({ endpoint: "https://web.push.apple.com/x", keys: { p256dh: "p", auth: "a" } }) };
+const chaveBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+
+function comPush({
+  inscrito,
+  permissao = "granted",
+  chaveDaInscricao = "BPublica",
+}: {
+  inscrito: boolean;
+  permissao?: NotificationPermission;
+  chaveDaInscricao?: string;
+}) {
+  const unsubscribe = vi.fn(async () => true);
+  const sub = {
+    endpoint: "https://web.push.apple.com/x",
+    options: { applicationServerKey: chaveBytes(chaveDaInscricao) },
+    unsubscribe,
+    toJSON: () => ({ endpoint: "https://web.push.apple.com/x", keys: { p256dh: "p", auth: "a" } }),
+  };
   const subscribe = vi.fn(async () => sub);
   const requestPermission = vi.fn(async () => "granted" as NotificationPermission);
   vi.stubGlobal("PushManager", function PushManager() {});
@@ -299,7 +315,7 @@ function comPush({ inscrito, permissao = "granted" }: { inscrito: boolean; permi
       ready: Promise.resolve({ pushManager: { getSubscription: async () => (inscrito ? sub : null), subscribe } }),
     },
   });
-  return { subscribe, requestPermission };
+  return { subscribe, requestPermission, unsubscribe };
 }
 
 function semPush() {
@@ -356,6 +372,65 @@ describe("aviso de fim do descanso", () => {
     });
     await user.click(within(await screen.findByRole("timer")).getByRole("button", { name: /pular/i }));
     await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "DELETE")).toBe(true));
+  });
+
+  it("pular antes de o agendamento responder ainda cancela o push", async () => {
+    comPush({ inscrito: true });
+    let responder: (r: Response) => void = () => {};
+    const chamadas = sessaoComMarcar((u, method) => {
+      if (u === "/api/push/chave") return json({ chave: "BPublica" });
+      if (u === "/api/push/inscricao") return json(null, 204);
+      if (u === "/api/push/descanso" && method === "DELETE") return json(null, 204);
+    });
+    const fetchBase = globalThis.fetch as unknown as (u: RequestInfo | URL, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((u: RequestInfo | URL, i?: RequestInit) =>
+        String(u) === "/api/push/descanso" && i?.method === "POST"
+          ? (chamadas.push({ url: String(u), method: "POST" }), new Promise<Response>((r) => (responder = r)))
+          : fetchBase(u, i),
+      ),
+    );
+    const user = userEvent.setup();
+    renderSessao();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/inscricao")).toBe(true));
+    await marcarPrimeira(user);
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "POST")).toBe(true));
+    await user.click(within(await screen.findByRole("timer")).getByRole("button", { name: /pular/i }));
+    const deletes = () => chamadas.filter((c) => c.url === "/api/push/descanso" && c.method === "DELETE").length;
+    const antes = deletes();
+    // O servidor recebeu o agendamento depois do cancelamento e agendou: a tela desfaz na chegada.
+    responder(json({ agendado: true }));
+    await waitFor(() => expect(deletes()).toBe(antes + 1));
+  });
+
+  it("chaves do servidor trocadas: refaz a inscrição sozinho", async () => {
+    const { subscribe, unsubscribe } = comPush({ inscrito: true, chaveDaInscricao: "QVZlbGhh" });
+    const chamadas = sessaoComMarcar((u) => {
+      if (u === "/api/push/chave") return json({ chave: "BPublica" });
+      if (u === "/api/push/inscricao") return json(null, 204);
+    });
+    renderSessao();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/inscricao")).toBe(true));
+    expect(unsubscribe).toHaveBeenCalled();
+    expect(subscribe).toHaveBeenCalled();
+    expect(await screen.findByText(/aviso ligado/i)).toBeInTheDocument();
+  });
+
+  it("voltar do segundo plano depois do fim não bipa (o push já avisou)", async () => {
+    sessaoComMarcar(undefined, 1);
+    const user = userEvent.setup();
+    renderSessao();
+    await marcarPrimeira(user);
+    await screen.findByRole("timer");
+    const visivel = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((r) => setTimeout(r, 1300));
+    visivel.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(screen.queryByRole("timer")).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(bipe).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("aparelho sem inscrição: o botão pede a permissão e inscreve", async () => {

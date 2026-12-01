@@ -21,11 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from hachibu.auth import UserId
 from hachibu.db import Db, connect
@@ -78,6 +79,7 @@ def criar_envio(chave_privada: str, assunto: str) -> Enviar:
                 vapid_private_key=vapid,
                 vapid_claims={"sub": assunto},  # o pywebpush acrescenta aud/exp: um dict novo por envio
                 ttl=60,  # aviso de descanso que chega um minuto depois já não serve
+                headers={"Urgency": "high"},  # sem isso a Apple pode atrasar ou agrupar (modo de economia)
                 timeout=10,
             )
         except WebPushException as e:
@@ -159,8 +161,22 @@ class Chaves(BaseModel):
     auth: str = Field(min_length=1, max_length=100)
 
 
+# O servidor faz POST no endpoint da inscrição: só os serviços de push dos navegadores, nunca um endereço
+# qualquer (seria um jeito de um usuário fazer o servidor bater na rede interna).
+SERVICOS_PUSH = ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com")
+
+
+def _endpoint_de_push(url: str) -> str:
+    partes = urlsplit(url)
+    host = partes.hostname or ""
+    conhecido = any(host == s or host.endswith("." + s) for s in SERVICOS_PUSH)
+    if partes.scheme != "https" or partes.username or partes.port not in (None, 443) or not conhecido:
+        raise ValueError("endpoint fora dos serviços de push conhecidos")
+    return url
+
+
 class InscricaoIn(BaseModel):
-    endpoint: str = Field(pattern=r"^https://", max_length=1000)
+    endpoint: Annotated[str, Field(max_length=1000), AfterValidator(_endpoint_de_push)]
     keys: Chaves
 
 

@@ -9,7 +9,9 @@ function temSuporte(): boolean {
 }
 
 function iosForaDoApp(): boolean {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  // iPadOS 13+ se apresenta como Mac: o toque denuncia.
+  const ipad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || ipad;
   const instalado =
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -26,6 +28,22 @@ function bytes(b64url: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(bruto, (c) => c.charCodeAt(0));
 }
 
+/** O registro do service worker, sem esperar para sempre se ele não registrou. */
+function pronto(): Promise<ServiceWorkerRegistration> {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, falha) => setTimeout(() => falha(new Error("service worker não registrou")), 5000)),
+  ]);
+}
+
+function mesmaChave(inscricao: PushSubscription, chave: string): boolean {
+  const atual = inscricao.options?.applicationServerKey;
+  if (!atual) return true;
+  const a = new Uint8Array(atual);
+  const b = bytes(chave);
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
 /** Onde este aparelho está. Também devolve a chave do servidor, que ativarPush usa sem novo await. */
 export async function estadoPush(): Promise<{ estado: EstadoPush; chave: string | null }> {
   if (!temSuporte()) return { estado: iosForaDoApp() ? "instalar" : "indisponivel", chave: null };
@@ -37,10 +55,15 @@ export async function estadoPush(): Promise<{ estado: EstadoPush; chave: string 
     return { estado: "indisponivel", chave: null };
   }
   if (Notification.permission === "denied") return { estado: "bloqueado", chave };
-  const registro = await navigator.serviceWorker.ready;
-  const inscricao = await registro.pushManager.getSubscription();
+  const registro = await pronto();
+  let inscricao = await registro.pushManager.getSubscription();
+  if (inscricao && Notification.permission === "granted" && !mesmaChave(inscricao, chave)) {
+    // O servidor trocou as chaves: a inscrição velha só daria erro. Refaz (a permissão já foi dada).
+    await inscricao.unsubscribe();
+    inscricao = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(chave) });
+  }
   if (inscricao && Notification.permission === "granted") {
-    // Mantém a cópia do servidor em dia (a conta pode ter mudado neste aparelho, as chaves podem rodar).
+    // Mantém a cópia do servidor em dia (a conta pode ter mudado neste aparelho).
     api.pushInscrever(inscricao.toJSON()).catch(() => {});
     return { estado: "ativo", chave };
   }
@@ -52,11 +75,25 @@ export async function ativarPush(chave: string): Promise<EstadoPush> {
   const permissao = await Notification.requestPermission();
   if (permissao === "denied") return "bloqueado";
   if (permissao !== "granted") return "inativo";
-  const registro = await navigator.serviceWorker.ready;
+  const registro = await pronto();
   const inscricao = await registro.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: bytes(chave),
   });
   await api.pushInscrever(inscricao.toJSON());
   return "ativo";
+}
+
+/** Ao sair da conta: cancela o descanso pendente e tira este aparelho da conta (o próximo a entrar não recebe
+ * os avisos de quem saiu). Melhor esforço, com prazo: sair nunca fica preso nisto. */
+export async function desligarPush(): Promise<void> {
+  if (!temSuporte()) return;
+  const tarefa = (async () => {
+    await api.cancelarDescanso().catch(() => {});
+    const inscricao = await (await pronto()).pushManager.getSubscription();
+    if (!inscricao) return;
+    await api.pushDesinscrever(inscricao.endpoint).catch(() => {});
+    await inscricao.unsubscribe().catch(() => false);
+  })().catch(() => {});
+  await Promise.race([tarefa, new Promise((r) => setTimeout(r, 3000))]);
 }

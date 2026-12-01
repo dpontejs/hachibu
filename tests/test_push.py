@@ -205,9 +205,36 @@ def test_descanso_invalido(app_push, corpo):
     assert usuario(app_push).post("/api/push/descanso", json=corpo).status_code == 422
 
 
-def test_endpoint_precisa_ser_https(app_push):
-    r = usuario(app_push).post("/api/push/inscricao", json={**INSCRICAO, "endpoint": "http://x"})
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://web.push.apple.com/x",
+        "https://localhost/x",
+        "https://10.0.0.5:8000/x",
+        "https://user:senha@web.push.apple.com/x",
+        "https://web.push.apple.com.evil.com/x",
+        "https://evilpush.apple.com/x",
+    ],
+)
+def test_so_servicos_de_push_conhecidos(app_push, endpoint):
+    """O servidor faz POST no endpoint: um https qualquer deixaria um usuário apontar para a rede interna."""
+    r = usuario(app_push).post("/api/push/inscricao", json={**INSCRICAO, "endpoint": endpoint})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://web.push.apple.com/abc",
+        "https://api.push.apple.com/abc",
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ],
+)
+def test_servicos_de_push_aceitos(app_push, endpoint):
+    r = usuario(app_push).post("/api/push/inscricao", json={**INSCRICAO, "endpoint": endpoint})
+    assert r.status_code == 204
 
 
 def test_gerar_chaves():
@@ -262,6 +289,7 @@ def test_envio_real_cifra_e_assina_com_vapid():
         assinatura = cabecalhos["authorization"]
         assert assinatura.startswith("vapid t=") and f"k={publica}" in assinatura
         assert cabecalhos["ttl"] == "60"
+        assert cabecalhos["urgency"] == "high"  # a Apple entrega na hora, sem agrupar em modo de economia
         assert b"Descanso" not in corpo  # cifrado
 
         status["codigo"] = 410

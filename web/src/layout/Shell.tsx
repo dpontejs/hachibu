@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { ApiError, api, type Me } from "../api";
 import Coach from "../coach/Coach";
 import { useDesktop } from "../coach/abrir";
+import { desligarPush } from "../push";
 import { Icone, Marca, type NomeIcone } from "../ui";
 
 const TELAS: { para: string; nome: string; curto: string; icone: NomeIcone }[] = [
@@ -54,7 +55,9 @@ export default function Shell() {
   }, [tentativa]);
 
   async function sair() {
-    // Mesmo se a chamada falhar, a saída visual acontece; o cookie expira no servidor.
+    // Mesmo se a chamada falhar, a saída visual acontece; o cookie expira no servidor. Antes, ainda com a
+    // sessão, tira este aparelho dos avisos de descanso desta conta.
+    await desligarPush();
     await api.logout().catch(() => undefined);
     navegar("/entrar", { replace: true });
   }

@@ -7,8 +7,9 @@ let contexto: AudioContext | null = null;
 export function destravarSom(): void {
   const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return;
-  contexto ??= new Ctor();
-  if (contexto.state === "suspended") void contexto.resume();
+  if (!contexto || contexto.state === "closed") contexto = new Ctor();
+  // O WebKit usa também "interrupted" (tela bloqueada, ligação, troca de app): qualquer estado parado retoma.
+  if (contexto.state !== "running") void contexto.resume();
 }
 
 /** Três bipes curtos e agudos, audíveis com barulho de academia. */
@@ -40,8 +41,12 @@ export function useTelaAcesa(ativo: boolean): void {
       navigator.wakeLock
         .request("screen")
         .then((t) => {
-          if (vivo) trava = t;
-          else void t.release();
+          if (!vivo) return void t.release();
+          trava = t;
+          // O sistema pode soltar com a tela visível (modo de economia): pede de novo.
+          t.addEventListener("release", () => {
+            if (vivo && trava === t) pedir();
+          });
         })
         .catch(() => {});
     };

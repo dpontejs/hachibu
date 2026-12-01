@@ -312,8 +312,16 @@ export default function SessaoTreino() {
   const [push, setPush] = useState<EstadoPush | null>(null);
   const [ativando, setAtivando] = useState(false);
   const chavePush = useRef<string | null>(null);
-  // Há um push agendado no servidor para este descanso (para cancelar ao pular ou se a tela estiver aberta).
-  const pushAgendado = useRef(false);
+  // Push do descanso: `descansoId` numera os descansos, `pushPedido` diz se o atual pediu push ao servidor e
+  // `canceladoId` guarda o descanso cancelado (pular, finalizar, tela aberta no fim). Um agendamento que
+  // responde depois do cancelamento é desfeito na chegada.
+  const descansoId = useRef(0);
+  const pushPedido = useRef(false);
+  const canceladoId = useRef(0);
+  // O app foi para segundo plano durante o descanso: o push já avisou, então a volta não bipa.
+  const escondido = useRef(false);
+  const fimRef = useRef<number | null>(null);
+  fimRef.current = descansoFim;
 
   useTelaAcesa(sessao !== null && sessao.finalizada_em === null && resumo === null);
 
@@ -332,20 +340,31 @@ export default function SessaoTreino() {
   }, []);
 
   const cancelarPush = useCallback(() => {
-    if (!pushAgendado.current) return;
-    pushAgendado.current = false;
+    if (!pushPedido.current) return;
+    pushPedido.current = false;
+    canceladoId.current = descansoId.current;
     api.cancelarDescanso().catch(() => {});
   }, []);
 
-  // Fim do descanso com a tela aberta: bipa e avisa. O push agendado é cancelado 2 s antes, para não chegar
+  useEffect(() => {
+    const mudou = () => {
+      if (document.visibilityState === "hidden") escondido.current = true;
+      // Voltou antes do fim: a tela aberta é que vai avisar (o push é cancelado perto do fim).
+      else if (fimRef.current !== null && fimRef.current > Date.now()) escondido.current = false;
+    };
+    document.addEventListener("visibilitychange", mudou);
+    return () => document.removeEventListener("visibilitychange", mudou);
+  }, []);
+
+  // Fim do descanso com a tela aberta: bipa e avisa. O push agendado é cancelado 1 s antes, para não chegar
   // também uma notificação enquanto o aluno olha a tela. (Com o app em segundo plano o JavaScript para e o
   // push segue.) Voltando ao app depois do fim, não bipa atrasado: só limpa.
   useEffect(() => {
     if (!descansoFim) return;
-    if (descansoFim - agora <= 2000 && document.visibilityState === "visible") cancelarPush();
+    if (descansoFim - agora <= 1000 && document.visibilityState === "visible") cancelarPush();
     if (agora < descansoFim) return;
     setDescansoFim(null);
-    if (agora - descansoFim < 3000) {
+    if (!escondido.current && agora - descansoFim < 3000) {
       bipe();
       setAcabou(true);
     }
@@ -423,12 +442,15 @@ export default function SessaoTreino() {
     setAgora(Date.now());
     setAcabou(false);
     setDescansoFim(Date.now() + e.descanso_s * 1000);
-    pushAgendado.current = false;
+    const meu = ++descansoId.current;
+    escondido.current = false;
+    pushPedido.current = push === "ativo";
     if (push !== "ativo") return;
     api
       .agendarDescanso({ segundos: e.descanso_s, corpo: proximaSerie(sessao!.exercicios, e), sessao_id: sessaoId })
       .then((r) => {
-        pushAgendado.current = r.agendado;
+        // Pulou ou finalizou antes de o servidor responder: o cancelamento chegou antes do agendamento.
+        if (r.agendado && canceladoId.current === meu) api.cancelarDescanso().catch(() => {});
       })
       .catch(() => {});
   }

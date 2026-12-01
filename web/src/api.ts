@@ -775,6 +775,7 @@ export const api = {
   agendarDescanso: (dados: { segundos: number; corpo: string; sessao_id: number }) =>
     request<{ agendado: boolean }>("POST", "/push/descanso", dados),
   cancelarDescanso: () => request<void>("DELETE", "/push/descanso"),
+  pushDesinscrever: (endpoint: string) => request<void>("DELETE", "/push/inscricao", { endpoint }),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
     request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),
