@@ -199,6 +199,12 @@ function Exercicio({
         {e.ultima ? textoUltima(e.ultima) : "Primeira vez com este exercício."} · alvo {e.reps_min}–
         {e.reps_max} reps
       </p>
+      {trocando && e.feitas.length > 0 && (
+        <p className="mudo sessao__aviso-busca">
+          {e.feitas.length === 1 ? "A série feita fica" : `As ${e.feitas.length} séries feitas ficam`} neste
+          exercício; o novo entra logo abaixo, com as que faltam.
+        </p>
+      )}
       {trocando && (
         <Buscar
           trocarDe={e.exercicio_id}

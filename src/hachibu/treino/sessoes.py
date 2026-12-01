@@ -288,22 +288,65 @@ def acrescentar_exercicio(id_: int, dados: ExercicioIn, user_id: UserId, db: Db)
 
 @router.put("/sessoes/{id_}/exercicios/{ordem}")
 def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: Db) -> dict:
-    """Troca só neste dia: o plano não muda (para mudar o plano, é com o coach)."""
+    """Troca só neste dia: o plano não muda (para mudar o plano, é com o coach). Séries já feitas não se
+    perdem: com elas, o novo exercício entra abaixo do antigo."""
     sessao = _sessao(db, user_id, id_, escrita=True)
     _exercicio_valido(dados.exercicio_id)
     atual = db.execute(
-        "SELECT exercicio_id FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem)
+        "SELECT * FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem)
     ).fetchone()
-    if atual is not None and atual["exercicio_id"] == dados.exercicio_id:
-        return montar(db, user_id, sessao)  # o mesmo exercício: nada muda, nenhuma série se perde
-    cur = db.execute(
-        "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
-        (dados.exercicio_id, id_, ordem),
-    )
-    if cur.rowcount == 0:
+    if atual is None:
         raise HTTPException(404, "exercicio_inexistente_na_sessao")
-    # Séries já feitas no exercício antigo saem: elas eram de outro movimento.
-    db.execute("DELETE FROM series WHERE sessao_id = ? AND ordem_exercicio = ?", (id_, ordem))
+    if atual["exercicio_id"] == dados.exercicio_id:
+        return montar(db, user_id, sessao)  # o mesmo exercício: nada muda, nenhuma série se perde
+    feitas = db.execute(
+        "SELECT COUNT(*) AS n FROM series WHERE sessao_id = ? AND ordem_exercicio = ?", (id_, ordem)
+    ).fetchone()["n"]
+    if feitas == 0:
+        db.execute(
+            "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
+            (dados.exercicio_id, id_, ordem),
+        )
+        return montar(db, user_id, sessao)
+    # Já havia séries feitas: elas foram de verdade e ficam no exercício antigo (com o histórico de carga
+    # dele). O novo entra logo abaixo com as séries que faltam; os seguintes descem uma posição.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        total = db.execute(
+            "SELECT COUNT(*) AS n FROM sessao_exercicios WHERE sessao_id = ?", (id_,)
+        ).fetchone()["n"]
+        if total > 40:
+            raise HTTPException(422, "exercicios_demais")
+        # Em dois passos (negativo e de volta): somar 1 direto colidiria com a chave (sessao_id, ordem).
+        for tabela, coluna in (("sessao_exercicios", "ordem"), ("series", "ordem_exercicio")):
+            db.execute(
+                f"UPDATE {tabela} SET {coluna} = -({coluna} + 1) WHERE sessao_id = ? AND {coluna} > ?",
+                (id_, ordem),
+            )
+            db.execute(
+                f"UPDATE {tabela} SET {coluna} = -{coluna} WHERE sessao_id = ? AND {coluna} < 0", (id_,)
+            )
+        db.execute(
+            "UPDATE sessao_exercicios SET series_planejadas = ? WHERE sessao_id = ? AND ordem = ?",
+            (feitas, id_, ordem),
+        )
+        restantes = max(atual["series_planejadas"] - feitas, 1)
+        _inserir_exercicio(
+            db,
+            id_,
+            ordem + 1,
+            ExercicioIn(
+                exercicio_id=dados.exercicio_id,
+                series=min(restantes, 10),
+                reps_min=atual["reps_min"],
+                reps_max=atual["reps_max"],
+                descanso_s=atual["descanso_s"],
+            ),
+        )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
     return montar(db, user_id, sessao)
 
 
