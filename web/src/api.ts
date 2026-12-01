@@ -339,8 +339,11 @@ async function lerEventos(
   resp: Response,
   aoEvento: (tipo: string, dado: unknown) => void,
   aoSinal?: () => void,
+  sinal?: AbortSignal,
 ): Promise<void> {
   const leitor = resp.body?.getReader();
+  // Abortar depois de a resposta começar: cancela a leitura explicitamente (o iOS pode deixar o read pendurado).
+  sinal?.addEventListener("abort", () => void leitor?.cancel().catch(() => undefined), { once: true });
   const decodificador = new TextDecoder();
   let resto = "";
   const processar = (bloco: string) => {
@@ -448,6 +451,50 @@ interface Opcoes {
   sem401Redirect?: boolean;
 }
 
+/**
+ * POST ao coach recebendo os passos em tempo real. Sem stream (ex.: erro antes de começar), lê o JSON.
+ * Conexão que cai antes do fim vira `ConexaoPerdida`: a resposta pode ser recuperada pelo histórico.
+ */
+async function coachStream(
+  url: string,
+  init: { headers?: Record<string, string>; body: BodyInit },
+  opcoes: { aoPasso?: (ferramenta: string) => void; aoSinal?: () => void; sinal?: AbortSignal },
+): Promise<RespostaCoach> {
+  const { aoPasso, aoSinal, sinal } = opcoes;
+  let resp: Response;
+  try {
+    resp = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers: { ...init.headers, Accept: "text/event-stream" },
+      body: init.body,
+      signal: sinal,
+    });
+  } catch {
+    throw new ConexaoPerdida();
+  }
+  aoSinal?.();
+  if (!resp.ok || !(resp.headers.get("content-type") ?? "").includes("text/event-stream"))
+    return lerResposta<RespostaCoach>(resp);
+  let fim: RespostaCoach | null = null;
+  let erro: ApiError | null = null;
+  try {
+    await lerEventos(resp, (tipo, dado) => {
+      if (tipo === "passo") aoPasso?.((dado as { ferramenta: string }).ferramenta);
+      else if (tipo === "fim") fim = dado as RespostaCoach;
+      else if (tipo === "erro") {
+        const { status, detail } = dado as { status: number; detail: unknown };
+        erro = new ApiError(status, detail);
+      }
+    }, aoSinal, sinal);
+  } catch {
+    throw new ConexaoPerdida();
+  }
+  if (erro) throw erro;
+  if (!fim) throw new ConexaoPerdida();
+  return fim;
+}
+
 async function request<T>(
   method: string,
   caminho: string,
@@ -548,44 +595,23 @@ export const api = {
     corpo.append("mensagem", mensagem);
     if (foto) corpo.append("foto", foto, foto instanceof File ? foto.name : "foto.jpg");
     if (threadId) corpo.append("thread_id", threadId);
-    let resp: Response;
-    try {
-      resp = await fetch("/api/coach", {
-        method: "POST",
-        credentials: "include",
-        headers: { Accept: "text/event-stream" },
-        body: corpo,
-        signal: sinal,
-      });
-    } catch {
-      throw new ConexaoPerdida();
-    }
-    aoSinal?.();
-    if (!resp.ok || !(resp.headers.get("content-type") ?? "").includes("text/event-stream"))
-      return lerResposta<RespostaCoach>(resp);
-    let fim: RespostaCoach | null = null;
-    let erro: ApiError | null = null;
-    try {
-      await lerEventos(resp, (tipo, dado) => {
-        if (tipo === "passo") aoPasso?.((dado as { ferramenta: string }).ferramenta);
-        else if (tipo === "fim") fim = dado as RespostaCoach;
-        else if (tipo === "erro") {
-          const { status, detail } = dado as { status: number; detail: unknown };
-          erro = new ApiError(status, detail);
-        }
-      }, aoSinal);
-    } catch {
-      throw new ConexaoPerdida();
-    }
-    if (erro) throw erro;
-    if (!fim) throw new ConexaoPerdida();
-    return fim;
+    return coachStream("/api/coach", { body: corpo }, { aoPasso, aoSinal, sinal });
   },
-  coachDecidir: (threadId: string, aprovar: boolean, motivo?: string) =>
-    request<RespostaCoach>(
-      "POST",
-      `/coach/${encodeURIComponent(threadId)}/decisao`,
-      motivo?.trim() ? { aprovar, motivo: motivo.trim() } : { aprovar },
+  /** Aprovar ou recusar pelo mesmo stream das mensagens: depois da decisão o coach pode demorar (reler o plano,
+   * reescrever), e o iPhone derruba uma requisição muda por ~60 s. As batidas mantêm a conexão viva. */
+  coachDecidir: (
+    threadId: string,
+    aprovar: boolean,
+    motivo?: string,
+    opcoes: { aoPasso?: (ferramenta: string) => void; aoSinal?: () => void; sinal?: AbortSignal } = {},
+  ) =>
+    coachStream(
+      `/api/coach/${encodeURIComponent(threadId)}/decisao`,
+      {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(motivo?.trim() ? { aprovar, motivo: motivo.trim() } : { aprovar }),
+      },
+      opcoes,
     ),
   memorias: () => request<{ memorias: Memoria[] }>("GET", "/memorias"),
   criarMemoria: (tipo: TipoMemoria, texto: string) => request<Memoria>("POST", "/memorias", { tipo, texto }),

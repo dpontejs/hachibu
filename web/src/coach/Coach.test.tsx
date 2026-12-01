@@ -459,9 +459,21 @@ describe("Coach", () => {
       const enc = new TextEncoder();
       return {
         resposta: new Response(corpo, { headers: { "Content-Type": "text/event-stream" } }),
-        evento: (tipo: string, dado: unknown) =>
-          ctrl.enqueue(enc.encode(`event: ${tipo}\ndata: ${JSON.stringify(dado)}\n\n`)),
-        fechar: () => ctrl.close(),
+        // Depois que o app cancela a leitura (abort), o servidor escrevendo no vazio é ignorado, como na rede.
+        evento: (tipo: string, dado: unknown) => {
+          try {
+            ctrl.enqueue(enc.encode(`event: ${tipo}\ndata: ${JSON.stringify(dado)}\n\n`));
+          } catch {
+            /* stream cancelado pelo cliente */
+          }
+        },
+        fechar: () => {
+          try {
+            ctrl.close();
+          } catch {
+            /* stream cancelado pelo cliente */
+          }
+        },
       };
     }
 
@@ -494,6 +506,89 @@ describe("Coach", () => {
       s.evento("fim", RESPOSTA("t-1"));
       s.fechar();
       expect(await screen.findByText("Arroz 150 g e frango 120 g. Confere?")).toBeInTheDocument();
+    });
+
+    it("aprovar ou recusar também vai pelo stream, com os passos do coach", async () => {
+      sessionStorage.setItem(CHAVE_THREAD, "t-d");
+      const s = sse();
+      const chamadas = mockFetch((u, init) => {
+        if (u === "/api/coach/t-d")
+          return json({
+            thread_id: "t-d",
+            mensagens: [],
+            pendente: { ferramenta: "propor_plano", args: { justificativa: "x", mudancas: [], semana: [] }, descricao: "Plano" },
+          });
+        if (u === "/api/coach/t-d/decisao" && init?.method === "POST") return s.resposta;
+      });
+      const user = userEvent.setup();
+      renderCoach();
+      const card = await screen.findByRole("region", { name: /proposta de plano/i });
+      await user.click(within(card).getByRole("button", { name: /^recusar$/i }));
+      await user.click(within(card).getByRole("button", { name: /confirmar recusa/i }));
+      const decisao = chamadas.find((c) => c.url === "/api/coach/t-d/decisao")!;
+      expect(new Headers(decisao.init!.headers).get("Accept")).toBe("text/event-stream");
+      s.evento("passo", { ferramenta: "ler_plano" });
+      expect(await screen.findByText(/lendo seu plano/i)).toBeInTheDocument();
+      s.evento("fim", { thread_id: "t-d", mensagens: [{ papel: "coach", texto: "Ok, mantive.", ferramentas: [] }], pendente: null });
+      s.fechar();
+      expect(await screen.findByText("Ok, mantive.")).toBeInTheDocument();
+    });
+
+    it("decisão que já não existe (409) recarrega sem mostrar o código cru", async () => {
+    sessionStorage.setItem(CHAVE_THREAD, "t-z");
+    let decidiu = false;
+    mockFetch((u, init) => {
+      if (u === "/api/coach/t-z/decisao" && init?.method === "POST") {
+        decidiu = true;
+        return json({ detail: "nada_para_decidir" }, 409);
+      }
+      if (u === "/api/coach/t-z")
+        return json({
+          thread_id: "t-z",
+          mensagens: [],
+          pendente: decidiu
+            ? null
+            : { ferramenta: "propor_plano", args: { justificativa: "x", mudancas: [], semana: [] }, descricao: "Plano" },
+        });
+    });
+    const user = userEvent.setup();
+    renderCoach();
+    const card = await screen.findByRole("region", { name: /proposta de plano/i });
+    await user.click(within(card).getByRole("button", { name: /^aprovar$/i }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /proposta de plano/i })).not.toBeInTheDocument());
+    expect(screen.queryByText(/nada_para_decidir/)).not.toBeInTheDocument();
+  });
+
+  it("decisão com o stream mudo é cortada e a resposta vem pelo histórico, sem erro na tela", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      sessionStorage.setItem(CHAVE_THREAD, "t-m");
+      const s = sse();
+      let decidiu = false;
+      mockFetch((u, init) => {
+        if (u === "/api/coach/t-m/decisao" && init?.method === "POST") {
+          decidiu = true;
+          return s.resposta; // o iOS matou a conexão: nem a batida de 15 s chega
+        }
+        if (u === "/api/coach/t-m")
+          return json(
+            decidiu
+              ? { thread_id: "t-m", processando: false, mensagens: [{ papel: "coach", texto: "Ok, recusado.", ferramentas: [] }], pendente: null }
+              : {
+                  thread_id: "t-m",
+                  mensagens: [],
+                  pendente: { ferramenta: "propor_plano", args: { justificativa: "x", mudancas: [], semana: [] }, descricao: "Plano" },
+                },
+          );
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderCoach();
+      const card = await screen.findByRole("region", { name: /proposta de plano/i });
+      await user.click(within(card).getByRole("button", { name: /^recusar$/i }));
+      await user.click(within(card).getByRole("button", { name: /confirmar recusa/i }));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await screen.findByText("Ok, recusado.")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: /mensagem para o coach/i })).toBeEnabled();
     });
 
     it("conversa nova já guarda o id antes da resposta chegar", async () => {
