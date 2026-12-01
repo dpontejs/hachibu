@@ -10,7 +10,7 @@ from hachibu.db import Db
 from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import estado_progressao
-from hachibu.treino.exercicios import buscar, por_id
+from hachibu.treino.exercicios import buscar, por_id, substitutos
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import desativar_plano, plano_ativo, semana_corrida
 from hachibu.treino.validador import corrida_efetiva, validar_plano
@@ -78,6 +78,18 @@ def apagar_plano(user_id: UserId, db: Db) -> Response:
     if not desativar_plano(db, user_id):
         raise HTTPException(404, "plano_inexistente")
     return Response(status_code=204)
+
+
+@router.get("/exercicios/{exercicio_id}/substitutos")
+def listar_substitutos(exercicio_id: str, user_id: UserId, db: Db) -> list[dict]:
+    """Trocas do mesmo movimento e do mesmo grupo, no equipamento do perfil (academia lotada)."""
+    perfil = ler_perfil(db, user_id)
+    if perfil is None:
+        raise HTTPException(409, "perfil_incompleto")
+    return [
+        {"id": e.id, "nome": e.nome, "grupo": e.grupo, "tipo": tipo}
+        for e, tipo in substitutos(exercicio_id, perfil.equipamento)
+    ]
 
 
 @router.get("/exercicios")

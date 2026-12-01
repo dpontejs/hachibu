@@ -139,6 +139,64 @@ describe("SessaoTreino", () => {
     expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ exercicio_id: "supino_halteres" });
   });
 
+  it("trocar mostra os substitutos na hora, sem os que já estão na sessão", async () => {
+    const remada = { ...SUPINO, ordem: 1, exercicio_id: "remada_curvada", nome: "Remada curvada" };
+    const chamadas = servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json({ ...SESSAO, exercicios: [SUPINO, remada] });
+      if (u === "/api/exercicios/supino_reto/substitutos")
+        return json([
+          { id: "supino_halteres", nome: "Supino reto com halteres", grupo: "peito", tipo: "movimento" },
+          { id: "supino_maquina", nome: "Supino máquina", grupo: "peito", tipo: "movimento" },
+          { id: "crossover", nome: "Crossover", grupo: "peito", tipo: "musculo" },
+          { id: "remada_curvada", nome: "Remada curvada", grupo: "costas", tipo: "musculo" },
+        ]);
+      if (u === "/api/sessoes/7/exercicios/0" && method === "PUT")
+        return json({ ...SESSAO, exercicios: [{ ...SUPINO, exercicio_id: "supino_maquina", nome: "Supino máquina", ultima: null }, remada] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    const movimento = await screen.findByRole("list", { name: /mesmo movimento/i });
+    expect(within(movimento).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Supino reto com halteres",
+      "Supino máquina",
+    ]);
+    // Sem foco na busca: no iPhone o teclado abriria por cima dos substitutos.
+    expect(screen.getByRole("searchbox", { name: /buscar exercício/i })).not.toHaveFocus();
+    const musculo = screen.getByRole("list", { name: /mesmo músculo/i });
+    expect(within(musculo).getAllByRole("button").map((b) => b.textContent)).toEqual(["Crossover"]);
+    await user.click(within(movimento).getByRole("button", { name: "Supino máquina" }));
+    expect(await screen.findByRole("region", { name: "Supino máquina" })).toBeInTheDocument();
+    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ exercicio_id: "supino_maquina" });
+  });
+
+  it("sem substitutos no equipamento, diz isso e foca a busca", async () => {
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/exercicios/supino_reto/substitutos") return json([]);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    expect(await screen.findByText(/sem substitutos no seu equipamento/i)).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: /buscar exercício/i })).toHaveFocus();
+  });
+
+  it("erro ao carregar os substitutos avisa e foca a busca", async () => {
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/exercicios/supino_reto/substitutos") return json({ detail: "x" }, 500);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    expect(await screen.findByText(/não deu para carregar os substitutos/i)).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: /buscar exercício/i })).toHaveFocus();
+  });
+
   it("finalizar mostra o resumo", async () => {
     servidor((u, method) => {
       if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);

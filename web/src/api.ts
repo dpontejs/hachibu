@@ -634,6 +634,12 @@ export const api = {
     request<{ sessao: SessaoFeita }>("POST", "/cardios", corpo),
   apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
+  /** Trocas na sessão (academia lotada): mesmo movimento primeiro, depois mesmo grupo; no equipamento do perfil. */
+  substitutos: (exercicioId: string) =>
+    request<{ id: string; nome: string; grupo: string; tipo: "movimento" | "musculo" }[]>(
+      "GET",
+      `/exercicios/${encodeURIComponent(exercicioId)}/substitutos`,
+    ),
   buscarExercicios: (q: string) =>
     request<{ id: string; nome: string; grupo: string }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),
   coachConversas: () => request<{ conversas: ConversaCoach[] }>("GET", "/coach/conversas"),
