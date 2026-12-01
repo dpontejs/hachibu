@@ -1015,6 +1015,81 @@ input[type="number"] {
   outline-offset: 2px;
 }
 
+/* ---------- Compras ---------- */
+
+.compras {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.compras p {
+  margin: 0;
+}
+.compras__topo {
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.compras__filtro {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.compras__filtro input,
+.compras__item input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--acento);
+}
+.compras__grupo h2 {
+  margin: 0 0 4px;
+}
+.compras__grupo ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.compras__grupo li + li {
+  border-top: 1px solid var(--trilho);
+}
+.compras__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.compras__texto {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.compras__nome {
+  font-size: 15px;
+}
+.compras__de {
+  font-size: 12px;
+}
+.compras__qtd {
+  font-size: 22px;
+  white-space: nowrap;
+}
+.compras__item--feito .compras__nome,
+.compras__item--feito .compras__qtd {
+  text-decoration: line-through;
+  color: var(--mudo);
+}
+.compras__nota {
+  font-size: 12px;
+}
+
 /* ---------- Cardápio ---------- */
 
 .cardapio {

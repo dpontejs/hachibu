@@ -360,6 +360,24 @@ export interface Cardapio {
   semana: { dia: string; modelo: string }[];
 }
 
+export interface ItemCompra {
+  alimento_id: number;
+  nome: string;
+  gramas: number;
+  /** Já formatada: "1,2 kg", "700 g", "14 un". */
+  quantidade: string;
+  /** Nomes no cardápio quando a compra é a forma crua (["Arroz, tipo 1, cozido"]). */
+  de: string[];
+  comprado: boolean;
+}
+
+export interface ListaCompras {
+  /** Segunda-feira da semana (ISO). */
+  semana: string;
+  versao_cardapio: number;
+  grupos: { categoria: string; itens: ItemCompra[] }[];
+}
+
 export interface SessaoFeita {
   id: number;
   tipo: "musculacao" | "corrida" | "cardio" | "atividade";
@@ -750,6 +768,9 @@ export const api = {
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
   cardapio: () => request<{ cardapio: Cardapio | null }>("GET", "/cardapio"),
+  compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
+  marcarCompra: (alimentoId: number, comprado: boolean) =>
+    request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),
   registrarPeso: (peso_kg: number, data?: string) =>
     request<Pesagem>("POST", "/pesos", data ? { peso_kg, data } : { peso_kg }),
   apagarPeso: (id: number) => request<unknown>("DELETE", `/pesos/${id}`),
