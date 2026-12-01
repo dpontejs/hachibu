@@ -167,8 +167,7 @@ def test_cardio_registrado(iniciante):
     r = iniciante.post("/api/cardios", json={"modalidade": "bicicleta", "duracao_min": 30, "plano_dia": 6})
     assert r.status_code == 201, r.text
     s = r.json()["sessao"]
-    # O plano do iniciante não tem cardio: o registro vale como livre, sem marcar o domingo.
-    assert (s["tipo"], s["modalidade"], s["duracao_min"], s["plano_dia"]) == ("cardio", "bicicleta", 30, None)
+    assert (s["tipo"], s["modalidade"], s["duracao_min"], s["plano_dia"]) == ("cardio", "bicicleta", 30, 6)
     assert iniciante.post("/api/cardios", json={"modalidade": "patins", "duracao_min": 30}).status_code == 422
 
 

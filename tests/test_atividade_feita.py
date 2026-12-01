@@ -10,22 +10,7 @@ from hachibu.db import connect
 JIU = {"nome": "Jiu-jitsu", "duracao_min": 60, "intensidade": "intensa", "plano_dia": 1}
 
 
-def _plano_com_jiu(settings):
-    from hachibu.metas import PerfilIn
-    from hachibu.treino.base import plano_base
-    from hachibu.treino.modelos import AtividadePlano
-    from hachibu.treino.repositorio import gravar_plano
-    from tests.test_metas import BASE
-
-    plano = plano_base(PerfilIn(**BASE))
-    plano.dias[1].atividade = AtividadePlano(nome="Jiu-jitsu", duracao_min=60, intensidade="intensa")
-    db = connect(settings.db_path)
-    gravar_plano(db, 1, plano, "coach")
-    db.close()
-
-
-def test_registra_atividade_feita(aluno, settings):
-    _plano_com_jiu(settings)
+def test_registra_atividade_feita(aluno):
     r = aluno.post("/api/atividades", json=JIU)
     assert r.status_code == 201
     s = r.json()["sessao"]

@@ -21,6 +21,9 @@ from hachibu.diario import (
     resumo_do_dia,
 )
 from hachibu.diario import (
+    apagar_agua as _apagar_agua,
+)
+from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
@@ -150,15 +153,12 @@ def registrar_agua(db, user_id: int, ml: int, agora: datetime, fuso: str = FUSO_
 
 def apagar_agua(db, user_id: int, agua_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
     """Desfaz um registro de água de hoje (ex.: o aluno disse "3 copos" e virou 2000 ml)."""
-    apagado = db.execute(
-        "DELETE FROM water_logs WHERE id = ? AND user_id = ? AND data = ? RETURNING id, ml",
-        (agua_id, user_id, hoje(fuso, agora).isoformat()),
-    ).fetchone()
+    apagado = _apagar_agua(db, user_id, agua_id, dia=hoje(fuso, agora).isoformat())
     if apagado is None:
         raise ErroFerramenta(
             f"não há registro de água #{agua_id} de hoje. Os de hoje estão em saldo_do_dia (agua)."
         )
-    return {"apagado": dict(apagado)}
+    return {"apagado": apagado}
 
 
 def validar_ajuste_metas(

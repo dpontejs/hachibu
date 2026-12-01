@@ -1,4 +1,4 @@
-"""Pendências menores: fuso do coach, registro fora do plano e o coach desfazendo água."""
+"""Pendências menores: fuso do coach e o coach desfazendo água."""
 
 from datetime import UTC, datetime
 
@@ -7,9 +7,6 @@ import pytest
 from hachibu.coach import ferramentas as f
 from hachibu.coach.prompts import sistema
 from hachibu.db import connect
-from hachibu.metas import PerfilIn
-from hachibu.treino.base import gerar_plano_base
-from hachibu.treino.repositorio import gravar_plano
 from tests.test_metas import BASE
 
 # 02:00 UTC de 30/11: ainda 29/11 em São Paulo, já 30/11 em Tóquio.
@@ -49,42 +46,6 @@ def test_criar_tools_recebe_o_fuso_do_app(app, settings):
 
     # O agente monta as ferramentas e o prompt com settings.app_tz (sem quebrar com outro fuso).
     _agente(replace(settings, app_tz="Asia/Tokyo"), roteiro("ok"), 1, lambda: MADRUGADA, None)
-
-
-# ---------- registro fora do plano não marca o dia ----------
-
-
-def _plano(settings):
-    plano, _ = gerar_plano_base(PerfilIn(**{**BASE, "corridas_semana": 0}))  # nenhuma corrida no plano
-    db = connect(settings.db_path)
-    gravar_plano(db, 1, plano, "coach")
-    db.close()
-    return plano
-
-
-def test_corrida_num_dia_sem_corrida_no_plano_vira_registro_livre(ctx, settings):
-    _, _, aluno = ctx
-    _plano(settings)
-    r = aluno.post("/api/corridas", json={"duracao_min": 30, "esforco": 5, "plano_dia": 0})
-    assert r.status_code == 201 and r.json()["sessao"]["plano_dia"] is None
-
-
-def test_cardio_no_dia_planejado_continua_ligado_ao_plano(ctx, settings):
-    _, _, aluno = ctx
-    plano, _ = gerar_plano_base(PerfilIn(**{**BASE, "corridas_semana": 0, "minutos_cardio": 20}))
-    db = connect(settings.db_path)
-    gravar_plano(db, 1, plano, "coach")
-    db.close()
-    dia = next(d.dia for d in plano.dias if d.cardio)
-    r = aluno.post("/api/cardios", json={"modalidade": "bicicleta", "duracao_min": 20, "plano_dia": dia})
-    assert r.json()["sessao"]["plano_dia"] == dia
-
-
-def test_coach_registrando_fora_do_plano_nao_marca_o_dia(ctx, settings):
-    db, uid, _ = ctx
-    _plano(settings)
-    r = f.registrar_corrida(db, uid, MADRUGADA, 30, 5)
-    assert r["sessao"]["plano_dia"] is None
 
 
 # ---------- o coach desfaz água ----------

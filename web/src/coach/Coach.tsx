@@ -1,7 +1,15 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, ApiError, ConexaoPerdida, mensagemDeErro, Redirecionado, type ConversaCoach, type MensagemCoach, type PendenciaCoach, type RespostaCoach } from "../api";
 import { Icone } from "../ui";
-import { avisarSeRegistrou, EVENTO_FOTO, EVENTO_MENSAGEM, EVENTO_PLANO, gravarThread, lerThread } from "./abrir";
+import {
+  avisarSeRegistrou,
+  EVENTO_FOTO,
+  EVENTO_MENSAGEM,
+  EVENTO_PLANO,
+  EVENTO_REGISTRO,
+  gravarThread,
+  lerThread,
+} from "./abrir";
 import Aprovacao from "./Aprovacao";
 
 export { CHAVE_THREAD } from "./abrir";
@@ -310,7 +318,10 @@ export default function Coach({
             if (enviado && !respondida(r, enviado.mensagem)) {
               setErro("O coach não chegou a responder. A mensagem voltou para a caixa: tente de novo.");
               devolver(enviado);
-            } else if (enviado) soltarPrevia(enviado.previa);
+            } else if (enviado) {
+              soltarPrevia(enviado.previa);
+              avisarSeRegistrou(r.mensagens); // a resposta a esta mensagem: abrir conversa antiga não avisa
+            }
             return;
           }
           if (r.mensagens.length) setMensagens(r.mensagens);
@@ -608,6 +619,8 @@ export default function Coach({
         const minha = ++geracao.current;
         await recarregar(id, () => geracao.current === minha);
         avisarPlano(); // se foi aprovado, o plano mudou: a aba Treino recarrega
+        // A decisão pode ter gravado (meta, registro) sem a resposta chegar: as outras telas recarregam.
+        if (perdida) window.dispatchEvent(new Event(EVENTO_REGISTRO));
       }
     } finally {
       if (abortar.current === controle) abortar.current = null;
