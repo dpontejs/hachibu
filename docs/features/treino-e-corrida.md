@@ -37,13 +37,12 @@ Ordem nova dos PRs: (1) plano base, validador e tela da semana **sem botão de g
   - As corridas vão nos dias sem perna pesada. Há pelo menos 1 dia de descanso total.
 - **Nível de corrida separado** *(decisão do builder)*: campo opcional novo no perfil, `nivel_corrida: iniciante | intermediario | avancado`. Se ficar vazio, vale `iniciante`. Dá para ser intermediário na musculação e iniciante na corrida.
 - **Preferências de cardio no perfil** (opcionais, todas com padrão):
-  - `dias_semana` passa a significar os dias em que o aluno **pode** treinar.
   - `corrida_quando: automatico | mesmo_dia | dias_separados`, com padrão `automatico`:
-    - `automatico`: com 5 dias ou mais, a corrida vai para dias separados; com menos, fica no mesmo dia da musculação.
-    - `mesmo_dia`: a corrida fica sempre depois da musculação.
-    - `dias_separados`: corrida e musculação nunca no mesmo dia, dentro do limite de dias.
-  - `corridas_semana`: 1 a 7, sem valor = 3. Com `mesmo_dia`, "cardio todo treino" é `corridas_semana = dias_semana`.
-  - Quando a corrida fica no mesmo dia, `minutos_sessao` vale para a soma das duas. O plano base encurta a musculação (menos séries de acessórios) para caber.
+    - `automatico`: a corrida vai para os dias livres (sempre sobra 1 dia sem treino pesado) e o que não couber vai depois da musculação.
+    - `dias_separados`: só nos dias livres; se não couber, o rascunho pergunta. `mesmo_dia`: sempre depois da musculação.
+  - `dias_semana` são os dias de **musculação**: corrida, cardio e outras modalidades vêm à parte e nunca tiram dias de academia.
+  - `corridas_semana`: 0 a 7, sem valor = 3; é o limite de corridas do plano (iniciante: até 3). Com `mesmo_dia`, "cardio todo treino" é `corridas_semana = dias_semana`.
+  - `minutos_sessao` é só da musculação; a corrida tem `minutos_corrida`, e um não desconta do outro.
 - **Perna pesada** *(decisão do builder)*: um dia com 6 ou mais séries de quadríceps, posterior, glúteos ou panturrilha. É o mesmo limiar para alocar as corridas e para a regra 4. Corrida e caminhada ou corrida leve podem ficar no mesmo dia da musculação, ou no dia seguinte a perna. Só o intervalado e o longão evitam o dia seguinte a perna.
 - **O plano base ignora as condições físicas**, porque são texto livre. A tela mostra "você tem condições registradas: peça ao coach para adaptar".
 - **Versões:** cada plano aprovado vira uma versão nova. A anterior fica, porque o histórico aponta para ela.
@@ -61,7 +60,7 @@ Ordem nova dos PRs: (1) plano base, validador e tela da semana **sem botão de g
 ## Regras do validador (`validar_plano(plano, perfil, anterior) -> list[str]`)
 
 1. Todo exercício existe no catálogo ou nos exercícios próprios, e cabe no `equipamento` do perfil.
-2. Há pelo menos 1 dia de descanso total. O número de dias com treino é no máximo `dias_semana`.
+2. Há pelo menos 1 dia sem treino pesado. Os dias de musculação são no máximo `dias_semana`, e os dias com corrida no máximo `corridas_semana` (vazio = 3; iniciante até 3). Corrida, cardio e outras modalidades não contam nos dias de musculação.
 3. A musculação do dia, `Σ séries × (40 s + descanso)`, é no máximo `minutos_sessao` × 1,15. A corrida tem o próprio limite: `minutos_corrida` × 1,15, ou, sem esse campo, 60 min para intermediário e 120 para avançado. O iniciante corre pela progressão. A recuperação vai até 40 min e não conta como dia de treino.
 4. Não há intervalado nem longão no dia seguinte a um dia com 6 ou mais séries de pernas.
 5. O volume de corrida da semana (minutos) é no máximo 1,10 × o da versão anterior. A primeira versão é livre.
@@ -113,9 +112,9 @@ GET  /api/exercicios/{id}/ultima?local= → séries da última sessão (do mesmo
 
 ## Critérios de aceite (como testes)
 
-- [ ] `test_plano_base_iniciante_3_dias`: dado iniciante, 3 dias, 60 min, academia e `corrida_quando` automático, o plano tem corpo inteiro A/B com a corrida e caminhada da semana 1 no mesmo dia, 3 corridas, 4 dias de descanso, e passa no validador.
+- [ ] `test_plano_base_iniciante_3_dias`: dado iniciante, 3 dias, 60 min, academia e `corrida_quando` automático, o plano tem corpo inteiro A/B e as 3 corridas e caminhadas da semana 1 nos dias livres, 1 dia de descanso, e passa no validador.
 - [ ] `test_plano_base_cardio_todo_treino`: com `mesmo_dia`, 4 dias e `corridas_semana=4`, há corrida nos 4 dias de musculação.
-- [ ] `test_plano_base_dias_separados`: com `dias_separados` e 6 dias, nenhum dia tem musculação e corrida juntas.
+- [ ] `test_plano_base_dias_separados`: com `dias_separados` e 3 dias de musculação, as 3 corridas ficam nos dias livres e nenhum dia tem as duas juntas.
 - [ ] `test_plano_base_respeita_equipamento`: com `peso_corporal`, nenhum exercício exige academia ou halteres.
 - [ ] `test_validador_*`: uma regra por teste (intervalado depois de perna, +15% de corrida, sem descanso, duração estourada, exercício inexistente).
 - [ ] `test_ultima_carga_prefere_o_mesmo_local`: dados um supino de 30 kg no local A e um de 24 kg no local B (mais recente), quando se pede a última do local A, então a resposta é 30 kg. Sem local, a resposta é 24 kg.

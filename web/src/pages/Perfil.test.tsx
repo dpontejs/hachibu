@@ -67,7 +67,7 @@ describe("Perfil", () => {
     }
     await user.click(salvar());
     expect(corpos).toHaveLength(0);
-    for (const nome of ["Fora do treino, seu dia é", "Você corre?", "Faz cardio leve?", "Dias por semana"]) {
+    for (const nome of ["Fora do treino, seu dia é", "Você corre?", "Faz cardio leve?", "Dias de musculação por semana"]) {
       expect(within(grupo(nome).parentElement!).getByText("Escolha uma opção.")).toBeInTheDocument();
     }
     // Números vazios aparecem junto, no mesmo padrão (e não um balão do navegador de cada vez).

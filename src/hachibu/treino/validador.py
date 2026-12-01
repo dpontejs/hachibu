@@ -31,6 +31,13 @@ def corrida_efetiva(corrida: CorridaPlano | None, semana_corrida: int) -> Corrid
     return corrida
 
 
+def corridas_permitidas(perfil: PerfilIn) -> int:
+    """Corridas por semana do perfil (vazio = 3; iniciante segue a progressão de 3 por semana)."""
+    pedidas = 3 if perfil.corridas_semana is None else perfil.corridas_semana
+    nivel = perfil.nivel_corrida or "iniciante"
+    return min(pedidas, 3) if nivel == "iniciante" else pedidas
+
+
 def piso_musculacao(perfil: PerfilIn, dias_musculacao: int) -> float:
     """Minutos mínimos de um dia de musculação: o coach não corta o treino de quem tem tempo."""
     return min(
@@ -102,14 +109,22 @@ def validar_plano(
                     f"{DIAS[dia.dia]}: {ex.nome} precisa de outro equipamento "
                     f"(o aluno tem {perfil.equipamento})."
                 )
-    # 2. um dia sem treino pesado (descanso ou recuperação) e os dias disponíveis
+    # 2. um dia sem treino pesado (descanso ou recuperação) e os dias de musculação
     # A recuperação (caminhada leve) não conta como dia de treino.
-    treino = [d for d in plano.dias if not sem_treino_pesado(d)]
     if not any(sem_treino_pesado(d) for d in plano.dias):
         erros.append("o plano precisa de pelo menos 1 dia sem treino pesado (descanso ou recuperação).")
-    if len(treino) > perfil.dias_semana:
+    # "Dias por semana" são os dias de musculação: corrida, cardio e outras modalidades vêm à parte, e o
+    # limite delas é o dia sem treino pesado acima.
+    musculacao = sum(1 for d in plano.dias if d.exercicios)
+    corridas = sum(1 for d in plano.dias if d.corrida)
+    if corridas > corridas_permitidas(perfil) and perfil.corridas_semana != 0:
         erros.append(
-            f"o plano usa {len(treino)} dias, mas o aluno tem {perfil.dias_semana} dias disponíveis."
+            f"o plano tem {corridas} corridas, mas o aluno pediu {corridas_permitidas(perfil)} por semana."
+        )
+    if musculacao > perfil.dias_semana:
+        erros.append(
+            f"o plano tem {musculacao} dias de musculação, "
+            f"mas o aluno marcou {perfil.dias_semana} por semana."
         )
     # 3. duração: musculação contra minutos_sessao; corrida contra minutos_corrida (quando informado)
     piso = piso_musculacao(perfil, sum(1 for d in plano.dias if d.exercicios))

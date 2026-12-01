@@ -24,8 +24,8 @@ description: treino de força, volume por grupo muscular, substituição de exer
 - Fica só nos dias **sem corrida** (o sistema recusa os dois no mesmo dia). Ex.: quem corre 4 dias faz a
   bicicleta nos outros 3.
 - Leve (dá para conversar, esforço 2–4) pode ir em qualquer dia sem corrida, inclusive no descanso: ajuda na
-  perda de peso, no condicionamento e na recuperação, sem atrapalhar a musculação. Moderado conta como dia
-  de treino e não vai no dia seguinte a um treino pesado de perna.
+  perda de peso, no condicionamento e na recuperação, sem atrapalhar a musculação. Moderado conta como treino
+  pesado (a semana precisa de 1 dia sem treino pesado) e não vai no dia seguinte a um treino pesado de perna.
 - Pergunte a preferência: em quais dias, qual modalidade, quanto tempo.
 
 ## Substituições equivalentes
@@ -36,6 +36,10 @@ Troque por um exercício do **mesmo padrão de movimento e grupo**, respeitando 
 - Barra fixa ↔ puxada na polia ↔ remada invertida.
 - Desenvolvimento ↔ desenvolvimento com halteres ↔ flexão pike.
 Se o aluno relatar dor, não insista no movimento: proponha uma variação sem dor e sugira avaliação se persistir.
+
+## Dias da semana
+- `dias_semana` do perfil são os dias de **musculação**. Corrida (até `corridas_semana`), cardio e outras
+  modalidades vêm à parte e nunca tiram dias de academia; a semana sempre tem 1 dia sem treino pesado.
 
 ## Tempo da sessão
 - Os minutos por sessão do perfil são **só da musculação**: corrida e cardio têm tempo próprio e não
@@ -61,4 +65,4 @@ Se o aluno relatar dor, não insista no movimento: proponha uma variação sem d
 
 - Entram no plano no campo `atividade` do dia (`nome`, `duracao_min`, `intensidade`: leve, moderada ou intensa). O Hachibu não prescreve o treino delas: só as encaixa na semana.
 - Luta e esportes de contato com combate (rolas, sparring) são **intensos** e cansam pernas, costas e pegada: evite musculação pesada de perna ou costas no mesmo dia ou na véspera (cabe a você cuidar disso), e não ponha intervalado ou longão no dia seguinte (isso o sistema recusa).
-- Moderada ou intensa conta como dia de treino nos dias disponíveis do aluno, e a semana ainda precisa de 1 dia sem treino pesado.
+- Moderada ou intensa conta como treino pesado: não ocupa os dias de musculação do aluno, mas a semana ainda precisa de 1 dia sem treino pesado.

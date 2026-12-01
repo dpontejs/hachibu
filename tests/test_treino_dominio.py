@@ -66,14 +66,15 @@ def test_progressao_fora_da_faixa_fica_nas_pontas():
 
 
 def test_plano_base_iniciante_3_dias():
-    p = perfil(dias_semana=3, minutos_sessao=60, nivel="iniciante")
+    p = perfil(dias_semana=3, minutos_sessao=60, nivel="iniciante", corrida_quando="automatico")
     plano = plano_base(p)
     musc = dias_com(plano, lambda d: d.exercicios)
     assert [d.nome for d in musc] == ["Corpo inteiro A", "Corpo inteiro B", "Corpo inteiro A"]
     corridas = dias_com(plano, lambda d: d.corrida)
-    assert len(corridas) == 3 and all(d.exercicios for d in corridas)  # mesmo dia (automático, < 5 dias)
+    # Tanto faz com 3 dias de academia: as corridas vão para os dias livres.
+    assert len(corridas) == 3 and not any(d.exercicios for d in corridas)
     assert all(d.corrida.progressao and d.corrida.tipo == "corrida_caminhada" for d in corridas)
-    assert len(dias_com(plano, lambda d: not d.exercicios and not d.corrida)) == 4
+    assert len(dias_com(plano, lambda d: not d.exercicios and not d.corrida)) == 1
     assert validar_plano(plano, p) == []
 
 
@@ -85,16 +86,37 @@ def test_plano_base_cardio_todo_treino():
 
 
 def test_plano_base_dias_separados():
-    p = perfil(dias_semana=6, corrida_quando="dias_separados")
+    p = perfil(dias_semana=3, corrida_quando="dias_separados")
     plano = plano_base(p)
     assert not dias_com(plano, lambda d: d.exercicios and d.corrida)
     assert len(dias_com(plano, lambda d: d.corrida)) == 3
     assert validar_plano(plano, p) == []
 
 
-def test_plano_base_automatico_com_5_dias_separa():
-    plano = plano_base(perfil(dias_semana=5))
-    assert not dias_com(plano, lambda d: d.exercicios and d.corrida)
+def test_plano_base_dias_separados_sem_dia_livre_pergunta():
+    # 6 dias de academia não deixam dia livre: a corrida não entra calada no dia da musculação.
+    plano, pontos = gerar_plano_base(perfil(dias_semana=6, corrida_quando="dias_separados"))
+    assert not dias_com(plano, lambda d: d.corrida)
+    assert any("dias separados" in ponto for ponto in pontos)
+
+
+@pytest.mark.parametrize(("dias", "musc", "so_corrida", "juntas"), [(3, 3, 3, 0), (4, 4, 2, 1), (7, 6, 0, 3)])
+def test_plano_base_tanto_faz_usa_dias_livres_e_depois_a_musculacao(dias, musc, so_corrida, juntas):
+    # Decisão do aluno: "Dias por semana" são os dias de academia; a corrida não tira dias de musculação.
+    # No "tanto faz" ela vai aos dias livres (sempre sobra 1 de descanso) e o resto depois da musculação.
+    p = perfil(dias_semana=dias, corridas_semana=3, corrida_quando="automatico")
+    plano = plano_base(p)
+    assert len(dias_com(plano, lambda d: d.exercicios)) == musc
+    assert len(dias_com(plano, lambda d: d.corrida and not d.exercicios)) == so_corrida
+    assert len(dias_com(plano, lambda d: d.corrida and d.exercicios)) == juntas
+    assert validar_plano(plano, p) == []
+
+
+def test_validador_conta_so_os_dias_de_musculacao():
+    # 3 dias de academia + 3 corridas em dias livres: cabe para quem marcou 3 dias.
+    plano = plano_de(perna(0), corrida(1), perna(2), corrida(3), perna(4), corrida(5))
+    assert validar_plano(plano, corredor(dias_semana=3)) == []
+    assert any("dias de musculação" in e for e in validar_plano(plano, corredor(dias_semana=2)))
 
 
 def test_plano_base_respeita_equipamento():
@@ -112,7 +134,7 @@ def test_plano_base_nivel_muda_series():
 
 
 def test_corredor_intermediario_tem_leves_e_longao():
-    plano = plano_base(perfil(nivel_corrida="intermediario", dias_semana=6, corrida_quando="dias_separados"))
+    plano = plano_base(perfil(nivel_corrida="intermediario", dias_semana=3, corrida_quando="dias_separados"))
     tipos = sorted(d.corrida.tipo for d in plano.dias if d.corrida)
     assert tipos == ["leve", "leve", "longao"]
     assert not any(d.corrida.progressao for d in plano.dias if d.corrida)
@@ -208,8 +230,11 @@ def test_validador_exige_descanso():
 
 
 def test_validador_dias_acima_do_disponivel():
-    plano = plano_de(corrida(0), corrida(2), corrida(4), corrida(6))
-    assert any("dias" in e for e in validar_plano(plano, corredor(dias_semana=3)))
+    # "Dias por semana" conta a musculação; corridas à parte não entram nessa conta.
+    plano = plano_de(perna(0), perna(2), perna(4), perna(6))
+    assert any("dias de musculação" in e for e in validar_plano(plano, corredor(dias_semana=3)))
+    so_corrida = plano_de(corrida(0), corrida(2), corrida(4), corrida(6))
+    assert not any("dias de musculação" in e for e in validar_plano(so_corrida, corredor(dias_semana=3)))
 
 
 def test_validador_duracao_estourada():
@@ -279,7 +304,7 @@ def test_dia_so_de_corrida_respeita_os_minutos_de_corrida():
 
 
 def test_corrida_nao_desconta_o_tempo_da_musculacao():
-    sem = plano_base(perfil(dias_semana=4, corridas_semana=1))
+    sem = plano_base(perfil(dias_semana=4, corridas_semana=0))
     com = plano_base(perfil(dias_semana=4, corrida_quando="mesmo_dia", corridas_semana=4))
     assert [len(d.exercicios) for d in sem.dias] == [len(d.exercicios) for d in com.dias]
 
@@ -306,7 +331,8 @@ def test_validador_exige_um_dia_sem_treino_pesado():
             cardio=CardioPlano(modalidade="caminhada", duracao_min=30, intensidade="leve"),
         ),
     )
-    assert validar_plano(com_recuperacao, corredor(dias_semana=7)) == []
+    # 6 corridas pedidas: o que se testa aqui é a recuperação valer como dia sem treino pesado.
+    assert validar_plano(com_recuperacao, corredor(dias_semana=7, corridas_semana=6)) == []
 
 
 def test_corridas_nao_comem_a_musculacao():
@@ -391,11 +417,12 @@ def test_sem_minutos_de_cardio_e_objetivo_perder_vira_pergunta():
     assert any("cardio" in a for a in pontos)
 
 
-def test_cardio_leve_nao_conta_mas_moderado_conta_como_dia_de_treino():
+def test_cardio_leve_nao_conta_mas_moderado_conta_como_treino_pesado():
     leves = plano_de(*[cardio(i) for i in range(7)])
     assert validar_plano(leves, corredor(dias_semana=1)) == []
-    moderados = plano_de(*[cardio(i, "moderada") for i in range(3)])
-    assert any("dias" in e for e in validar_plano(moderados, corredor(dias_semana=2)))
+    # Moderado conta como treino pesado: a semana inteira assim fica sem descanso.
+    moderados = plano_de(*[cardio(i, "moderada") for i in range(7)])
+    assert any("sem treino pesado" in e for e in validar_plano(moderados, corredor(dias_semana=2)))
 
 
 def test_cardio_respeita_os_minutos_de_cardio():
@@ -453,10 +480,9 @@ def test_atividade_intensa_conta_como_dia_de_treino():
     plano = PlanoIn(dias=[jiu(i) for i in range(7)])
     erros = validar_plano(plano, corredor(dias_semana=7))
     assert any("sem treino pesado" in e for e in erros)
-    # e conta nos dias disponíveis
+    # mas não conta nos dias de musculação ("Dias por semana" é a academia)
     plano = plano_de(jiu(0), jiu(2), perna(4))
-    assert any("dias disponíveis" in e for e in validar_plano(plano, corredor(dias_semana=2)))
-    assert validar_plano(plano, corredor(dias_semana=3)) == []
+    assert validar_plano(plano, corredor(dias_semana=1)) == []
 
 
 def test_atividade_leve_nao_conta_como_treino():
@@ -579,3 +605,38 @@ def test_rascunho_preenche_o_tempo_da_musculacao(minutos, nivel):
     for dia in plano.dias:
         if dia.exercicios:
             assert minutos_musculacao(dia) >= piso_musculacao(p, 4), (dia.nome, minutos_musculacao(dia))
+
+
+def test_longao_sem_dia_livre_vira_pergunta_e_nao_some_calado():
+    # 7 dias de academia: sem dia livre, as corridas ficam leves depois da musculação, e o rascunho pergunta.
+    p = perfil(dias_semana=7, corridas_semana=3, nivel_corrida="intermediario", corrida_quando="automatico")
+    plano, pontos = gerar_plano_base(p)
+    assert all(d.corrida.tipo == "leve" for d in plano.dias if d.corrida)
+    assert any("longão" in ponto for ponto in pontos)
+
+
+def test_referencia_do_primeiro_plano_conta_o_longao_cortado():
+    from hachibu.treino.base import referencia_de_volume
+    from hachibu.treino.validador import volume_corrida
+
+    p = perfil(dias_semana=7, corridas_semana=3, nivel_corrida="intermediario", corrida_quando="automatico")
+    plano, _ = gerar_plano_base(p)
+    # O coach devolve o longão (40 min) no lugar de uma leve (30 min): cabe no limite de 10%.
+    assert volume_corrida(referencia_de_volume(p), 1) == volume_corrida(plano, 1) + 10
+
+
+def test_validador_limita_as_corridas_ao_que_o_aluno_pediu():
+    # "Dias por semana" não conta a corrida: o limite dela é o número de corridas do perfil.
+    plano = plano_de(perna(0), *[corrida(i, minutos=20) for i in (1, 2, 3, 4, 5)])
+    erros = validar_plano(plano, corredor(dias_semana=1, corridas_semana=3))
+    assert any("corridas" in e and "3" in e for e in erros)
+    assert not any("corridas" in e for e in validar_plano(plano, corredor(dias_semana=1, corridas_semana=5)))
+
+
+def test_intervalado_sem_lugar_vira_pergunta_e_nao_some_calado():
+    # Avançado com 3 dias de corpo inteiro: o intervalado não cabe longe da perna pesada.
+    p = perfil(dias_semana=3, corridas_semana=3, nivel_corrida="avancado", corrida_quando="automatico")
+    plano, pontos = gerar_plano_base(p)
+    tipos = [d.corrida.tipo for d in plano.dias if d.corrida]
+    if "intervalado" not in tipos:
+        assert any("intervalado" in ponto for ponto in pontos)
