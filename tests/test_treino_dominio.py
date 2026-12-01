@@ -92,9 +92,16 @@ def test_plano_base_dias_separados():
     assert validar_plano(plano, p) == []
 
 
-def test_plano_base_automatico_com_5_dias_separa():
-    plano = plano_base(perfil(dias_semana=5))
-    assert not dias_com(plano, lambda d: d.exercicios and d.corrida)
+@pytest.mark.parametrize("dias", [3, 5, 7])
+def test_plano_base_automatico_poe_a_corrida_depois_da_musculacao(dias):
+    # Decisão do aluno: corrida e cardio são extras que convivem com a musculação. "Tanto faz" não tira dias
+    # de academia (antes, com 7 dias e 3 corridas, sobravam 3 de musculação); separar só se ele pedir.
+    p = perfil(dias_semana=dias, corridas_semana=3)
+    plano = plano_base(p)
+    assert len(dias_com(plano, lambda d: d.exercicios)) == min(dias, 6)
+    assert not dias_com(plano, lambda d: d.corrida and not d.exercicios)
+    assert len(dias_com(plano, lambda d: d.corrida)) == 3
+    assert validar_plano(plano, p) == []
 
 
 def test_plano_base_respeita_equipamento():

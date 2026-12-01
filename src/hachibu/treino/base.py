@@ -148,7 +148,8 @@ def _exercicios(nome: str, perfil: PerfilIn, alvo_s: float, piso_min: float) -> 
 def _modo(perfil: PerfilIn, dias: int) -> str:
     quando = perfil.corrida_quando or "automatico"
     if quando == "automatico":
-        quando = "dias_separados" if dias >= 5 else "mesmo_dia"
+        # Corrida e cardio convivem com a musculação: "tanto faz" não tira dias de academia.
+        quando = "mesmo_dia"
     if quando == "dias_separados" and dias < 2:
         return "mesmo_dia"
     return quando
