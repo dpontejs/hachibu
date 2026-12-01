@@ -340,7 +340,7 @@ LIMITES_REGISTRO = {
     "duracao_min": "a duração precisa ser de 1 a 300 minutos",
     "distancia_km": "a distância precisa ser maior que 0 e no máximo 100 km",
     "modalidade": "a modalidade precisa ser bicicleta, eliptico, caminhada, escada ou remo",
-    "nome": "o nome da atividade precisa ter de 2 a 30 letras (ex.: Jiu-jitsu)",
+    "nome": "o nome da atividade precisa ter de 2 a 30 caracteres (ex.: Jiu-jitsu)",
     "intensidade": "a intensidade precisa ser leve, moderada ou intensa",
 }
 

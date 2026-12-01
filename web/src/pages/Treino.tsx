@@ -246,7 +246,7 @@ function RegistroCorrida(props: {
   );
 }
 
-/** Corridas e cardios registrados no dia (pela tela ou pelo coach), com "apagar" para corrigir engano. */
+/** Corridas, cardios e atividades registrados no dia (pela tela ou pelo coach), com "apagar" para corrigir engano. */
 function Registros({ feitas, aoApagar }: { feitas: SessaoFeita[]; aoApagar: (id: number) => void }) {
   if (!feitas.length) return null;
   return (
@@ -289,7 +289,7 @@ function RegistroAtividade(props: {
   if (feita)
     return (
       <div className="treino__registro">
-        <p className="treino__feito px">✓ {feita.nome.toUpperCase()} FEITO</p>
+        <p className="treino__feito px">✓ FEITO: {feita.nome.toUpperCase()}</p>
         <p className="mudo">
           {minutos(feita.duracao_min ?? 0)}
           {feita.intensidade ? ` · ${feita.intensidade}` : ""}
@@ -301,13 +301,8 @@ function RegistroAtividade(props: {
     );
   if (!aberto)
     return (
-      <button
-        type="button"
-        className="botao treino__registrar"
-        aria-label={`Registrar ${a.nome}`}
-        onClick={() => setAberto(true)}
-      >
-        REGISTRAR ATIVIDADE
+      <button type="button" className="botao treino__registrar" onClick={() => setAberto(true)}>
+        REGISTRAR {a.nome.toUpperCase()}
       </button>
     );
 

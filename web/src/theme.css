@@ -2949,6 +2949,7 @@ input[type="number"] {
 .treino__registro .treino__livre {
   align-self: flex-start;
   padding-left: 0;
+  min-height: 44px; /* apagar registro e cancelar: alvo de toque */
 }
 .treino__registros {
   list-style: none;

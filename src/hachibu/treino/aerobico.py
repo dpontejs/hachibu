@@ -60,9 +60,10 @@ class CardioIn(BaseModel):
 class AtividadeIn(BaseModel):
     """Outra modalidade feita (jiu-jitsu, futebol, natação...): o mesmo texto livre do plano."""
 
-    model_config = ConfigDict(extra="forbid")
+    # Espaços saem antes de validar: "   " não vira um nome vazio.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     nome: str = Field(min_length=2, max_length=30)
-    duracao_min: float = Field(ge=1, le=600)
+    duracao_min: float = Field(ge=1, le=300)  # o mesmo limite da corrida e do cardio (e da mensagem do coach)
     intensidade: Literal["leve", "moderada", "intensa"]
     plano_dia: int | None = Field(default=None, ge=0, le=6)
     data: date | None = None
@@ -210,7 +211,7 @@ def registrar_atividade(db, user_id: int, hoje: date, dados: AtividadeIn) -> dic
         db,
         user_id,
         "atividade",
-        dados.nome.strip(),
+        dados.nome,
         data,
         dados.plano_dia,
         duracao_min=dados.duracao_min,

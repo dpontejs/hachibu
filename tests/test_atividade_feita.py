@@ -40,7 +40,8 @@ def test_aparece_na_semana_e_pode_ser_apagada(aluno):
         {**JIU, "intensidade": "absurda"},
         {**JIU, "nome": "x"},
         {**JIU, "duracao_min": 0},
-        {**JIU, "duracao_min": 601},
+        {**JIU, "duracao_min": 301},
+        {**JIU, "nome": "   "},
         {k: v for k, v in JIU.items() if k != "nome"},
     ],
 )

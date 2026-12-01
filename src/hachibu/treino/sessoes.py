@@ -216,7 +216,7 @@ def aberta(user_id: UserId, db: Db) -> dict:
 
 @router.get("/sessoes")
 def historico(user_id: UserId, db: Db, de: str, ate: str) -> list[dict]:
-    """Treinos feitos no período (musculação com o total de séries, corrida e cardio) para marcar os dias."""
+    """Treinos feitos no período (musculação com o total de séries, corrida, cardio e atividade)."""
     rows = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.plano_dia, s.local, s.duracao_min, s.distancia_km, "
         "s.esforco, s.modalidade, s.intensidade, COUNT(x.ordem) AS series FROM sessoes s "

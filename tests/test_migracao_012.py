@@ -59,6 +59,14 @@ def test_migracao_012_preserva_series_e_aceita_atividade(tmp_path):
         conn.execute(
             "INSERT INTO sessoes (user_id, tipo, data, nome, iniciada_em) VALUES (1, 'yoga', 'd', 'n', 'x')"
         )
+    indices = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+    }
+    assert {"sessoes_usuario", "sessoes_uma_aberta", "series_exercicio"} <= indices
+    tabelas = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert not {t for t in tabelas if t.startswith("copia_")}
+    fk = conn.execute("PRAGMA foreign_key_list(series)").fetchone()
+    assert (fk["table"], fk["on_delete"]) == ("sessoes", "CASCADE")
     # As chaves estrangeiras continuam valendo: apagar a sessão leva as séries junto.
     conn.execute("DELETE FROM sessoes WHERE id = 7")
     assert conn.execute("SELECT COUNT(*) FROM series").fetchone()[0] == 0

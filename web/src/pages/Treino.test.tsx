@@ -446,7 +446,7 @@ describe("Treino", () => {
         plano_dia: 0,
         data: "2026-11-30",
       });
-      expect(await within(hoje).findByText(/jiu-jitsu feito/i)).toBeInTheDocument();
+      expect(await within(hoje).findByText(/feito: jiu-jitsu/i)).toBeInTheDocument();
     });
 
     it("mostra a corrida feita na hora, mesmo se a recarga falhar (sem convite a salvar de novo)", async () => {
