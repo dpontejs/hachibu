@@ -12,6 +12,7 @@ import Comida from "./pages/Comida";
 import Entrar from "./pages/Entrar";
 import Hoje from "./pages/Hoje";
 import Perfil from "./pages/Perfil";
+import { registrarServiceWorker } from "./push";
 import "./theme.css";
 
 /** Deixa o api.ts redirecionar (401/409) pelo router, sem recarregar a página. */
@@ -43,6 +44,8 @@ function App() {
     </BrowserRouter>
   );
 }
+
+registrarServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -2,7 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bipe } from "../aviso";
 import SessaoTreino from "./SessaoTreino";
+
+vi.mock("../aviso", () => ({ bipe: vi.fn(), destravarSom: vi.fn(), useTelaAcesa: vi.fn() }));
 
 function json(body: unknown, status = 200): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -280,3 +283,117 @@ describe("SessaoTreino", () => {
   });
 });
 
+
+// ---------- aviso de fim do descanso ----------
+
+function comPush({ inscrito, permissao = "granted" }: { inscrito: boolean; permissao?: NotificationPermission }) {
+  const sub = { toJSON: () => ({ endpoint: "https://web.push.apple.com/x", keys: { p256dh: "p", auth: "a" } }) };
+  const subscribe = vi.fn(async () => sub);
+  const requestPermission = vi.fn(async () => "granted" as NotificationPermission);
+  vi.stubGlobal("PushManager", function PushManager() {});
+  vi.stubGlobal("Notification", { permission: permissao, requestPermission });
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: {
+      register: vi.fn(async () => ({})),
+      ready: Promise.resolve({ pushManager: { getSubscription: async () => (inscrito ? sub : null), subscribe } }),
+    },
+  });
+  return { subscribe, requestPermission };
+}
+
+function semPush() {
+  // @ts-expect-error: some só neste teste
+  delete navigator.serviceWorker;
+  vi.unstubAllGlobals();
+}
+
+function sessaoComMarcar(extra?: (u: string, method: string, body: unknown) => Response | undefined, descanso = 90) {
+  const ex = { ...SUPINO, descanso_s: descanso };
+  return servidor((u, method, body) => {
+    if (u === "/api/sessoes/7" && method === "GET") return json({ ...SESSAO, exercicios: [ex] });
+    if (u === "/api/sessoes/7/series" && method === "PUT")
+      return json({ ...SESSAO, exercicios: [{ ...ex, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] }] });
+    return extra?.(u, method, body);
+  });
+}
+
+async function marcarPrimeira(user: ReturnType<typeof userEvent.setup>) {
+  const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+  await user.click(within(ex).getAllByRole("button", { name: /marcar série/i })[0]);
+}
+
+describe("aviso de fim do descanso", () => {
+  afterEach(semPush);
+
+  it("com o app aberto, o fim do descanso bipa e avisa na tela", async () => {
+    sessaoComMarcar(undefined, 1);
+    const user = userEvent.setup();
+    renderSessao();
+    await marcarPrimeira(user);
+    expect(await screen.findByRole("status", {}, { timeout: 3000 })).toHaveTextContent(/descanso acabou/i);
+    expect(bipe).toHaveBeenCalledTimes(1);
+  });
+
+  it("aparelho inscrito: marcar agenda o push com a próxima série; pular cancela", async () => {
+    comPush({ inscrito: true });
+    const chamadas = sessaoComMarcar((u, method) => {
+      if (u === "/api/push/chave") return json({ chave: "BPublica" });
+      if (u === "/api/push/inscricao" && method === "POST") return json(null, 204);
+      if (u === "/api/push/descanso" && method === "POST") return json({ agendado: true });
+      if (u === "/api/push/descanso" && method === "DELETE") return json(null, 204);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/inscricao")).toBe(true));
+    expect(screen.queryByRole("button", { name: /avisar no fim do descanso/i })).not.toBeInTheDocument();
+    await marcarPrimeira(user);
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "POST")).toBe(true));
+    expect(chamadas.find((c) => c.url === "/api/push/descanso")!.body).toEqual({
+      segundos: 90,
+      corpo: "Supino reto com barra · série 2 de 3",
+      sessao_id: 7,
+    });
+    await user.click(within(await screen.findByRole("timer")).getByRole("button", { name: /pular/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "DELETE")).toBe(true));
+  });
+
+  it("aparelho sem inscrição: o botão pede a permissão e inscreve", async () => {
+    const { subscribe, requestPermission } = comPush({ inscrito: false, permissao: "default" });
+    const chamadas = sessaoComMarcar((u, method) => {
+      if (u === "/api/push/chave") return json({ chave: "BPublica" });
+      if (u === "/api/push/inscricao" && method === "POST") return json(null, 204);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    await user.click(await screen.findByRole("button", { name: /avisar no fim do descanso/i }));
+    expect(requestPermission).toHaveBeenCalled();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/inscricao")).toBe(true));
+    expect(subscribe).toHaveBeenCalledWith(expect.objectContaining({ userVisibleOnly: true }));
+    expect(await screen.findByText(/aviso ligado/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /avisar no fim do descanso/i })).not.toBeInTheDocument();
+  });
+
+  it("notificação bloqueada: explica onde liberar", async () => {
+    comPush({ inscrito: false, permissao: "denied" });
+    sessaoComMarcar((u) => (u === "/api/push/chave" ? json({ chave: "BPublica" }) : undefined));
+    renderSessao();
+    expect(await screen.findByText(/ajustes/i)).toBeInTheDocument();
+  });
+
+  it("iPhone no Safari: sugere instalar o app para receber o aviso", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+    sessaoComMarcar();
+    renderSessao();
+    expect(await screen.findByText(/tela inicial/i)).toBeInTheDocument();
+  });
+
+  it("servidor sem push: nada de botão", async () => {
+    comPush({ inscrito: false, permissao: "default" });
+    const chamadas = sessaoComMarcar();
+    renderSessao();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/chave")).toBe(true));
+    await screen.findByRole("region", { name: "Supino reto com barra" });
+    expect(screen.queryByRole("button", { name: /avisar no fim do descanso/i })).not.toBeInTheDocument();
+  });
+});

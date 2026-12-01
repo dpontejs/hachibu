@@ -16,6 +16,10 @@ class Settings:
     gemini_api_key: str | None = None
     coach_modelo: str = "google_genai:gemini-3.6-flash"
     coach_limite_diario: int = 60
+    # Web Push (aviso de fim do descanso): sem as três, o push fica desligado e o resto do app funciona.
+    vapid_private_key: str | None = None
+    vapid_public_key: str | None = None
+    vapid_subject: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -33,4 +37,7 @@ class Settings:
             gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
             coach_modelo=os.environ.get("COACH_MODELO", "google_genai:gemini-3.6-flash"),
             coach_limite_diario=int(os.environ.get("COACH_LIMITE_DIARIO", "60")),
+            vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY") or None,
+            vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY") or None,
+            vapid_subject=os.environ.get("VAPID_SUBJECT") or None,
         )

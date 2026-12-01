@@ -6,7 +6,19 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from hachibu import alimentos, auth, cardapio, compras, diario, gasto_real, memorias, perfil, peso, progresso
+from hachibu import (
+    alimentos,
+    auth,
+    cardapio,
+    compras,
+    diario,
+    gasto_real,
+    memorias,
+    perfil,
+    peso,
+    progresso,
+    push,
+)
 from hachibu.coach import rotas as coach_rotas
 from hachibu.config import Settings
 from hachibu.db import connect, migrate
@@ -38,6 +50,11 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(progresso.router)
     app.include_router(cardapio.router)
     app.include_router(compras.router)
+    app.include_router(push.router)
+    s = settings
+    ligado = s.vapid_private_key and s.vapid_public_key and s.vapid_subject
+    app.state.enviar_push = push.criar_envio(s.vapid_private_key, s.vapid_subject) if ligado else None
+    app.state.agendador = push.Agendador(settings.db_path, lambda: app.state.enviar_push)
     app.state.modelo_coach = _modelo_coach(settings)
 
     @app.get("/healthz")

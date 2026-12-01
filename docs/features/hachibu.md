@@ -19,7 +19,7 @@ Inspiração de produto: Temporada 90 (dieta automática, treino adaptado ao amb
 
 ## Fora de escopo
 
-- Integração com Hevy, Apple Health, relógios. Recuperação de senha, login social, notificações push.
+- Integração com Hevy, Apple Health, relógios. Recuperação de senha, login social. Notificações push além do aviso de fim do descanso (lembretes, resumos).
 - Guardar as fotos (só o resultado estruturado é salvo). Bot de Telegram (extensão futura no mesmo backend).
 - Prescrição médica, doses de fármacos/anabolizantes, dietas para doenças. A2A.
 - Corrida com GPS, Strava ou relógio (registro é manual). Leitura de código de barras pela câmera (Open Food Facts fica como busca por nome). XP e níveis (gamificação só com streak).
