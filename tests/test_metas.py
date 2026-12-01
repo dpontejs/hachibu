@@ -11,6 +11,9 @@ BASE = dict(
     minutos_sessao=60,
     equipamento="academia",
     atividade_diaria="sentado",
+    # Corrida depois da musculação: os testes de sessão, diferenças e coach supõem a musculação de segunda a
+    # sexta do plano BASE. A divisão da semana (dias livres no "tanto faz") tem os testes próprios.
+    corrida_quando="mesmo_dia",
 )
 
 

@@ -39,7 +39,9 @@ Ordem nova dos PRs: (1) plano base, validador e tela da semana **sem botão de g
 - **Preferências de cardio no perfil** (opcionais, todas com padrão):
   - `dias_semana` passa a significar os dias em que o aluno **pode** treinar.
   - `corrida_quando: automatico | mesmo_dia | dias_separados`, com padrão `automatico`:
-    - `automatico`: a corrida fica no mesmo dia da musculação, depois dela (corrida e cardio são extras que não tiram dias de academia); dias separados só quando o aluno pede.
+    - `automatico`: a corrida vai para os dias livres (sempre sobra 1 dia sem treino pesado) e o que não couber vai depois da musculação.
+    - `dias_separados`: só nos dias livres; se não couber, o rascunho pergunta. `mesmo_dia`: sempre depois da musculação.
+  - `dias_semana` são os dias de **musculação**: corrida, cardio e outras modalidades vêm à parte e nunca tiram dias de academia.
     - `mesmo_dia`: a corrida fica sempre depois da musculação.
     - `dias_separados`: corrida e musculação nunca no mesmo dia, dentro do limite de dias.
   - `corridas_semana`: 1 a 7, sem valor = 3. Com `mesmo_dia`, "cardio todo treino" é `corridas_semana = dias_semana`.

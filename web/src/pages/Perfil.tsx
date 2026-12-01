@@ -341,7 +341,7 @@ export default function Perfil() {
 
         <Grupo titulo="TREINO">
           {escolha("nivel", "Experiência com treino", NIVEIS)}
-          {escolha("dias_semana", "Dias por semana", DIAS, true)}
+          {escolha("dias_semana", "Dias de musculação por semana", DIAS, true)}
           {numero("minutos_sessao", "Minutos por sessão", "min", 15, 180)}
           {escolha("equipamento", "Onde você treina", [
             ["academia", "Academia"],
