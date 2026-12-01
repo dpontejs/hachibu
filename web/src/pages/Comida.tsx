@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { api, ApiError, mensagemDeErro, type Alimento } from "../api";
 import { abrirCoachPorFoto } from "../coach/abrir";
 import { horaEmBrasilia } from "../formato";
 import { Icone } from "../ui";
+import Cardapio from "./Cardapio";
 
 const ESPERA_MS = 250;
 const MAX_ITENS = 30;
@@ -41,7 +42,7 @@ const NOME_CAMPO: Record<string, string> = {
   itens: "Itens",
 };
 
-export default function Comida() {
+function Diario() {
   const navegar = useNavigate();
   const busca = useRef<HTMLInputElement>(null);
   const [termo, setTermo] = useState("");
@@ -142,11 +143,10 @@ export default function Comida() {
   const noPrato = new Set(prato.map((i) => i.alimento.id));
 
   return (
-    <div className="comida">
+    <div className="comida__diario">
       <header className="comida__topo">
         <div className="comida__cabeca">
           <div>
-            <div className="rotulo px">COMIDA</div>
             <h1 className="comida__titulo">Montar refeição</h1>
           </div>
           <button type="button" className="botao-foto" onClick={() => abrirCoachPorFoto(navegar)}>
@@ -307,6 +307,78 @@ export default function Comida() {
           {salvando ? "Salvando…" : "Salvar refeição"}
         </button>
       </form>
+    </div>
+  );
+}
+
+const ABAS = [
+  { id: "diario", rotulo: "DIÁRIO" },
+  { id: "cardapio", rotulo: "CARDÁPIO" },
+] as const;
+
+/**
+ * Tela Comida: registrar o que comeu (Diário) e o cardápio da semana. A aba fica na URL (?aba=cardapio). Os
+ * painéis já abertos ficam montados (o inativo escondido): ir ao Cardápio conferir não apaga o prato em montagem.
+ */
+export default function Comida() {
+  const [busca, setBusca] = useSearchParams();
+  const base = useId();
+  const abas = useRef<(HTMLButtonElement | null)[]>([]);
+  const aba = busca.get("aba") === "cardapio" ? "cardapio" : "diario";
+  // Um painel só monta na primeira visita (o Cardápio não busca nada para quem só registra refeições).
+  const [visitadas, setVisitadas] = useState(() => new Set<string>([aba]));
+  if (!visitadas.has(aba)) setVisitadas(new Set(visitadas).add(aba));
+  const escolher = (id: (typeof ABAS)[number]["id"]) =>
+    setBusca(id === "diario" ? {} : { aba: id }, { replace: true });
+
+  function teclado(ev: KeyboardEvent<HTMLDivElement>) {
+    const atual = ABAS.findIndex((a) => a.id === aba);
+    const destino =
+      ev.key === "ArrowRight" ? (atual + 1) % ABAS.length
+      : ev.key === "ArrowLeft" ? (atual - 1 + ABAS.length) % ABAS.length
+      : ev.key === "Home" ? 0
+      : ev.key === "End" ? ABAS.length - 1
+      : null;
+    if (destino === null) return;
+    ev.preventDefault();
+    escolher(ABAS[destino].id);
+    abas.current[destino]?.focus();
+  }
+
+  return (
+    <div className="comida">
+      <div className="rotulo px">COMIDA</div>
+      <div className="abas" role="tablist" aria-label="Comida" onKeyDown={teclado}>
+        {ABAS.map((a, i) => (
+          <button
+            key={a.id}
+            ref={(el) => {
+              abas.current[i] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`${base}-${a.id}`}
+            aria-selected={aba === a.id}
+            aria-controls={`${base}-painel-${a.id}`}
+            tabIndex={aba === a.id ? 0 : -1}
+            className={`abas__aba px${aba === a.id ? " abas__aba--on" : ""}`}
+            onClick={() => escolher(a.id)}
+          >
+            {a.rotulo}
+          </button>
+        ))}
+      </div>
+      {ABAS.map((a) => (
+        <div
+          key={a.id}
+          role="tabpanel"
+          id={`${base}-painel-${a.id}`}
+          aria-labelledby={`${base}-${a.id}`}
+          hidden={aba !== a.id}
+        >
+          {visitadas.has(a.id) && (a.id === "cardapio" ? <Cardapio /> : <Diario />)}
+        </div>
+      ))}
     </div>
   );
 }

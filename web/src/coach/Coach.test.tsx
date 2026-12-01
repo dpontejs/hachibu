@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Coach, { CHAVE_THREAD, frasePasso, nomeFerramenta } from "./Coach";
-import { EVENTO_MENSAGEM, EVENTO_PLANO, EVENTO_REGISTRO } from "./abrir";
+import { EVENTO_CARDAPIO, EVENTO_MENSAGEM, EVENTO_PLANO, EVENTO_REGISTRO } from "./abrir";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -908,6 +908,33 @@ describe("Coach", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(chamadas.some((c) => c.url === "/api/coach/t-1")).toBe(false);
     expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull();
+  });
+
+  it("aprovar um cardápio avisa a aba Cardápio", async () => {
+    sessionStorage.setItem(CHAVE_THREAD, "t-c");
+    const pendente = {
+      ferramenta: "propor_cardapio",
+      args: {
+        justificativa: "x",
+        meta: { kcal: 2000, proteina_g: 120 },
+        modelos: [{ nome: "A", dias: ["segunda"], kcal: 2000, proteina_g: 130, refeicoes: [{ nome: "Café", itens: ["Pão · 50 g"] }] }],
+      },
+      descricao: "Cardápio",
+    };
+    mockFetch((u, init) => {
+      if (u === "/api/coach/t-c") return json({ thread_id: "t-c", mensagens: [], pendente });
+      if (u === "/api/coach/t-c/decisao" && init?.method === "POST")
+        return json({ thread_id: "t-c", mensagens: [{ papel: "coach", texto: "Gravado.", ferramentas: [] }], pendente: null });
+    });
+    const avisado = vi.fn();
+    window.addEventListener(EVENTO_CARDAPIO, avisado);
+    const user = userEvent.setup();
+    renderCoach();
+    const card = await screen.findByRole("region", { name: /proposta de cardápio/i });
+    await user.click(within(card).getByRole("button", { name: /^aprovar$/i }));
+    await screen.findByText("Gravado.");
+    expect(avisado).toHaveBeenCalledTimes(1);
+    window.removeEventListener(EVENTO_CARDAPIO, avisado);
   });
 
   it("aprovar uma proposta de plano avisa as outras telas", async () => {

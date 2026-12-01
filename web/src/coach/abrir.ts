@@ -9,6 +9,8 @@ export const EVENTO_FOTO = "hachibu:coach-foto";
 export const EVENTO_MENSAGEM = "hachibu:coach-mensagem";
 /** Um plano de treino foi aprovado no coach: as telas que o mostram recarregam. */
 export const EVENTO_PLANO = "hachibu:plano-mudou";
+/** Um cardápio foi aprovado no coach: a aba Cardápio recarrega. */
+export const EVENTO_CARDAPIO = "hachibu:cardapio-mudou";
 /** O coach registrou ou apagou algo (treino, refeição, água): Hoje e Treino recarregam (painel do desktop). */
 export const EVENTO_REGISTRO = "hachibu:registro-mudou";
 
