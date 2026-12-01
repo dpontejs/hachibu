@@ -4,6 +4,7 @@ O coach propõe e o aluno aprova (ver coach.ferramentas). Aqui ficam a forma, a 
 TACO, as checagens contra a meta e as restrições, e as versões gravadas.
 """
 
+import re
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -67,6 +68,14 @@ class CardapioIn(BaseModel):
         return self
 
 
+class VersaoMudou(Exception):
+    """Outro cardápio foi aprovado depois que a proposta foi montada."""
+
+    def __init__(self, ativa: int | None):
+        super().__init__(ativa)
+        self.ativa = ativa
+
+
 class AlimentosInexistentes(Exception):
     def __init__(self, ids: list[int]):
         super().__init__(ids)
@@ -123,42 +132,14 @@ def resumir(db, cardapio: CardapioIn) -> list[dict]:
 
 # Palavras que não nomeiam alimento: o que sobra de "Não como camarão" é "camarao".
 LIGACAO = {
-    "nao",
-    "sem",
-    "como",
-    "come",
-    "comer",
-    "evito",
-    "evita",
-    "evitar",
-    "alergia",
-    "alergico",
-    "alergica",
-    "intolerancia",
-    "intolerante",
-    "restricao",
-    "tenho",
-    "posso",
-    "pode",
-    "nada",
-    "muito",
-    "pouco",
-    "pouca",
-    "qualquer",
-    "tipo",
-    "alimento",
-    "alimentos",
-    "comida",
-    "gosto",
-    "gosta",
-    "nenhum",
-    "nenhuma",
-    "mais",
-    "menos",
-    "para",
-    "pois",
-    "porque",
-}
+    "nao", "sem", "com", "como", "come", "comer", "tomo", "toma", "tomar", "bebo", "bebe", "beber",
+    "evito", "evita", "evitar", "alergia", "alergico", "alergica", "intolerancia", "intolerante",
+    "restricao", "tenho", "posso", "pode", "nada", "muito", "pouco", "pouca", "qualquer", "tipo",
+    "alimento", "alimentos", "comida", "gosto", "gosta", "nenhum", "nenhuma", "mais", "menos", "para",
+    "pois", "porque", "das", "dos", "nas", "nos", "uma", "uns",
+}  # fmt: skip
+# "Alergia a camarão e amendoim" são duas restrições: cada parte vale sozinha.
+SEPARADORES = re.compile(r",|;|/|\be\b|\bou\b|\bnem\b")
 
 
 def _raiz(palavra: str) -> str:
@@ -166,18 +147,31 @@ def _raiz(palavra: str) -> str:
     for fim, troca in (("oes", "ao"), ("aes", "ao"), ("ns", "m")):
         if palavra.endswith(fim):
             return palavra[: -len(fim)] + troca
-    return palavra[:-1] if palavra.endswith("s") and len(palavra) > 4 else palavra
+    return palavra[:-1] if palavra.endswith("s") and len(palavra) > 3 else palavra
 
 
 def termos_da_restricao(texto: str) -> set[str]:
-    return {_raiz(p) for p in normalizar(texto).split() if len(p) >= 4 and p not in LIGACAO}
+    return {_raiz(p) for p in normalizar(texto).split() if len(p) >= 3 and p not in LIGACAO}
+
+
+def _partes(restricao: str) -> list[set[str]]:
+    partes = []
+    for trecho in SEPARADORES.split(normalizar(restricao)):
+        termos = termos_da_restricao(trecho)
+        # A TACO chama porco e frango pelo bicho ("Porco, bisteca"): em "carne de porco", vale o "porco".
+        if "carne" in termos and len(termos) > 1:
+            termos.discard("carne")
+        if termos:
+            partes.append(termos)
+    return partes
 
 
 def viola_restricao(nome_alimento: str, restricao: str) -> bool:
-    """Só quando TODOS os termos da restrição estão no nome do alimento. "Carne de porco" não barra a carne
-    bovina: um bloqueio errado tornaria impossível propor um cardápio válido. O resto fica com o coach."""
-    termos = termos_da_restricao(restricao)
-    return bool(termos) and termos <= {_raiz(p) for p in normalizar(nome_alimento).split()}
+    """Cada parte da restrição ("camarão e amendoim" = duas) barra o alimento que tem TODOS os termos dela no
+    nome. "Carne de porco" não barra a carne bovina: um bloqueio errado tornaria impossível propor um
+    cardápio válido. O que o nome não diz (lactose, glúten) fica com o coach."""
+    nome = {_raiz(p) for p in normalizar(nome_alimento).split()}
+    return any(termos <= nome for termos in _partes(restricao))
 
 
 def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, restricoes: list[str]):
@@ -215,9 +209,16 @@ def ativo(db, user_id: int) -> tuple[dict, CardapioIn] | None:
     )
 
 
-def gravar(db, user_id: int, cardapio: CardapioIn) -> int:
+def gravar(db, user_id: int, cardapio: CardapioIn, versao_base: int | None) -> int:
+    """Grava uma versão nova e a torna ativa. A versão de partida é conferida dentro da transação: duas
+    aprovações ao mesmo tempo sobre a mesma base não gravam as duas (a segunda desfaria a primeira)."""
     db.execute("BEGIN IMMEDIATE")
     try:
+        ativa = db.execute(
+            "SELECT versao FROM cardapios WHERE user_id = ? AND ativo = 1", (user_id,)
+        ).fetchone()
+        if (ativa["versao"] if ativa else None) != versao_base:
+            raise VersaoMudou(ativa["versao"] if ativa else None)
         ultima = db.execute(
             "SELECT MAX(versao) AS v FROM cardapios WHERE user_id = ?", (user_id,)
         ).fetchone()["v"]

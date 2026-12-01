@@ -10,6 +10,7 @@ from hachibu.coach.agente import responder
 from hachibu.coach.ferramentas import ErroFerramenta, validar_cardapio
 from hachibu.db import connect
 from tests.coach_fake import chamada, roteiro
+from tests.test_metas import BASE
 
 AGORA = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
 
@@ -151,7 +152,7 @@ def test_sem_perfil_nao_valida(settings, make_user):
 def test_termos_da_restricao_ignoram_palavras_de_ligacao():
     assert termos_da_restricao("Não como camarões") == {"camarao"}
     assert termos_da_restricao("alergia a amendoim") == {"amendoim"}
-    assert termos_da_restricao("dor no joelho") == {"joelho"}
+    assert termos_da_restricao("dor no joelho") == {"dor", "joelho"}
 
 
 def test_restricao_bloqueia_so_quando_todos_os_termos_estao_no_nome():
@@ -159,6 +160,30 @@ def test_restricao_bloqueia_so_quando_todos_os_termos_estao_no_nome():
     # "carne de porco" não pode barrar a carne bovina: na dúvida, quem decide é o coach.
     assert not viola_restricao("Carne, bovina, patinho, sem gordura, grelhado", "não como carne de porco")
     assert not viola_restricao("Frango, peito, sem pele, grelhado", "dor no joelho")
+
+
+@pytest.mark.parametrize(
+    ("alimento", "restricao"),
+    [
+        ("Ovo, de galinha, inteiro, cozido/10minutos", "Não como ovo"),
+        ("Ovo, de galinha, inteiro, cozido/10minutos", "não como ovos"),
+        ("Amendoim, grão, cru", "Alergia a camarão e amendoim"),
+        ("Camarão, Rio Grande, grande, cozido", "Alergia a camarão e amendoim"),
+        ("Porco, bisteca, grelhada", "Não como carne de porco"),
+        ("Leite, de vaca, integral", "não tomo leite"),
+        ("Carne, bovina, patinho, sem gordura, grelhado", "evito carne bovina"),
+    ],
+)
+def test_restricoes_escritas_do_jeito_comum_bloqueiam(alimento, restricao):
+    assert viola_restricao(alimento, restricao)
+
+
+def test_restricao_de_um_alimento_nao_barra_outro():
+    assert not viola_restricao(
+        "Carne, bovina, patinho, sem gordura, grelhado", "Alergia a camarão e amendoim"
+    )
+    assert not viola_restricao("Frango, peito, sem pele, grelhado", "não como carne de porco")
+    assert not viola_restricao("Ovo, de galinha, inteiro, cozido/10minutos", "dor no joelho")
 
 
 def test_alimento_que_contraria_restricao_e_recusado(settings, aluno):
@@ -235,3 +260,34 @@ def test_cardapio_de_outro_usuario_nao_aparece(settings, aluno, make_user):
     falar(settings, modelo, decisao={"aprovar": True})
     outro = make_user("b@x.com")
     assert outro.get("/api/cardapio").json() == {"cardapio": None}
+
+
+def test_meta_que_mudou_antes_da_aprovacao_nao_grava(settings, aluno):
+    modelo = roteiro(chamada("propor_cardapio", {"cardapio": cardapio(), "justificativa": "x"}), "Ok.")
+    falar(settings, modelo, "monta")
+    # Enquanto o card esperava, a meta caiu (perfil novo): o cardápio proposto ficou acima de +10%.
+    aluno.put("/api/perfil", json={**BASE, "objetivo": "perder", "peso_kg": 65})
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert aluno.get("/api/cardapio").json() == {"cardapio": None}
+
+
+def test_restricao_gravada_antes_da_aprovacao_nao_grava(settings, aluno):
+    modelo = roteiro(chamada("propor_cardapio", {"cardapio": cardapio(), "justificativa": "x"}), "Ok.")
+    falar(settings, modelo, "monta")
+    aluno.post("/api/memorias", json={"tipo": "restricao", "texto": "não como ovo"})
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert aluno.get("/api/cardapio").json() == {"cardapio": None}
+
+
+def test_versao_conferida_dentro_da_gravacao(settings, aluno):
+    """Duas propostas sobre "sem cardápio": a segunda a gravar não pode desfazer a primeira."""
+    from hachibu.cardapio import VersaoMudou, gravar
+
+    db = connect(settings.db_path)
+    try:
+        assert gravar(db, 1, CardapioIn.model_validate(cardapio()), None) == 1
+        with pytest.raises(VersaoMudou):
+            gravar(db, 1, CardapioIn.model_validate(cardapio()), None)
+        assert gravar(db, 1, CardapioIn.model_validate(cardapio()), 1) == 2
+    finally:
+        db.close()

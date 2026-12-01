@@ -31,12 +31,25 @@ export default function Cardapio() {
     return () => window.removeEventListener(EVENTO_CARDAPIO, carregar);
   }, [carregar]);
 
-  if (erro && cardapio === undefined) return <p className="erro" role="alert">{erro}</p>;
-  if (cardapio === undefined) return <p className="mudo">Carregando…</p>;
+  const titulo = <h1 className="comida__titulo">Cardápio da semana</h1>;
+  const aviso = erro && (
+    <p className="aviso" role="alert">
+      {erro}
+    </p>
+  );
+  if (cardapio === undefined)
+    return (
+      <section className="cardapio" aria-label="Cardápio">
+        {titulo}
+        {aviso || <p className="mudo">Carregando…</p>}
+      </section>
+    );
 
   if (cardapio === null)
     return (
       <section className="cardapio cardapio--vazio" aria-label="Cardápio">
+        {titulo}
+        {aviso}
         <p>Você ainda não tem cardápio da semana.</p>
         <p className="mudo">
           O coach pergunta quantas refeições você faz e do que gosta, monta dias que se repetem (fica mais fácil de
@@ -57,6 +70,8 @@ export default function Cardapio() {
 
   return (
     <section className="cardapio" aria-label="Cardápio">
+      {titulo}
+      {aviso}
       <div className="cardapio__dias" role="group" aria-label="Dia da semana">
         {CURTOS.map((curto, i) => (
           <button

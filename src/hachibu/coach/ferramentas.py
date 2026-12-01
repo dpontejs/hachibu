@@ -330,7 +330,13 @@ def aplicar_cardapio(
     db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None
 ) -> dict:
     validar_cardapio(db, user_id, cardapio, versao_base)  # meta ou restrições podem ter mudado até aprovar
-    return {"versao": _cardapio.gravar(db, user_id, cardapio)}
+    try:
+        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base)}
+    except _cardapio.VersaoMudou as e:
+        raise ErroFerramenta(
+            f"o cardápio mudou enquanto esperava a aprovação (agora é a versão {e.ativa}). Nada foi gravado: "
+            "leia o cardápio de novo (ler_cardapio) e proponha a partir dele."
+        ) from None
 
 
 # ---------- treino ----------

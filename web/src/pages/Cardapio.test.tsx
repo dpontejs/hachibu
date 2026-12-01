@@ -67,6 +67,49 @@ describe("Cardápio", () => {
     expect(await screen.findByText(/ainda não tem cardápio/i)).toBeInTheDocument();
   });
 
+  it("trocar de aba não perde o prato montado no Diário", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL) =>
+        String(url).startsWith("/api/alimentos")
+          ? json([{ id: 1, nome: "Arroz, integral, cozido", categoria: "Cereais", kcal: 124, proteina_g: 2.6, carbo_g: 26, gordura_g: 1 }])
+          : json({ cardapio: null }),
+      ),
+    );
+    const user = userEvent.setup();
+    abrir("/comida");
+    await user.type(screen.getByRole("searchbox", { name: /buscar alimento/i }), "arroz");
+    await user.click(await screen.findByRole("button", { name: /Arroz, integral, cozido/ }));
+    await user.click(screen.getByRole("tab", { name: "CARDÁPIO" }));
+    await user.click(screen.getByRole("tab", { name: "DIÁRIO" }));
+    expect(screen.getByRole("spinbutton", { name: /gramas de Arroz, integral, cozido/i })).toBeInTheDocument();
+  });
+
+  it("setas do teclado trocam de aba", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: null })));
+    const user = userEvent.setup();
+    abrir("/comida");
+    const diario = screen.getByRole("tab", { name: "DIÁRIO" });
+    expect(screen.getByRole("tab", { name: "CARDÁPIO" })).toHaveAttribute("tabindex", "-1");
+    diario.focus();
+    await user.keyboard("{ArrowRight}");
+    const cardapio = screen.getByRole("tab", { name: "CARDÁPIO" });
+    expect(cardapio).toHaveAttribute("aria-selected", "true");
+    expect(cardapio).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 1, name: /cardápio da semana/i })).toBeInTheDocument();
+  });
+
+  it("falha ao recarregar avisa e mantém o cardápio na tela", async () => {
+    const fetchMock = vi.fn(async () => json({ cardapio: CARDAPIO }));
+    vi.stubGlobal("fetch", fetchMock);
+    abrir();
+    await screen.findByRole("group", { name: /dia da semana/i });
+    fetchMock.mockImplementation(async () => json({ detail: "falhou" }, 500));
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /dia da semana/i })).toBeInTheDocument();
+  });
+
   it("sem cardápio: o botão abre o coach com o pedido escrito", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: null })));
     const user = userEvent.setup();
