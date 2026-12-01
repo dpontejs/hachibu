@@ -44,7 +44,10 @@ function servidor(rotas: (u: string, method: string) => Response | undefined) {
       const u = String(url);
       const method = init?.method ?? "GET";
       chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return rotas(u, method) ?? (u === "/api/gasto-real" ? json(SEM_GASTO) : json({ detail: "x" }, 404));
+      return (
+        rotas(u, method) ??
+        (u === "/api/gasto-real" ? json(SEM_GASTO) : u === "/api/progresso/treino" ? json(SEM_TREINO) : json({ detail: "x" }, 404))
+      );
     }),
   );
   return chamadas;
@@ -68,11 +71,36 @@ function abrir() {
   return user;
 }
 
+const SEM_TREINO = { forca: [], corrida: { semanas: [], progressao: null, total_semanas_progressao: 9 } };
+const TREINO = {
+  forca: [
+    {
+      exercicio_id: "supino_reto",
+      nome: "Supino reto com barra",
+      unidade: "kg",
+      semanas: [],
+      inicio: 53.3,
+      atual: 57,
+      variacao: 3.7,
+    },
+    { exercicio_id: "flexao", nome: "Flexão de braços", unidade: "reps", semanas: [], inicio: 15, atual: 20, variacao: 5 },
+  ],
+  corrida: {
+    semanas: [
+      { semana: "2026-11-16", corridas: 2, minutos: 50, ritmo_min_km: 7.25 },
+      { semana: "2026-11-23", corridas: 3, minutos: 81, ritmo_min_km: 6.5 },
+    ],
+    progressao: { semana: 4, faltam: 1, concluida: false },
+    total_semanas_progressao: 9,
+  },
+};
+
 const SEM_GASTO = { disponivel: false, motivo: "faltam pesagens: 1 de 4, em pelo menos 3 semanas.", formula_kcal: 2692 };
 const COM_GASTO = {
   disponivel: true,
   gasto_kcal: 2375,
   ingestao_media: 2100,
+  erro_kcal: 210,
   variacao_semanal_kg: -0.25,
   dias_completos: 26,
   dias: 28,
@@ -104,7 +132,7 @@ describe("Progresso · peso", () => {
     const card = screen.getByRole("region", { name: /peso/i });
     expect(await within(card).findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
     // O número da variação fica em VT323 (span próprio): confere o parágrafo inteiro.
-    expect(within(card).getByText((_, el) => el?.textContent === "−0,55 kg/semana nas últimas semanas")).toBeInTheDocument();
+    expect(within(card).getByText((_, el) => el?.textContent === "−0,55 kg/semana nas últimas 8 semanas")).toBeInTheDocument();
   });
 
   it("peso fora da faixa avisa no campo e não grava", async () => {
@@ -218,11 +246,50 @@ describe("Progresso · gasto real", () => {
     });
     const user = abrir();
     const card = await screen.findByRole("region", { name: /gasto real/i });
-    expect(await within(card).findByLabelText("Gasto real: 2.375 kcal por dia")).toBeInTheDocument();
+    expect(await within(card).findByLabelText(/^Gasto real: 2\.375 kcal por dia/)).toBeInTheDocument();
     expect(card).toHaveTextContent(/26 com refeições completas/i);
     expect(card).toHaveTextContent(/comeu em média 2\.100 kcal/i);
     expect(card).toHaveTextContent(/fórmula: 2\.692/i);
+    expect(card).toHaveTextContent("± 210");
+    // O leitor de tela também ouve a faixa.
+    expect(within(card).getByLabelText(/mais ou menos 210/i)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: /ajustar com o coach/i }));
     expect(screen.getByTestId("destino")).toHaveTextContent(/gasto real/i);
+  });
+});
+
+describe("Progresso · força e corrida", () => {
+  it("mostra a evolução da carga estimada e das repetições", async () => {
+    servidor((u) => {
+      if (u === "/api/pesos") return json(VAZIO);
+      if (u === "/api/progresso/treino") return json(TREINO);
+    });
+    abrir();
+    const forca = await screen.findByRole("region", { name: /força/i });
+    // O texto da linha é o nome acessível: nome, valores e a direção (lida, não só a seta).
+    const supino = within(forca).getByText("Supino reto com barra").closest("li")!;
+    expect(supino).toHaveTextContent("53,3 → 57 kg");
+    expect(supino).toHaveTextContent("subiu");
+    expect(within(forca).getByText("Flexão de braços").closest("li")).toHaveTextContent("15 → 20 reps");
+  });
+
+  it("mostra a corrida por semana com o ritmo em min/km e a progressão", async () => {
+    servidor((u) => {
+      if (u === "/api/pesos") return json(VAZIO);
+      if (u === "/api/progresso/treino") return json(TREINO);
+    });
+    abrir();
+    const corrida = await screen.findByRole("region", { name: /corrida/i });
+    expect(corrida).toHaveTextContent(/semana 4 de 9/i);
+    expect(corrida).toHaveTextContent(/falta 1 corrida para/i);
+    expect(corrida).toHaveTextContent("6:30/km");
+    expect(corrida).toHaveTextContent("7:15/km");
+  });
+
+  it("sem treinos registrados, explica quando aparece", async () => {
+    servidor((u) => (u === "/api/pesos" ? json(VAZIO) : undefined));
+    abrir();
+    const forca = await screen.findByRole("region", { name: /força/i });
+    expect(forca).toHaveTextContent(/2 semanas/i);
   });
 });

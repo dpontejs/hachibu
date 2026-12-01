@@ -79,6 +79,13 @@ def estimar(
     ingestao = sum(completos) / len(completos)
     kg_por_dia = inclinacao_por_dia(janela, hoje)
     gasto = ingestao - kg_por_dia * KCAL_POR_KG
+    # Incerteza: o erro-padrão da inclinação (pela dispersão das pesagens em volta da reta) × 7.700.
+    xs = [(date.fromisoformat(p["data"]) - hoje).days for p in janela]
+    mx = sum(xs) / len(xs)
+    my = sum(p["peso_kg"] for p in janela) / len(janela)
+    residuos = [p["peso_kg"] - (my + kg_por_dia * (x - mx)) for p, x in zip(janela, xs, strict=True)]
+    sxx = sum((x - mx) ** 2 for x in xs)
+    erro = (sum(r * r for r in residuos) / (len(janela) - 2)) ** 0.5 / sxx**0.5 * KCAL_POR_KG
     if not PLAUSIVEL[0] <= gasto <= PLAUSIVEL[1]:
         return base | {
             "motivo": "Os registros não fecham com o peso: confira se as refeições estão completas.",
@@ -87,6 +94,7 @@ def estimar(
         "disponivel": True,
         "janela_dias": JANELA_DIAS,
         "gasto_kcal": round(gasto),
+        "erro_kcal": round(erro),
         "ingestao_media": round(ingestao),
         "variacao_semanal_kg": round(kg_por_dia * 7, 2),
         "dias_completos": len(completos),

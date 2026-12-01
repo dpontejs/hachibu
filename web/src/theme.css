@@ -3085,3 +3085,49 @@ input[type="number"] {
   margin-left: auto;
   min-height: 44px;
 }
+
+.progresso__treino {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.progresso__erro {
+  font-size: 22px;
+}
+.progresso__linhas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.progresso__linhas li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-top: 1px solid var(--linha);
+}
+.progresso__linhas li .vt {
+  font-size: 20px;
+}
+.progresso__nome {
+  flex: 1;
+  font-size: 14px;
+}
+.progresso__seta {
+  width: 16px;
+  text-align: center;
+  color: var(--mudo);
+}
+
+/* Só para leitor de tela: o texto existe, mas não aparece. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

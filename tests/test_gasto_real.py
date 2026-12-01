@@ -152,3 +152,14 @@ def test_ajuste_de_meta_usa_o_gasto_real_quando_existe(aluno, settings):
         f.validar_ajuste_metas(db, 1, kcal=1700)  # mais de 25% abaixo do gasto real
     assert f.ler_gasto_real(db, 1)["disponivel"] is True
     db.close()
+
+
+def test_gasto_real_traz_a_faixa_de_incerteza():
+    # Pesagens com ruído: a faixa sai da dispersão em volta da reta.
+    pesagens = _pesagens_semanais(78.0, -0.5)
+    pesagens[1]["peso_kg"] += 0.6
+    pesagens[3]["peso_kg"] -= 0.6
+    r = estimar(pesagens, _consumo(2200), HOJE, META)
+    assert r["disponivel"] is True and 50 < r["erro_kcal"] < 800
+    # Sem ruído nenhum, a faixa é zero (a reta passa em todos os pontos).
+    assert estimar(_pesagens_semanais(78.0, -0.5), _consumo(2200), HOJE, META)["erro_kcal"] == 0

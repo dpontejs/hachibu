@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { useNavigate } from "react-router";
-import { api, mensagemDeErro, type GastoReal, type Pesagem, type ResumoPeso } from "../api";
+import { api, mensagemDeErro, type GastoReal, type Pesagem, type ProgressoTreino, type ResumoPeso } from "../api";
 import { abrirCoachCom, EVENTO_REGISTRO } from "../coach/abrir";
 import { decimal } from "../formato";
 
@@ -17,6 +17,7 @@ const comSinal = (n: number) => (n > 0 ? `+${decimal(n)}` : n < 0 ? `−${decima
 export default function Progresso() {
   const [dados, setDados] = useState<ResumoPeso | null>(null);
   const [gasto, setGasto] = useState<GastoReal | null>(null);
+  const [treino, setTreino] = useState<ProgressoTreino | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const carregar = useCallback(async () => {
     // O gasto real é um extra: se ele falhar, o peso continua na tela.
@@ -24,6 +25,10 @@ export default function Progresso() {
       .gastoReal()
       .then(setGasto)
       .catch(() => setGasto(null));
+    void api
+      .progressoTreino()
+      .then(setTreino)
+      .catch(() => setTreino(null));
     try {
       setDados(await api.pesos());
       setErro(null);
@@ -53,6 +58,8 @@ export default function Progresso() {
       )}
       {dados && <CardPeso dados={dados} aoMudar={carregar} />}
       {gasto && <CardGasto g={gasto} />}
+      {treino && <CardForca forca={treino.forca} />}
+      {treino && <CardCorrida corrida={treino.corrida} />}
     </div>
   );
 }
@@ -69,9 +76,22 @@ function CardGasto({ g }: { g: GastoReal }) {
       </h2>
       {g.disponivel && g.gasto_kcal !== undefined ? (
         <>
-          <p className="progresso__atual" aria-label={`Gasto real: ${kcal(g.gasto_kcal)} kcal por dia`}>
+          <p
+            className="progresso__atual"
+            role="group"
+            aria-label={
+              `Gasto real: ${kcal(g.gasto_kcal)} kcal por dia` +
+              (g.erro_kcal ? `, mais ou menos ${kcal(g.erro_kcal)} (faixa provável)` : "")
+            }
+          >
             <span className="vt progresso__numero">{kcal(g.gasto_kcal)}</span>
             <span className="vt mudo"> kcal/dia</span>
+            {g.erro_kcal ? (
+              <span className="vt mudo progresso__erro" title="faixa provável: diminui com mais pesagens">
+                {" "}
+                ± {kcal(g.erro_kcal)}
+              </span>
+            ) : null}
           </p>
           <p className="mudo progresso__variacao">
             Em {g.dias} dias ({g.dias_completos} com refeições completas) você comeu em média{" "}
@@ -201,7 +221,7 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
               "A tendência aparece com 3 pesagens, ou 2 com duas semanas de intervalo."
             ) : (
               <>
-                <span className="vt progresso__delta">{comSinal(variacao)}</span> kg/semana nas últimas semanas
+                <span className="vt progresso__delta">{comSinal(variacao)}</span> kg/semana nas últimas 8 semanas
               </>
             )}
           </p>
@@ -334,5 +354,85 @@ function GraficoPeso({ pesagens }: { pesagens: Pesagem[] }) {
         ))}
       </svg>
     </figure>
+  );
+}
+
+/** "Supino 53,3 → 57 kg ▲": carga estimada para 1 repetição da melhor série, da 1ª à última semana. */
+function CardForca({ forca }: { forca: ProgressoTreino["forca"] }) {
+  return (
+    <section className="card progresso__treino" aria-labelledby="forca-titulo">
+      <h2 id="forca-titulo" className="rotulo px">
+        FORÇA
+      </h2>
+      {forca.length === 0 ? (
+        <p className="mudo progresso__variacao">
+          A evolução aparece depois de 2 semanas com o mesmo exercício registrado.
+        </p>
+      ) : (
+        <>
+          <p className="mudo progresso__variacao">
+            Carga estimada para 1 repetição, pela melhor série de cada semana (12 semanas).
+          </p>
+          <ul className="progresso__linhas">
+            {forca.map((f) => (
+              <li key={f.exercicio_id}>
+                <span className="progresso__nome">{f.nome}</span>
+                <span className="vt">
+                  {decimal(f.inicio)} → {decimal(f.atual)} {f.unidade}
+                </span>
+                <span className="vt progresso__seta" aria-hidden="true">
+                  {f.variacao > 0 ? "▲" : f.variacao < 0 ? "▼" : "="}
+                </span>
+                <span className="sr-only">{f.variacao > 0 ? "subiu" : f.variacao < 0 ? "caiu" : "igual"}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+const ritmo = (minKm: number) => {
+  const total = Math.round(minKm * 60); // em segundos antes de dividir: nunca "6:60"
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}/km`;
+};
+
+function CardCorrida({ corrida }: { corrida: ProgressoTreino["corrida"] }) {
+  const comCorrida = corrida.semanas.filter((s) => s.corridas > 0);
+  const p = corrida.progressao;
+  return (
+    <section className="card progresso__treino" aria-labelledby="corrida-titulo">
+      <h2 id="corrida-titulo" className="rotulo px">
+        CORRIDA
+      </h2>
+      {p && (
+        <p className="mudo progresso__variacao">
+          {p.concluida
+            ? "Progressão de iniciante concluída."
+            : `Progressão: semana ${p.semana} de ${corrida.total_semanas_progressao} (${
+                p.faltam === 1 ? "falta 1 corrida" : `faltam ${p.faltam} corridas`
+              } para a próxima).`}
+        </p>
+      )}
+      {comCorrida.length === 0 ? (
+        <p className="mudo progresso__variacao">Nenhuma corrida nas últimas 6 semanas.</p>
+      ) : (
+        <ul className="progresso__linhas">
+          {[...corrida.semanas].reverse().map((s) => (
+            <li key={s.semana}>
+              <span className="vt mudo">
+                <span className="sr-only">semana de </span>
+                {diaMes(s.semana)}
+              </span>
+              <span className="vt">
+                {s.corridas} {s.corridas === 1 ? "corrida" : "corridas"} · {s.minutos} min
+              </span>
+              <span className="vt">{s.ritmo_min_km ? ritmo(s.ritmo_min_km) : "—"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

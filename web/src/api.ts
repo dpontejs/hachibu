@@ -317,6 +317,28 @@ export interface GastoReal {
   pesagens?: number;
   /** O gasto pela fórmula (TMB × fator + treinos), para comparar. */
   formula_kcal?: number;
+  /** Incerteza (1 desvio-padrão), da dispersão das pesagens: diminui com mais pesagens. */
+  erro_kcal?: number;
+}
+
+export interface EvolucaoForca {
+  exercicio_id: string;
+  nome: string;
+  unidade: "kg" | "reps";
+  semanas: { semana: string; valor: number; carga_kg: number | null; reps: number }[];
+  inicio: number;
+  atual: number;
+  variacao: number;
+}
+
+export interface ProgressoTreino {
+  /** Carga estimada para 1 repetição (melhor série da semana); peso corporal em repetições. */
+  forca: EvolucaoForca[];
+  corrida: {
+    semanas: { semana: string; corridas: number; minutos: number; ritmo_min_km: number | null }[];
+    progressao: { semana: number; faltam: number; concluida: boolean } | null;
+    total_semanas_progressao: number;
+  };
 }
 
 export interface SessaoFeita {
@@ -707,6 +729,7 @@ export const api = {
   locais: () => request<string[]>("GET", "/locais"),
   pesos: () => request<ResumoPeso>("GET", "/pesos"),
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
+  progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
   registrarPeso: (peso_kg: number, data?: string) =>
     request<Pesagem>("POST", "/pesos", data ? { peso_kg, data } : { peso_kg }),
   apagarPeso: (id: number) => request<unknown>("DELETE", `/pesos/${id}`),
