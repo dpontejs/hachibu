@@ -12,7 +12,15 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-const VAZIO = { pesagens: [], atual_kg: null, variacao_semanal_kg: null, peso_perfil: 80, atualizar_perfil: false };
+const VAZIO = {
+  pesagens: [],
+  atual_kg: null,
+  ultima_data: null,
+  variacao_semanal_kg: null,
+  peso_perfil: 80,
+  atualizar_perfil: false,
+  origem_metas: "formula",
+};
 const COM_DADOS = {
   pesagens: [
     { id: 3, data: "2026-11-30", peso_kg: 78.4 },
@@ -20,9 +28,11 @@ const COM_DADOS = {
     { id: 1, data: "2026-11-16", peso_kg: 79.5 },
   ],
   atual_kg: 78.4,
+  ultima_data: "2026-11-30",
   variacao_semanal_kg: -0.55,
   peso_perfil: 80,
   atualizar_perfil: false,
+  origem_metas: "formula",
 };
 
 type Chamada = { url: string; method: string; body?: unknown };
@@ -72,8 +82,9 @@ describe("Progresso · peso", () => {
     await user.click(screen.getByRole("button", { name: /registrar peso/i }));
     await waitFor(() => expect(chamadas.find((c) => c.method === "POST")?.body).toEqual({ peso_kg: 78.4 }));
     const card = screen.getByRole("region", { name: /peso/i });
-    expect(await within(card).findByText("78,4")).toBeInTheDocument();
-    expect(within(card).getByText(/−0,55 kg\/semana/)).toBeInTheDocument();
+    expect(await within(card).findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
+    // O número da variação fica em VT323 (span próprio): confere o parágrafo inteiro.
+    expect(within(card).getByText((_, el) => el?.textContent === "−0,55 kg/semana nas últimas semanas")).toBeInTheDocument();
   });
 
   it("peso fora da faixa avisa no campo e não grava", async () => {
@@ -96,6 +107,41 @@ describe("Progresso · peso", () => {
     const user = abrir();
     await user.click(await screen.findByRole("button", { name: /atualizar metas com 77,6 kg/i }));
     await waitFor(() => expect(chamadas.find((c) => c.method === "PUT")?.body).toEqual({ ...PERFIL, peso_kg: 77.6 }));
+  });
+
+  it("pesagem antiga não aparece como o peso de agora", async () => {
+    servidor((u) =>
+      u === "/api/pesos"
+        ? json({ ...VAZIO, pesagens: [{ id: 1, data: "2026-08-01", peso_kg: 85 }], ultima_data: "2026-08-01" })
+        : undefined,
+    );
+    abrir();
+    expect(await screen.findByText(/última pesagem foi em 01\/08/i)).toBeInTheDocument();
+    expect(screen.queryByText("85")).not.toBeInTheDocument();
+  });
+
+  it("com ajuste do coach, confirma antes de voltar as metas para a fórmula", async () => {
+    const chamadas = servidor((u, m) => {
+      if (u === "/api/pesos") return json({ ...COM_DADOS, atual_kg: 77.6, atualizar_perfil: true, origem_metas: "coach" });
+      if (u === "/api/perfil" && m === "GET") return json({ perfil: { peso_kg: 80 }, metas: {} });
+      if (u === "/api/perfil" && m === "PUT") return json({ perfil: {}, metas: {} });
+    });
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = abrir();
+    await user.click(await screen.findByRole("button", { name: /atualizar metas com 77,6 kg/i }));
+    expect(confirmar.mock.calls[0][0]).toMatch(/ajuste feito com o coach/i);
+    expect(chamadas.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("com meta do nutricionista, só o peso do Perfil muda e a tela diz isso", async () => {
+    servidor((u, m) => {
+      if (u === "/api/pesos") return json({ ...COM_DADOS, atual_kg: 77.6, atualizar_perfil: true, origem_metas: "profissional" });
+      if (u === "/api/perfil" && m === "GET") return json({ perfil: { peso_kg: 80 }, metas: {} });
+      if (u === "/api/perfil" && m === "PUT") return json({ perfil: {}, metas: {} });
+    });
+    const user = abrir();
+    await user.click(await screen.findByRole("button", { name: /atualizar peso do perfil para 77,6 kg/i }));
+    expect(await screen.findByText(/meta do seu nutricionista continua/i)).toBeInTheDocument();
   });
 
   it("lista as pesagens e apaga uma", async () => {
@@ -122,6 +168,6 @@ describe("Progresso · peso", () => {
     await screen.findByText(/registre seu peso/i);
     dados = COM_DADOS;
     window.dispatchEvent(new Event(EVENTO_REGISTRO));
-    expect(await screen.findByText("78,4")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
   });
 });

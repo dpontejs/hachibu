@@ -3028,6 +3028,14 @@ input[type="number"] {
   stroke: var(--linha);
   stroke-width: 1;
 }
+.progresso__escala {
+  font-family: var(--f-num);
+  font-size: 14px;
+  fill: var(--mudo);
+}
+.progresso__delta {
+  font-size: 18px;
+}
 .progresso__mira {
   stroke: var(--trilho);
   stroke-width: 1;

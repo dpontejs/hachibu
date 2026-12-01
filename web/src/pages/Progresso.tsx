@@ -7,6 +7,9 @@ import { decimal } from "../formato";
  * (validado com o validador de paleta da skill dataviz contra o card #1b1e27). Os números ficam na cor do texto. */
 const COR_PESO = "#34a96a";
 
+/** O gráfico e a lista mostram as mesmas pesagens (a lista é a versão em texto do gráfico). */
+const PONTOS_GRAFICO = 16;
+
 const diaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const comSinal = (n: number) => (n > 0 ? `+${decimal(n)}` : n < 0 ? `−${decimal(-n)}` : decimal(0));
 
@@ -76,13 +79,28 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
   }
 
   async function atualizarPerfil(peso: number) {
+    // Salvar o Perfil recalcula a meta pela fórmula: um ajuste aprovado com o coach não some calado.
+    if (
+      dados.origem_metas === "coach" &&
+      !window.confirm(
+        `Suas metas vêm de um ajuste feito com o coach. Atualizar o peso recalcula pela fórmula e esse ajuste deixa de valer. Continuar?`,
+      )
+    )
+      return;
     setAtualizando(true);
     setAviso(null);
     try {
       const atual = await api.getPerfil();
-      if (!atual) return;
+      if (!atual) {
+        setAviso("Complete o Perfil antes.");
+        return;
+      }
       await api.putPerfil({ ...atual.perfil, peso_kg: peso });
-      setAviso(`Metas recalculadas com ${decimal(peso)} kg.`);
+      setAviso(
+        dados.origem_metas === "profissional"
+          ? `Peso do Perfil atualizado para ${decimal(peso)} kg. A meta do seu nutricionista continua valendo.`
+          : `Metas recalculadas com ${decimal(peso)} kg.`,
+      );
       await aoMudar();
     } catch (e) {
       setAviso(mensagemDeErro(e));
@@ -108,17 +126,25 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
         PESO
       </h2>
       {atual === null ? (
-        <p className="mudo">Registre seu peso para acompanhar a tendência. Uma vez por semana, pela manhã, já basta.</p>
+        <p className="mudo">
+          {dados.ultima_data
+            ? `Sua última pesagem foi em ${diaMes(dados.ultima_data)}. Registre a de hoje para ver o peso atual.`
+            : "Registre seu peso para acompanhar a tendência. Uma vez por semana, pela manhã, já basta."}
+        </p>
       ) : (
         <>
-          <p className="progresso__atual">
+          <p className="progresso__atual" aria-label={`Peso atual: ${decimal(atual)} kg`}>
             <span className="vt progresso__numero">{decimal(atual)}</span>
             <span className="vt mudo"> kg</span>
           </p>
           <p className="mudo progresso__variacao">
-            {variacao === null
-              ? "A tendência aparece com pesagens separadas por pelo menos uma semana."
-              : `${comSinal(variacao)} kg/semana nas últimas semanas`}
+            {variacao === null ? (
+              "A tendência aparece com 3 pesagens, ou 2 com duas semanas de intervalo."
+            ) : (
+              <>
+                <span className="vt progresso__delta">{comSinal(variacao)}</span> kg/semana nas últimas semanas
+              </>
+            )}
           </p>
         </>
       )}
@@ -129,7 +155,9 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
             kg): as metas foram calculadas com ele.
           </p>
           <button type="button" className="botao" disabled={atualizando} onClick={() => void atualizarPerfil(atual)}>
-            Atualizar metas com {decimal(atual)} kg
+            {dados.origem_metas === "profissional"
+              ? `Atualizar peso do Perfil para ${decimal(atual)} kg`
+              : `Atualizar metas com ${decimal(atual)} kg`}
           </button>
         </div>
       )}
@@ -169,7 +197,7 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
       </form>
       {dados.pesagens.length > 0 && (
         <ul className="progresso__lista" aria-label="Pesagens">
-          {dados.pesagens.slice(0, 12).map((p) => (
+          {dados.pesagens.slice(0, PONTOS_GRAFICO).map((p) => (
             <li key={p.id}>
               <span className="vt">{diaMes(p.data)}</span>
               <span className="vt">{decimal(p.peso_kg)} kg</span>
@@ -191,11 +219,11 @@ function CardPeso({ dados, aoMudar }: { dados: ResumoPeso; aoMudar: () => Promis
 
 /** Linha do peso ao longo do tempo: pontos nas pesagens, toque ou mouse mostra a mais próxima. */
 function GraficoPeso({ pesagens }: { pesagens: Pesagem[] }) {
-  const pontos = [...pesagens].reverse().slice(-16); // as 16 mais recentes, da mais antiga para a mais nova
+  const pontos = [...pesagens].reverse().slice(-PONTOS_GRAFICO); // as mais recentes, da mais antiga à mais nova
   const [sel, setSel] = useState<number | null>(null);
   const L = 320;
   const A = 120;
-  const M = { e: 8, d: 8, c: 12, b: 12 };
+  const M = { e: 40, d: 8, c: 12, b: 12 }; // margem esquerda: a escala fica fora da área dos pontos
   const tempo = pontos.map((p) => Date.parse(p.data));
   const t0 = Math.min(...tempo);
   const t1 = Math.max(...tempo);
@@ -221,7 +249,7 @@ function GraficoPeso({ pesagens }: { pesagens: Pesagem[] }) {
   const atual = sel ?? pontos.length - 1;
   return (
     <figure className="progresso__grafico">
-      <p className="mudo progresso__leitura" aria-live="polite">
+      <p className="mudo progresso__leitura">
         {diaMes(pontos[atual].data)} · <span className="vt">{decimal(pontos[atual].peso_kg)} kg</span>
       </p>
       <svg
@@ -232,8 +260,13 @@ function GraficoPeso({ pesagens }: { pesagens: Pesagem[] }) {
         onPointerDown={mover}
         onPointerLeave={() => setSel(null)}
       >
-        {[minimo + 0.5, maximo - 0.5].map((kg) => (
-          <line key={kg} x1={M.e} x2={L - M.d} y1={y(kg)} y2={y(kg)} className="progresso__grade" />
+        {[...new Set([minimo + 0.5, maximo - 0.5])].map((kg) => (
+          <g key={kg}>
+            <line x1={M.e} x2={L - M.d} y1={y(kg)} y2={y(kg)} className="progresso__grade" />
+            <text x={M.e - 8} y={y(kg) + 4} textAnchor="end" className="progresso__escala">
+              {decimal(kg)}
+            </text>
+          </g>
         ))}
         <line x1={xs[atual]} x2={xs[atual]} y1={M.c} y2={A - M.b} className="progresso__mira" />
         <path d={caminho} fill="none" stroke={COR_PESO} strokeWidth={2} strokeLinejoin="round" />

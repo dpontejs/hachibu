@@ -456,13 +456,18 @@ def registrar_peso(
     db, user_id: int, agora: datetime, peso_kg: float, data: str | None = None, fuso: str = FUSO_PADRAO
 ) -> dict:
     """Grava a pesagem que o aluno contou e devolve a tendência (atual, variação por semana e se o peso do
-    Perfil ficou desatualizado: aí ofereça atualizar as metas, nunca atualize sozinho)."""
+    Perfil ficou desatualizado)."""
+    _perfil(db, user_id)
     dia = hoje(fuso, agora)
     try:
-        dados = peso.PesoIn(peso_kg=peso_kg, data=date.fromisoformat(data) if data else None)
+        quando = date.fromisoformat(data) if data else None
+    except ValueError:
+        raise ErroFerramenta("pesagem recusada: a data precisa estar no formato AAAA-MM-DD") from None
+    try:
+        dados = peso.PesoIn(peso_kg=peso_kg, data=quando)
         pesagem = peso.registrar_peso(db, user_id, dia, dados)
     except ValidationError:
-        raise ErroFerramenta("o peso precisa ser de 30 a 250 kg e a data no formato AAAA-MM-DD") from None
+        raise ErroFerramenta("o peso precisa ser de 30 a 250 kg") from None
     except ValueError as e:
         raise ErroFerramenta(f"pesagem recusada: {e}") from None
     resumo = peso.ler_pesos(db, user_id, dia)

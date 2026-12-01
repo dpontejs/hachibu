@@ -1,11 +1,11 @@
 """Pesagens e a tendência do peso.
 
 O peso do dia oscila 1 a 2 kg com água e sal: o que importa é a tendência. Ela funciona com pesagem
-semanal: o "atual" é a média dos últimos 7 dias (ou a última pesagem) e a variação por semana é a
-inclinação de uma regressão linear sobre as pesagens das últimas 8 semanas.
+semanal: o "atual" é a média dos últimos 7 dias (ou a última pesagem, se tiver até 28 dias) e a variação
+por semana é a inclinação de uma regressão linear sobre as pesagens das últimas 8 semanas.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,13 +13,17 @@ from pydantic import BaseModel, ConfigDict, Field
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje as data_de_hoje  # o mesmo relógio do diário (fuso do app)
-from hachibu.perfil import ler_perfil
+from hachibu.perfil import ler_metas, ler_perfil
 
 router = APIRouter(prefix="/api")
 
 JANELA_ATUAL_DIAS = 7
 JANELA_TENDENCIA_DIAS = 56
-MIN_INTERVALO_TENDENCIA_DIAS = 7  # pesagens em dias seguidos não dizem nada sobre a semana
+# Com 2 pesagens a uma semana, a "tendência" é quase só o ruído do dia: 3 pesagens, ou 2 semanas de intervalo.
+MIN_PESAGENS_TENDENCIA = 3
+MIN_INTERVALO_TENDENCIA_DIAS = 14
+# Uma pesagem mais velha que isso não é "o peso de agora" (nem motivo para mexer no Perfil).
+VALIDADE_ATUAL_DIAS = 28
 DIAS_PARA_TRAS = 365
 # A partir de quanto o peso do Perfil (e as metas) ficam desatualizados: abaixo disso é oscilação.
 AFASTAMENTO_PERFIL_KG = 2.0
@@ -35,17 +39,23 @@ def _dias(d: str, hoje: date) -> int:
     return (hoje - date.fromisoformat(d)).days
 
 
-def resumo_peso(pesagens: list[dict], hoje: date, peso_perfil: float) -> dict:
+def resumo_peso(pesagens: list[dict], hoje: date, peso_perfil: float, origem_metas: str = "formula") -> dict:
     """`pesagens`: dicts com data (ISO) e peso_kg, em qualquer ordem."""
     ordenadas = sorted(pesagens, key=lambda p: p["data"])
     atual = None
     if ordenadas:
         recentes = [p["peso_kg"] for p in ordenadas if _dias(p["data"], hoje) < JANELA_ATUAL_DIAS]
-        atual = round(sum(recentes) / len(recentes), 1) if recentes else ordenadas[-1]["peso_kg"]
+        if recentes:
+            atual = round(sum(recentes) / len(recentes), 1)
+        elif _dias(ordenadas[-1]["data"], hoje) <= VALIDADE_ATUAL_DIAS:
+            atual = ordenadas[-1]["peso_kg"]
     janela = [p for p in ordenadas if _dias(p["data"], hoje) < JANELA_TENDENCIA_DIAS]
     variacao = None
-    if len(janela) >= 2 and _dias(janela[0]["data"], hoje) - _dias(janela[-1]["data"], hoje) >= (
-        MIN_INTERVALO_TENDENCIA_DIAS
+    intervalo = _dias(janela[0]["data"], hoje) - _dias(janela[-1]["data"], hoje) if janela else 0
+    if (
+        len(janela) >= 2
+        and intervalo >= 7
+        and (len(janela) >= MIN_PESAGENS_TENDENCIA or intervalo >= MIN_INTERVALO_TENDENCIA_DIAS)
     ):
         xs = [-_dias(p["data"], hoje) for p in janela]
         ys = [p["peso_kg"] for p in janela]
@@ -56,9 +66,13 @@ def resumo_peso(pesagens: list[dict], hoje: date, peso_perfil: float) -> dict:
         variacao = round(inclinacao * 7, 2)  # kg por semana
     return {
         "atual_kg": atual,
+        "ultima_data": ordenadas[-1]["data"] if ordenadas else None,
         "variacao_semanal_kg": variacao,
         "peso_perfil": peso_perfil,
         "atualizar_perfil": atual is not None and abs(atual - peso_perfil) >= AFASTAMENTO_PERFIL_KG,
+        # A tela avisa antes: atualizar o Perfil recalcula a meta pela fórmula (some o ajuste do coach;
+        # a do nutricionista continua valendo).
+        "origem_metas": origem_metas,
     }
 
 
@@ -70,17 +84,17 @@ def _perfil(db, user_id: int):
 
 
 def registrar_peso(db, user_id: int, hoje: date, dados: PesoIn) -> dict:
-    """Grava a pesagem do dia (ou corrige a desse dia). Hoje ou até um ano atrás; até 1 dia à frente, pelo
-    fuso do aparelho."""
+    """Grava a pesagem do dia (ou corrige a desse dia). Hoje ou até um ano atrás; até 1 dia à frente (folga
+    para quem pesa perto da meia-noite em outro fuso)."""
     _perfil(db, user_id)
     dia = dados.data or hoje
     if dia > hoje + timedelta(days=1) or dia < hoje - timedelta(days=DIAS_PARA_TRAS):
         raise ValueError("a data da pesagem precisa ser de hoje ou de até um ano atrás")
     row = db.execute(
         "INSERT INTO pesagens (user_id, data, peso_kg, criado_em) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(user_id, data) DO UPDATE SET peso_kg = excluded.peso_kg, criado_em = excluded.criado_em "
+        "ON CONFLICT(user_id, data) DO UPDATE SET peso_kg = excluded.peso_kg "
         "RETURNING id, data, peso_kg",
-        (user_id, dia.isoformat(), round(dados.peso_kg, 1), datetime.now().isoformat()),
+        (user_id, dia.isoformat(), round(dados.peso_kg, 1), datetime.now(UTC).isoformat()),
     ).fetchone()
     return dict(row)
 
@@ -94,7 +108,9 @@ def ler_pesos(db, user_id: int, hoje: date) -> dict:
             (user_id, (hoje - timedelta(days=DIAS_PARA_TRAS)).isoformat()),
         )
     ]
-    return {"pesagens": pesagens, **resumo_peso(pesagens, hoje, perfil.peso_kg)}
+    metas = ler_metas(db, user_id)
+    origem = metas.origem if metas else "formula"
+    return {"pesagens": pesagens, **resumo_peso(pesagens, hoje, perfil.peso_kg, origem)}
 
 
 def _hoje(request: Request) -> date:

@@ -59,6 +59,26 @@ def test_tendencia_semanal_por_regressao():
     assert r["atual_kg"] == pytest.approx(pesos[0][1] - 0.0, abs=0.3)
 
 
+def test_pesagem_velha_nao_vira_atual_nem_puxa_o_perfil():
+    hoje = date(2026, 12, 1)
+    velha = [{"data": (hoje - timedelta(days=90)).isoformat(), "peso_kg": 85.0}]
+    r = resumo_peso(velha, hoje, peso_perfil=80)
+    assert r["atual_kg"] is None and r["atualizar_perfil"] is False
+    assert r["ultima_data"] == velha[0]["data"]
+
+
+def test_tendencia_precisa_de_3_pesagens_ou_2_semanas():
+    hoje = date(2026, 12, 1)
+    # Duas pesagens a uma semana: a diferença é quase só o ruído do dia (água, sal).
+    duas = [
+        {"data": hoje.isoformat(), "peso_kg": 78.0},
+        {"data": (hoje - timedelta(days=7)).isoformat(), "peso_kg": 79.8},
+    ]
+    assert resumo_peso(duas, hoje, peso_perfil=80)["variacao_semanal_kg"] is None
+    tres = duas + [{"data": (hoje - timedelta(days=14)).isoformat(), "peso_kg": 80.0}]
+    assert resumo_peso(tres, hoje, peso_perfil=80)["variacao_semanal_kg"] is not None
+
+
 def test_sem_dados_suficientes_nao_inventa_tendencia():
     hoje = date(2026, 12, 1)
     assert resumo_peso([], hoje, peso_perfil=80)["variacao_semanal_kg"] is None
@@ -77,6 +97,21 @@ def test_avisa_quando_o_peso_se_afasta_do_perfil(aluno):
     _pesar(aluno, 77.6)  # corrige a de hoje: atual ~77,6, 2,4 kg abaixo do Perfil (80)
     resumo = aluno.get("/api/pesos").json()
     assert resumo["atualizar_perfil"] is True and resumo["peso_perfil"] == BASE["peso_kg"]
+    # A tela precisa saber de onde vêm as metas: um ajuste do coach ou do nutricionista não some calado.
+    assert resumo["origem_metas"] == "formula"
+
+
+def test_corrigir_a_pesagem_nao_muda_quando_ela_foi_criada(aluno, settings):
+    from hachibu.db import connect
+
+    _pesar(aluno, 79.4)
+    db = connect(settings.db_path)
+    antes = db.execute("SELECT criado_em FROM pesagens").fetchone()["criado_em"]
+    _pesar(aluno, 79.1)
+    depois = db.execute("SELECT criado_em, peso_kg FROM pesagens").fetchone()
+    db.close()
+    assert depois["criado_em"] == antes and depois["peso_kg"] == 79.1
+    assert antes.endswith("+00:00")  # com fuso (UTC), como o resto do app
 
 
 def test_sem_perfil_pede_o_perfil(make_user):
@@ -97,4 +132,19 @@ def test_coach_registra_peso_e_le_a_tendencia(settings, aluno):
 
     with pytest.raises(ErroFerramenta, match="30 a 250"):
         f.registrar_peso(db, 1, agora, 400)
+    with pytest.raises(ErroFerramenta, match="AAAA-MM-DD"):
+        f.registrar_peso(db, 1, agora, 78, data="ontem")
+    db.close()
+
+
+def test_coach_sem_perfil_pede_o_perfil(settings, make_user):
+    from datetime import UTC, datetime
+
+    from hachibu.coach import ferramentas as f
+    from hachibu.db import connect
+
+    make_user()
+    db = connect(settings.db_path)
+    with pytest.raises(f.ErroFerramenta, match="Perfil"):
+        f.registrar_peso(db, 1, datetime.now(UTC), 78)
     db.close()

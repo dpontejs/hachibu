@@ -212,7 +212,8 @@ def criar_tools(
     def registrar_peso(peso_kg: float, data: str | None = None) -> str:
         """Registra o peso que o aluno CONTOU (kg; data AAAA-MM-DD, vazio = hoje). Devolve a tendência:
         peso atual (média recente), variação por semana e atualizar_perfil. Se atualizar_perfil vier true,
-        ofereça atualizar o peso do Perfil e as metas; não faça isso sozinho."""
+        diga que o peso se afastou do Perfil e indique o botão "Atualizar metas" na tela Progresso (é o
+        aluno quem atualiza; não use ajustar_metas para isso)."""
         return rodar(f.registrar_peso, agora(), peso_kg, data, fuso=fuso)
 
     @tool
