@@ -53,21 +53,45 @@ export default function Hoje() {
   /** Último registro de água, para desfazer por alguns segundos. */
   const [ultimoAgua, setUltimoAgua] = useState<{ id: number; ml: number } | null>(null);
   const timerDesfazer = useRef<number | undefined>(undefined);
+  const botaoDesfazer = useRef<HTMLButtonElement>(null);
+  const botaoOutro = useRef<HTMLButtonElement>(null);
+  const campoMl = useRef<HTMLInputElement>(null);
   const [aguaManual, setAguaManual] = useState(false);
   const [mlTexto, setMlTexto] = useState("");
   const [erroMl, setErroMl] = useState<string | null>(null);
   useEffect(() => () => window.clearTimeout(timerDesfazer.current), []);
+  // O "desfazer" acabou de aparecer: o foco vai para ele (o botão que o aluno tocou pode ter sumido). Só depois
+  // do envio: durante ele o botão está desativado, e o navegador ignora foco em botão desativado.
+  const focarDesfazer = useRef(false);
+  useEffect(() => {
+    if (ultimoAgua && !bebendo && focarDesfazer.current) {
+      focarDesfazer.current = false;
+      botaoDesfazer.current?.focus();
+    }
+  }, [ultimoAgua, bebendo]);
 
-  async function beber(ml: number) {
+  function esconderDesfazer() {
+    window.clearTimeout(timerDesfazer.current);
+    // Se o foco estava no "desfazer", ele volta para o "outro" em vez de cair no fim da página.
+    if (document.activeElement === botaoDesfazer.current) botaoOutro.current?.focus();
+    setUltimoAgua(null);
+  }
+
+  /** Registra; devolve a mensagem de erro (ou null), para o campo manual mostrá-la junto dele. */
+  async function beber(ml: number): Promise<string | null> {
     setBebendo(true);
     try {
       const { id } = await api.addAgua(ml);
-      setUltimoAgua({ id, ml });
       window.clearTimeout(timerDesfazer.current);
-      timerDesfazer.current = window.setTimeout(() => setUltimoAgua(null), DESFAZER_MS);
+      focarDesfazer.current = true;
+      setUltimoAgua({ id, ml });
+      timerDesfazer.current = window.setTimeout(esconderDesfazer, DESFAZER_MS);
       await carregar();
+      return null;
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      const msg = mensagemDeErro(e);
+      setErro(msg);
+      return msg;
     } finally {
       setBebendo(false);
     }
@@ -75,13 +99,20 @@ export default function Hoje() {
 
   async function beberManual(ev: FormEvent) {
     ev.preventDefault();
-    const ml = Number(mlTexto);
-    if (!Number.isInteger(ml) || ml < 1 || ml > 2000) {
-      setErroMl("Entre 1 e 2000 ml.");
+    const texto = mlTexto.trim();
+    const ml = Number(texto);
+    // Texto e não type="number": vírgula ou decimal ganham mensagem, em vez de um botão travado sem motivo.
+    if (!/^\d+$/.test(texto) || ml < 1 || ml > 2000) {
+      setErroMl("Use um número inteiro de 1 a 2000 ml.");
+      campoMl.current?.focus();
       return;
     }
     setErroMl(null);
-    await beber(ml);
+    const falha = await beber(ml);
+    if (falha) {
+      setErroMl(falha); // o valor digitado fica, para tentar de novo
+      return;
+    }
     setMlTexto("");
     setAguaManual(false);
   }
@@ -91,11 +122,13 @@ export default function Hoje() {
     setBebendo(true);
     try {
       await api.desfazerAgua(ultimoAgua.id);
-      window.clearTimeout(timerDesfazer.current);
-      setUltimoAgua(null);
+      esconderDesfazer();
       await carregar();
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      if (e instanceof ApiError && e.status === 404) {
+        esconderDesfazer(); // já não existe (outra aba?): o botão sai e o dia recarrega
+        await carregar();
+      } else setErro(mensagemDeErro(e));
     } finally {
       setBebendo(false);
     }
@@ -206,6 +239,7 @@ export default function Hoje() {
             +500 ml
           </button>
           <button
+            ref={botaoOutro}
             type="button"
             className="botao-agua"
             aria-expanded={aguaManual}
@@ -223,11 +257,13 @@ export default function Hoje() {
             <label className="campo campo--num">
               <span className="campo__caixa">
                 <input
-                  type="number"
+                  ref={campoMl}
+                  type="text"
                   aria-label="Quantos ml"
                   inputMode="numeric"
-                  min={1}
-                  max={2000}
+                  pattern="[0-9]*"
+                  placeholder="1 a 2000"
+                  autoComplete="off"
                   autoFocus
                   value={mlTexto}
                   onChange={(e) => {
@@ -242,7 +278,7 @@ export default function Hoje() {
                 </span>
               </span>
               {erroMl && (
-                <span className="campo__erro" id="erro-agua">
+                <span className="campo__erro" id="erro-agua" role="alert">
                   {erroMl}
                 </span>
               )}
@@ -252,11 +288,23 @@ export default function Hoje() {
             </button>
           </form>
         )}
-        {ultimoAgua && (
-          <button type="button" className="link-acento agua__desfazer" disabled={bebendo} onClick={desfazerAgua}>
-            desfazer +{ultimoAgua.ml} ml
-          </button>
-        )}
+        <div role="status" className="agua__status">
+          {ultimoAgua && (
+            <>
+              <span className="mudo">+{ultimoAgua.ml} ml registrados</span>
+              <button
+                ref={botaoDesfazer}
+                type="button"
+                className="link-acento agua__desfazer"
+                aria-label={`desfazer +${ultimoAgua.ml} ml`}
+                disabled={bebendo}
+                onClick={desfazerAgua}
+              >
+                desfazer
+              </button>
+            </>
+          )}
+        </div>
       </section>
 
       <section className="refeicoes" aria-labelledby="refeicoes-titulo">

@@ -190,7 +190,7 @@ describe("Hoje", () => {
       const user = userEvent.setup();
       renderHoje();
       await user.click(await screen.findByRole("button", { name: /^outro$/i }));
-      await user.type(screen.getByRole("spinbutton", { name: /quantos ml/i }), "330");
+      await user.type(screen.getByRole("textbox", { name: /quantos ml/i }), "330");
       await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
       await waitFor(() => expect(chamadas.some((c) => c.method === "POST")).toBe(true));
       expect(chamadas.find((c) => c.method === "POST")!.body).toEqual({ ml: 330 });
@@ -202,11 +202,60 @@ describe("Hoje", () => {
       const user = userEvent.setup();
       renderHoje();
       await user.click(await screen.findByRole("button", { name: /^outro$/i }));
-      const campo = screen.getByRole("spinbutton", { name: /quantos ml/i });
+      const campo = screen.getByRole("textbox", { name: /quantos ml/i });
       await user.type(campo, "3300");
       await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
-      expect(campo).toHaveAccessibleDescription("Entre 1 e 2000 ml.");
+      expect(campo).toHaveAccessibleDescription(/inteiro de 1 a 2000 ml/i);
+      expect(screen.getByRole("alert")).toHaveTextContent(/inteiro de 1 a 2000 ml/i);
+      await user.clear(campo);
+      await user.type(campo, "330,5"); // vírgula do teclado pt-BR: mensagem clara, não um botão travado
+      await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
+      expect(screen.getByRole("alert")).toHaveTextContent(/inteiro de 1 a 2000 ml/i);
       expect(chamadas.some((c) => c.method === "POST")).toBe(false);
+    });
+
+    it("falha de rede mantém o valor digitado e mostra o erro no campo", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
+          String(url) === "/api/agua" && init?.method === "POST" ? json({ detail: "x" }, 500) : json(HOJE),
+        ),
+      );
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: /^outro$/i }));
+      const campo = screen.getByRole("textbox", { name: /quantos ml/i });
+      await user.type(campo, "330");
+      await user.click(screen.getByRole("button", { name: /^adicionar$/i }));
+      await waitFor(() => expect(campo).toHaveAttribute("aria-invalid", "true"));
+      expect(campo).toHaveValue("330");
+    });
+
+    it("depois de registrar, anuncia e foca o desfazer", async () => {
+      servidorAgua();
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: "+250 ml" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("+250 ml registrados");
+      const desfazer = screen.getByRole("button", { name: /desfazer \+250 ml/i });
+      await waitFor(() => expect(desfazer).toBeEnabled());
+      expect(desfazer).toHaveFocus();
+    });
+
+    it("desfazer de um registro que já sumiu tira o botão", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+          if (String(url) === "/api/agua" && init?.method === "POST") return json({ id: 9 }, 201);
+          if (String(url) === "/api/agua/9") return json({ detail: "agua_inexistente" }, 404);
+          return json(HOJE);
+        }),
+      );
+      const user = userEvent.setup();
+      renderHoje();
+      await user.click(await screen.findByRole("button", { name: "+250 ml" }));
+      await user.click(await screen.findByRole("button", { name: /desfazer/i }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument());
     });
 
     it("desfazer apaga o último registro", async () => {

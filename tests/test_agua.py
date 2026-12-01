@@ -32,3 +32,8 @@ def test_quantidade_manual_fora_da_faixa(make_user):
     for ml in (0, 2001, -50):
         assert c.post("/api/agua", json={"ml": ml}).status_code == 422
     assert c.post("/api/agua", json={"ml": 330}).status_code == 201
+
+
+def test_desfazer_exige_login_e_ml_inteiro(client, make_user):
+    assert client.delete("/api/agua/1").status_code == 401
+    assert _aluno(make_user).post("/api/agua", json={"ml": 330.5}).status_code == 422
