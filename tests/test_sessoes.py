@@ -222,3 +222,49 @@ def test_dia_sem_musculacao_nao_vira_sessao(settings, aluno):
     db.close()
     r = aluno.post("/api/sessoes", json={"plano_dia": 2})
     assert (r.status_code, r.json()["detail"]) == (422, "dia_sem_musculacao")
+
+
+def test_trocar_com_series_feitas_mantem_as_feitas_e_o_novo_entra_abaixo(com_plano):
+    s = iniciar(com_plano, plano_dia=0)
+    antes = s["exercicios"]
+    planejadas = antes[0]["series_planejadas"]
+    serie(com_plano, s["id"], 0, 0, 40, 10)
+    serie(com_plano, s["id"], 0, 1, 40, 9)
+    serie(com_plano, s["id"], 1, 0, 50, 8)  # o exercício seguinte já tinha uma série
+    r = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "supino_maquina"})
+    ex = r.json()["exercicios"]
+    # O supino fica com o que foi feito; a máquina entra logo abaixo com as séries que faltam.
+    assert [e["exercicio_id"] for e in ex[:3]] == ["supino_reto", "supino_maquina", antes[1]["exercicio_id"]]
+    assert ex[0]["series_planejadas"] == 2 and len(ex[0]["feitas"]) == 2
+    assert ex[1]["series_planejadas"] == max(planejadas - 2, 1) and ex[1]["feitas"] == []
+    assert (ex[1]["reps_min"], ex[1]["reps_max"]) == (antes[0]["reps_min"], antes[0]["reps_max"])
+    # A série do exercício seguinte acompanhou a nova posição dele.
+    assert ex[2]["feitas"] == [{"ordem": 0, "carga_kg": 50, "reps": 8}]
+    assert len(ex) == len(antes) + 1
+
+
+def test_trocar_com_series_feitas_respeita_o_limite_de_exercicios(com_plano):
+    s = iniciar(com_plano)
+    for _ in range(41):
+        com_plano.post(f"/api/sessoes/{s['id']}/exercicios", json={"exercicio_id": "rosca_direta"})
+    serie(com_plano, s["id"], 0, 0, 10, 10)
+    r = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "rosca_halteres"})
+    assert r.status_code == 422
+
+
+def test_repetir_a_mesma_troca_nao_duplica_o_exercicio_novo(com_plano):
+    # Clique duplo ou retry por rede ruim na academia: PUT é idempotente.
+    s = iniciar(com_plano, plano_dia=0)
+    serie(com_plano, s["id"], 0, 0, 40, 10)
+    url = f"/api/sessoes/{s['id']}/exercicios/0"
+    primeira = com_plano.put(url, json={"exercicio_id": "supino_maquina"}).json()["exercicios"]
+    segunda = com_plano.put(url, json={"exercicio_id": "supino_maquina"}).json()["exercicios"]
+    assert segunda == primeira
+
+
+def test_series_feitas_com_lacuna_mantem_a_posicao(com_plano):
+    s = iniciar(com_plano, plano_dia=0)
+    serie(com_plano, s["id"], 0, 0, 40, 10)
+    serie(com_plano, s["id"], 0, 2, 40, 8)  # pulou a segunda
+    ex = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "supino_maquina"}).json()
+    assert ex["exercicios"][0]["series_planejadas"] == 3

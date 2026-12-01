@@ -235,18 +235,17 @@ def obter(id_: int, user_id: UserId, db: Db) -> dict:
 @router.put("/sessoes/{id_}/series")
 def marcar_serie(id_: int, dados: SerieIn, user_id: UserId, db: Db) -> dict:
     sessao = _sessao(db, user_id, id_, escrita=True)
-    ex = db.execute(
-        "SELECT exercicio_id FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?",
-        (id_, dados.ordem_exercicio),
-    ).fetchone()
-    if ex is None:
-        raise HTTPException(404, "exercicio_inexistente_na_sessao")
-    db.execute(
+    # Uma instrução só: o exercicio_id vem da mesma leitura da posição (uma troca no meio não o desalinha).
+    cur = db.execute(
         "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, feita_em) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sessao_id, ordem_exercicio, ordem) DO UPDATE SET "
+        "SELECT sessao_id, ordem, ?, exercicio_id, ?, ?, ? FROM sessao_exercicios "
+        "WHERE sessao_id = ? AND ordem = ? "
+        "ON CONFLICT(sessao_id, ordem_exercicio, ordem) DO UPDATE SET "
         "carga_kg = excluded.carga_kg, reps = excluded.reps, feita_em = excluded.feita_em",
-        (id_, dados.ordem_exercicio, dados.ordem, ex["exercicio_id"], dados.carga_kg, dados.reps, _agora()),
+        (dados.ordem, dados.carga_kg, dados.reps, _agora(), id_, dados.ordem_exercicio),
     )
+    if cur.rowcount == 0:
+        raise HTTPException(404, "exercicio_inexistente_na_sessao")
     return montar(db, user_id, sessao)
 
 
@@ -288,23 +287,81 @@ def acrescentar_exercicio(id_: int, dados: ExercicioIn, user_id: UserId, db: Db)
 
 @router.put("/sessoes/{id_}/exercicios/{ordem}")
 def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: Db) -> dict:
-    """Troca só neste dia: o plano não muda (para mudar o plano, é com o coach)."""
-    sessao = _sessao(db, user_id, id_, escrita=True)
+    """Troca só neste dia: o plano não muda (para mudar o plano, é com o coach). Séries já feitas não se
+    perdem: com elas, o novo exercício entra abaixo do antigo. Repetir a mesma troca não muda nada."""
     _exercicio_valido(dados.exercicio_id)
-    atual = db.execute(
-        "SELECT exercicio_id FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem)
-    ).fetchone()
-    if atual is not None and atual["exercicio_id"] == dados.exercicio_id:
-        return montar(db, user_id, sessao)  # o mesmo exercício: nada muda, nenhuma série se perde
-    cur = db.execute(
-        "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
-        (dados.exercicio_id, id_, ordem),
-    )
-    if cur.rowcount == 0:
-        raise HTTPException(404, "exercicio_inexistente_na_sessao")
-    # Séries já feitas no exercício antigo saem: elas eram de outro movimento.
-    db.execute("DELETE FROM series WHERE sessao_id = ? AND ordem_exercicio = ?", (id_, ordem))
+    # Tudo numa transação: entre ler e escrever, uma série marcada ou um "finalizar" não pode entrar.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        sessao = _sessao(db, user_id, id_, escrita=True)
+        atual = db.execute(
+            "SELECT * FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem)
+        ).fetchone()
+        if atual is None:
+            raise HTTPException(404, "exercicio_inexistente_na_sessao")
+        feitas = db.execute(
+            "SELECT COUNT(*) AS n, COALESCE(MAX(ordem) + 1, 0) AS ate FROM series "
+            "WHERE sessao_id = ? AND ordem_exercicio = ?",
+            (id_, ordem),
+        ).fetchone()
+        seguinte = db.execute(
+            "SELECT exercicio_id FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem + 1)
+        ).fetchone()
+        ja_trocado = (
+            feitas["n"]
+            and seguinte is not None
+            and seguinte["exercicio_id"] == dados.exercicio_id
+            and atual["series_planejadas"] == feitas["ate"]
+        )
+        if atual["exercicio_id"] == dados.exercicio_id or ja_trocado:
+            pass  # o mesmo exercício, ou a mesma troca repetida (clique duplo, retry): nada muda
+        elif feitas["n"] == 0:
+            db.execute(
+                "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
+                (dados.exercicio_id, id_, ordem),
+            )
+        else:
+            _dividir(db, id_, ordem, atual, feitas["ate"], dados.exercicio_id)
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
     return montar(db, user_id, sessao)
+
+
+def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
+    """Já havia séries feitas: elas foram de verdade e ficam no exercício antigo (com o histórico de carga
+    dele). O novo entra logo abaixo com as séries que faltam; os seguintes descem uma posição."""
+    total = db.execute("SELECT COUNT(*) AS n FROM sessao_exercicios WHERE sessao_id = ?", (id_,)).fetchone()[
+        "n"
+    ]
+    if total > 40:
+        raise HTTPException(422, "exercicios_demais")
+    # Em dois passos (negativo e de volta): somar 1 direto colidiria com a chave (sessao_id, ordem).
+    for tabela, coluna in (("sessao_exercicios", "ordem"), ("series", "ordem_exercicio")):
+        db.execute(
+            f"UPDATE {tabela} SET {coluna} = -({coluna} + 1) WHERE sessao_id = ? AND {coluna} > ?",
+            (id_, ordem),
+        )
+        db.execute(f"UPDATE {tabela} SET {coluna} = -{coluna} WHERE sessao_id = ? AND {coluna} < 0", (id_,))
+    # Até a última série feita (com lacuna, a posição dela continua valendo).
+    db.execute(
+        "UPDATE sessao_exercicios SET series_planejadas = ? WHERE sessao_id = ? AND ordem = ?",
+        (ate, id_, ordem),
+    )
+    restantes = max(atual["series_planejadas"] - ate, 1)
+    _inserir_exercicio(
+        db,
+        id_,
+        ordem + 1,
+        ExercicioIn(
+            exercicio_id=novo,
+            series=min(restantes, 10),
+            reps_min=atual["reps_min"],
+            reps_max=atual["reps_max"],
+            descanso_s=atual["descanso_s"],
+        ),
+    )
 
 
 @router.post("/sessoes/{id_}/finalizar")

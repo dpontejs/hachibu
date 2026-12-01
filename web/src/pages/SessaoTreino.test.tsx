@@ -197,6 +197,19 @@ describe("SessaoTreino", () => {
     expect(screen.getByRole("searchbox", { name: /buscar exercício/i })).toHaveFocus();
   });
 
+  it("trocar com séries feitas avisa que elas ficam e o novo entra abaixo", async () => {
+    const feito = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }, { ordem: 1, carga_kg: 30, reps: 9 }] };
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json({ ...SESSAO, exercicios: [feito] });
+      if (u === "/api/exercicios/supino_reto/substitutos") return json([]);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    expect(within(ex).getByText(/as 2 séries feitas ficam neste exercício/i)).toBeInTheDocument();
+  });
+
   it("finalizar mostra o resumo", async () => {
     servidor((u, method) => {
       if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
