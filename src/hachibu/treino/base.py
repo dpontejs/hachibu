@@ -202,6 +202,24 @@ def _proteger_treinos_duros(dias: list[DiaPlano], nivel_corrida: str, maximo_min
 
 def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
     """Rascunho do plano e os pontos em que ele não seguiu a preferência do aluno (para o coach perguntar)."""
+    plano, pontos, _, _ = _gerar(perfil)
+    return plano, pontos
+
+
+def referencia_de_volume(perfil: PerfilIn) -> PlanoIn:
+    """O rascunho com os treinos duros que não couberam em dia livre (longão, intervalado) de volta.
+
+    É a referência do limite de +10% de corrida no primeiro plano: sem ela, o coach não conseguiria devolver o
+    longão que o rascunho deixou como corrida leve (e perguntou).
+    """
+    plano, _, cortados, criar = _gerar(perfil)
+    leves = [d for d in plano.dias if d.corrida and d.corrida.tipo == "leve"]
+    for dia, tipo in zip(reversed(leves), cortados, strict=False):
+        dia.corrida = criar(tipo)
+    return plano
+
+
+def _gerar(perfil: PerfilIn):
     pontos: list[str] = []
     dias_treino = min(perfil.dias_semana, 6)
     nivel_corrida = perfil.nivel_corrida or "iniciante"
@@ -262,9 +280,21 @@ def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
     # As que não couberam nos dias livres vão depois da musculação, espalhadas.
     juntas_dias = {musc_dias[round(i * n_musc / juntas)] for i in range(juntas)} if juntas else set()
     com_corrida = set(sep_dias) | juntas_dias
-    # Intervalado e longão só nos dias livres (no dia da musculação, só leves).
-    duros = [t for t in _tipos_de_corrida(nivel_corrida, n_corrida, separadas == 0) if t != "leve"]
-    duros = duros[len(duros) - min(len(duros), separadas) :]
+    # Intervalado e longão só nos dias livres (no dia da musculação, só leves). Os que não couberem viram
+    # pergunta, não corte calado ("depois da musculação" escolhido pelo aluno já diz que serão leves).
+    desejados = (
+        [t for t in _tipos_de_corrida(nivel_corrida, n_corrida, False) if t != "leve"]
+        if modo != "mesmo_dia"
+        else []
+    )
+    duros = desejados[len(desejados) - min(len(desejados), separadas) :]
+    cortados = desejados[: len(desejados) - len(duros)]
+    if cortados:
+        nomes_duros = " e ".join({"longao": "o longão", "intervalado": "o intervalado"}[t] for t in cortados)
+        pontos.append(
+            f"Sem dia livre para isso, deixei {nomes_duros} como corrida leve depois da musculação. "
+            "Quer um longão (ou intervalado) num dia sem musculação pesada de perna?"
+        )
     tipo_do_dia = dict(zip(sep_dias, ["leve"] * (separadas - len(duros)) + duros, strict=True))
     for p in posicoes:
         dia = dias[p]
@@ -309,7 +339,7 @@ def gerar_plano_base(perfil: PerfilIn) -> tuple[PlanoIn, list[str]]:
             "Prefere descanso total nesse dia?"
         )
     _proteger_treinos_duros(dias, nivel_corrida, maximo_corrida)
-    return PlanoIn(dias=dias), pontos
+    return PlanoIn(dias=dias), pontos, cortados, lambda tipo: _corrida(nivel_corrida, tipo, maximo_corrida)
 
 
 def plano_base(perfil: PerfilIn) -> PlanoIn:

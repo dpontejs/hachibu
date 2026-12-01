@@ -604,3 +604,21 @@ def test_rascunho_preenche_o_tempo_da_musculacao(minutos, nivel):
     for dia in plano.dias:
         if dia.exercicios:
             assert minutos_musculacao(dia) >= piso_musculacao(p, 4), (dia.nome, minutos_musculacao(dia))
+
+
+def test_longao_sem_dia_livre_vira_pergunta_e_nao_some_calado():
+    # 7 dias de academia: sem dia livre, as corridas ficam leves depois da musculação, e o rascunho pergunta.
+    p = perfil(dias_semana=7, corridas_semana=3, nivel_corrida="intermediario", corrida_quando="automatico")
+    plano, pontos = gerar_plano_base(p)
+    assert all(d.corrida.tipo == "leve" for d in plano.dias if d.corrida)
+    assert any("longão" in ponto for ponto in pontos)
+
+
+def test_referencia_do_primeiro_plano_conta_o_longao_cortado():
+    from hachibu.treino.base import referencia_de_volume
+    from hachibu.treino.validador import volume_corrida
+
+    p = perfil(dias_semana=7, corridas_semana=3, nivel_corrida="intermediario", corrida_quando="automatico")
+    plano, _ = gerar_plano_base(p)
+    # O coach devolve o longão (40 min) no lugar de uma leve (30 min): cabe no limite de 10%.
+    assert volume_corrida(referencia_de_volume(p), 1) == volume_corrida(plano, 1) + 10

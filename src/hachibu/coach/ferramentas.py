@@ -26,7 +26,7 @@ from hachibu.diario import (
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
-from hachibu.treino.base import gerar_plano_base
+from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
@@ -299,7 +299,7 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
     # Primeiro plano, ou plano anterior sem corrida (o aluno voltou a correr): o volume de corrida não pode
     # passar de 10% acima do rascunho em código. Sem isso, "sem corrida antes" seria "sem limite agora".
     tinha_corrida = anterior is not None and volume_corrida(anterior, 1) > 0
-    referencia = anterior if tinha_corrida else gerar_plano_base(perfil)[0]
+    referencia = anterior if tinha_corrida else referencia_de_volume(perfil)
     erros = sorted(
         {e for s in range(1, 10) for e in validar_plano(plano, perfil, anterior=referencia, semana_corrida=s)}
     )
