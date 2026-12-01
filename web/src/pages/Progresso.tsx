@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, mensagemDeErro, type Pesagem, type ResumoPeso } from "../api";
-import { EVENTO_REGISTRO } from "../coach/abrir";
+import { useNavigate } from "react-router";
+import { api, mensagemDeErro, type GastoReal, type Pesagem, type ResumoPeso } from "../api";
+import { abrirCoachCom, EVENTO_REGISTRO } from "../coach/abrir";
 import { decimal } from "../formato";
 
 /** Cor da série do peso: verde do app escurecido para caber na faixa de luminosidade do fundo escuro
@@ -15,10 +16,13 @@ const comSinal = (n: number) => (n > 0 ? `+${decimal(n)}` : n < 0 ? `−${decima
 
 export default function Progresso() {
   const [dados, setDados] = useState<ResumoPeso | null>(null);
+  const [gasto, setGasto] = useState<GastoReal | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const carregar = useCallback(async () => {
     try {
-      setDados(await api.pesos());
+      const [p, g] = await Promise.all([api.pesos(), api.gastoReal()]);
+      setDados(p);
+      setGasto(g);
       setErro(null);
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -45,7 +49,58 @@ export default function Progresso() {
         </p>
       )}
       {dados && <CardPeso dados={dados} aoMudar={carregar} />}
+      {gasto && <CardGasto g={gasto} />}
     </div>
+  );
+}
+
+const kcal = (n: number) => new Intl.NumberFormat("pt-BR").format(Math.round(n));
+
+/** Gasto medido (comida × peso) ao lado do da fórmula. Ajustar a meta é com o coach, com aprovação. */
+function CardGasto({ g }: { g: GastoReal }) {
+  const navegar = useNavigate();
+  return (
+    <section className="card progresso__gasto" aria-labelledby="gasto-titulo">
+      <h2 id="gasto-titulo" className="rotulo px">
+        GASTO REAL
+      </h2>
+      {g.disponivel && g.gasto_kcal !== undefined ? (
+        <>
+          <p className="progresso__atual" aria-label={`Gasto real: ${kcal(g.gasto_kcal)} kcal por dia`}>
+            <span className="vt progresso__numero">{kcal(g.gasto_kcal)}</span>
+            <span className="vt mudo"> kcal/dia</span>
+          </p>
+          <p className="mudo progresso__variacao">
+            Nos últimos {g.dias} dias você comeu em média <span className="vt">{kcal(g.ingestao_media ?? 0)}</span> kcal
+            e o peso variou <span className="vt">{comSinal(g.variacao_semanal_kg ?? 0)}</span> kg/semana. Pela
+            fórmula: <span className="vt">{kcal(g.formula_kcal ?? 0)}</span> kcal.
+          </p>
+          <button
+            type="button"
+            className="botao"
+            onClick={() =>
+              abrirCoachCom(
+                `Meu gasto real deu ${kcal(g.gasto_kcal ?? 0)} kcal por dia (a fórmula dá ${kcal(g.formula_kcal ?? 0)}). Vale ajustar minha meta?`,
+                navegar,
+              )
+            }
+          >
+            Ajustar com o coach
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="mudo progresso__variacao">
+            Quanto você gasta de verdade, pelo que comeu e pelo que o peso fez. Ainda falta: {g.motivo}
+          </p>
+          {g.formula_kcal !== undefined && (
+            <p className="mudo progresso__variacao">
+              Por enquanto vale a estimativa da fórmula: <span className="vt">{kcal(g.formula_kcal)}</span> kcal/dia.
+            </p>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

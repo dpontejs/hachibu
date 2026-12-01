@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { EVENTO_REGISTRO } from "../coach/abrir";
 import Progresso from "./Progresso";
@@ -44,21 +44,41 @@ function servidor(rotas: (u: string, method: string) => Response | undefined) {
       const u = String(url);
       const method = init?.method ?? "GET";
       chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return rotas(u, method) ?? json({ detail: "x" }, 404);
+      return rotas(u, method) ?? (u === "/api/gasto-real" ? json(SEM_GASTO) : json({ detail: "x" }, 404));
     }),
   );
   return chamadas;
 }
 
+function Destino() {
+  const { search } = useLocation();
+  return <p data-testid="destino">{decodeURIComponent(search)}</p>;
+}
+
 function abrir() {
   const user = userEvent.setup();
   render(
-    <MemoryRouter>
-      <Progresso />
+    <MemoryRouter initialEntries={["/progresso"]}>
+      <Routes>
+        <Route path="/progresso" element={<Progresso />} />
+        <Route path="/coach" element={<Destino />} />
+      </Routes>
     </MemoryRouter>,
   );
   return user;
 }
+
+const SEM_GASTO = { disponivel: false, motivo: "faltam pesagens: 1 de 4, em pelo menos 3 semanas.", formula_kcal: 2692 };
+const COM_GASTO = {
+  disponivel: true,
+  gasto_kcal: 2375,
+  ingestao_media: 2100,
+  variacao_semanal_kg: -0.25,
+  dias_completos: 26,
+  dias: 28,
+  pesagens: 5,
+  formula_kcal: 2692,
+};
 
 describe("Progresso · peso", () => {
   it("sem pesagens convida a registrar e não inventa tendência", async () => {
@@ -170,4 +190,28 @@ describe("Progresso · peso", () => {
     window.dispatchEvent(new Event(EVENTO_REGISTRO));
     expect(await screen.findByLabelText("Peso atual: 78,4 kg")).toBeInTheDocument();
   });
+
+describe("Progresso · gasto real", () => {
+  it("sem dados suficientes, diz o que falta", async () => {
+    servidor((u) => (u === "/api/pesos" ? json(VAZIO) : undefined));
+    abrir();
+    const card = await screen.findByRole("region", { name: /gasto real/i });
+    expect(within(card).getByText(/faltam pesagens: 1 de 4/i)).toBeInTheDocument();
+    expect(within(card).getByText(/2\.692/)).toBeInTheDocument(); // o da fórmula, para comparar
+  });
+
+  it("com dados, mostra o gasto medido, a conta e leva ao coach", async () => {
+    servidor((u) => {
+      if (u === "/api/pesos") return json(COM_DADOS);
+      if (u === "/api/gasto-real") return json(COM_GASTO);
+    });
+    const user = abrir();
+    const card = await screen.findByRole("region", { name: /gasto real/i });
+    expect(await within(card).findByLabelText("Gasto real: 2.375 kcal por dia")).toBeInTheDocument();
+    expect(card).toHaveTextContent(/comeu em média 2\.100 kcal/i);
+    expect(card).toHaveTextContent(/fórmula: 2\.692/i);
+    await user.click(within(card).getByRole("button", { name: /ajustar com o coach/i }));
+    expect(screen.getByTestId("destino")).toHaveTextContent(/gasto real/i);
+  });
+});
 });

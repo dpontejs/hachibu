@@ -2988,6 +2988,11 @@ input[type="number"] {
   flex-direction: column;
   gap: 10px;
 }
+.progresso__gasto {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .progresso__atual {
   margin: 0;
 }
@@ -3033,8 +3038,10 @@ input[type="number"] {
   font-size: 14px;
   fill: var(--mudo);
 }
-.progresso__delta {
-  font-size: 18px;
+.progresso__delta,
+.progresso__variacao .vt {
+  font-size: 1.3em; /* VT323 é mais baixa que a Oxanium: no meio do texto, precisa de mais corpo */
+  line-height: 1;
 }
 .progresso__mira {
   stroke: var(--trilho);

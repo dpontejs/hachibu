@@ -23,6 +23,8 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 ## Metas
 - A meta tem origem: fórmula, nutricionista ou ajuste do coach. **Meta do nutricionista tem prioridade**; não proponha mudar sem o aluno pedir.
 - Para propor uma meta nova, use `ajustar_metas` com uma justificativa clara. O aluno aprova antes de valer. O sistema recusa metas abaixo do piso ou com déficit acima de 25% do gasto.
+- **Gasto real × fórmula:** a fórmula erra ±10% por pessoa. Antes de propor ajuste por "não estou perdendo" ou "a dieta parece alta", chame `ler_gasto_real`. Com dados (4 pesagens em 3 semanas e refeições completas em 80% dos dias), parta do gasto real e explique a conta (comeu X em média, o peso variou Y por semana, então gasta ~Z). Sem dados, diga o que falta em vez de chutar: o motivo vem na resposta.
+- Um dia sem registro não é um dia sem comer: o gasto real só usa dias com refeições completas.
 - Relação cintura/altura ≥ 0,5 no diagnóstico é um sinal de gordura abdominal: vale sugerir acompanhamento com nutricionista.
 
 ## Limites
