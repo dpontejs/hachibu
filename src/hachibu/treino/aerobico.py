@@ -8,6 +8,7 @@ segurança). Qualquer corrida registrada conta, pela tela ou pelo coach.
 
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -56,6 +57,18 @@ class CardioIn(BaseModel):
     data: date | None = None
 
 
+class AtividadeIn(BaseModel):
+    """Outra modalidade feita (jiu-jitsu, futebol, natação...): o mesmo texto livre do plano."""
+
+    # Espaços saem antes de validar: "   " não vira um nome vazio.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    nome: str = Field(min_length=2, max_length=30)
+    duracao_min: float = Field(ge=1, le=300)  # o mesmo limite da corrida e do cardio (e da mensagem do coach)
+    intensidade: Literal["leve", "moderada", "intensa"]
+    plano_dia: int | None = Field(default=None, ge=0, le=6)
+    data: date | None = None
+
+
 def _data(valor: date | None, hoje: date) -> str:
     """Hoje ou até 7 dias antes (esqueci de registrar ontem). Até 1 dia à frente de Brasília: o aparelho
     manda a data dele, e um aparelho em outro fuso pode estar em outro dia."""
@@ -91,6 +104,7 @@ def registro(row) -> dict:
         "distancia_km",
         "esforco",
         "modalidade",
+        "intensidade",
         "iniciada_em",
         "finalizada_em",
     )
@@ -191,9 +205,25 @@ def registrar_cardio(db, user_id: int, hoje: date, dados: CardioIn) -> dict:
     return {"sessao": registro(row)}
 
 
+def registrar_atividade(db, user_id: int, hoje: date, dados: AtividadeIn) -> dict:
+    data = _data(dados.data, hoje)
+    id_ = _inserir(
+        db,
+        user_id,
+        "atividade",
+        dados.nome,
+        data,
+        dados.plano_dia,
+        duracao_min=dados.duracao_min,
+        intensidade=dados.intensidade,
+    )
+    row = db.execute("SELECT * FROM sessoes WHERE id = ?", (id_,)).fetchone()
+    return {"sessao": registro(row)}
+
+
 def apagar_registro(db, user_id: int, row) -> None:
-    """Apaga uma corrida ou um cardio. Corrida do grupo ainda aberto sai da contagem; de um grupo já
-    avaliado, sai só do histórico (a semana decidida não volta atrás)."""
+    """Apaga uma corrida, um cardio ou uma atividade. Corrida do grupo ainda aberto sai da contagem; de um
+    grupo já avaliado, sai só do histórico (a semana decidida não volta atrás)."""
     db.execute("BEGIN IMMEDIATE")
     try:
         if row["tipo"] == "corrida" and row["semana_progressao"] is not None:
@@ -247,3 +277,8 @@ def post_corrida(dados: CorridaIn, request: Request, user_id: UserId, db: Db) ->
 @router.post("/cardios", status_code=201)
 def post_cardio(dados: CardioIn, request: Request, user_id: UserId, db: Db) -> dict:
     return _rota(registrar_cardio, db, user_id, request, dados)
+
+
+@router.post("/atividades", status_code=201)
+def post_atividade(dados: AtividadeIn, request: Request, user_id: UserId, db: Db) -> dict:
+    return _rota(registrar_atividade, db, user_id, request, dados)

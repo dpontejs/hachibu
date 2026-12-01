@@ -273,12 +273,21 @@ def test_aprovar_proposta_velha_nao_desfaz_outra(settings, aluno):
     r = falar(settings, modelo, "troca o supino e o agachamento")
     assert r.pendente is not None
     r = falar(settings, modelo, decisao={"aprovar": True})
-    assert ativo(settings)[0]["versao"] == 2 and r.pendente is not None
-    falar(settings, modelo, decisao={"aprovar": True})
+    assert ativo(settings)[0]["versao"] == 2
+    # Ao retomar, o LangGraph roda de novo as duas chamadas, em paralelo. Se a outra revalida depois de a
+    # primeira gravar a v2, ela já responde "o plano mudou" (sem pausar); se revalida antes, vira o próximo
+    # card, e aprová-lo revalida e responde o mesmo. As duas ordens são corretas: nada desfaz a v2.
+    from hachibu.coach.agente import mensagens_da_thread
+
+    if r.pendente is not None:
+        falar(settings, modelo, decisao={"aprovar": True})
+    assert any("o plano mudou" in m for m in mensagens_da_thread(settings, "t1"))
     meta, gravado = ativo(settings)
-    # A segunda partiu da v1: aplicá-la desfaria a primeira. Nada é gravado; o coach propõe de novo.
+    # A segunda partiu da v1: aplicá-la desfaria a primeira. Só uma das trocas vale, na versão 2.
     assert meta["versao"] == 2
-    assert gravado.dias[0].exercicios[0].exercicio_id == "supino_halteres"
+    trocou_supino = gravado.dias[0].exercicios[0].exercicio_id == "supino_halteres"
+    trocou_perna = gravado.dias[1].exercicios[0].exercicio_id == "leg_press"
+    assert trocou_supino != trocou_perna
 
 
 def test_primeiro_plano_tem_teto_de_corrida(settings, aluno, tools):

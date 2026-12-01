@@ -286,7 +286,7 @@ export interface ResumoSessao {
 
 export interface SessaoFeita {
   id: number;
-  tipo: "musculacao" | "corrida" | "cardio";
+  tipo: "musculacao" | "corrida" | "cardio" | "atividade";
   data: string;
   nome: string;
   plano_dia: number | null;
@@ -296,6 +296,7 @@ export interface SessaoFeita {
   distancia_km?: number | null;
   esforco?: number | null;
   modalidade?: string | null;
+  intensidade?: AtividadeDia["intensidade"] | null;
 }
 
 export type EventoProgressao = "avancou" | "repetiu" | "concluiu" | null;
@@ -634,6 +635,13 @@ export const api = {
     data?: string;
   }) =>
     request<{ sessao: SessaoFeita }>("POST", "/cardios", corpo),
+  registrarAtividade: (corpo: {
+    nome: string;
+    duracao_min: number;
+    intensidade: AtividadeDia["intensidade"];
+    plano_dia?: number;
+    data?: string;
+  }) => request<{ sessao: SessaoFeita }>("POST", "/atividades", corpo),
   apagarRegistro: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   locais: () => request<string[]>("GET", "/locais"),
   /** Trocas na sessão (academia lotada): mesmo movimento primeiro, depois mesmo grupo; no equipamento do perfil. */

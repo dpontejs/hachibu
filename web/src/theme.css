@@ -2920,6 +2920,14 @@ input[type="number"] {
   font-size: 22px;
   cursor: pointer;
 }
+/* Escolha em texto (intensidade da atividade): Oxanium, 3 colunas. */
+.treino__esforco--texto {
+  grid-template-columns: repeat(3, 1fr);
+}
+.treino__esforco--texto .treino__esforco-op {
+  font-family: var(--f-texto);
+  font-size: 15px;
+}
 .treino__esforco-op input {
   position: absolute;
   opacity: 0;
@@ -2941,6 +2949,7 @@ input[type="number"] {
 .treino__registro .treino__livre {
   align-self: flex-start;
   padding-left: 0;
+  min-height: 44px; /* apagar registro e cancelar: alvo de toque */
 }
 .treino__registros {
   list-style: none;

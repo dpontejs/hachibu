@@ -340,6 +340,8 @@ LIMITES_REGISTRO = {
     "duracao_min": "a duração precisa ser de 1 a 300 minutos",
     "distancia_km": "a distância precisa ser maior que 0 e no máximo 100 km",
     "modalidade": "a modalidade precisa ser bicicleta, eliptico, caminhada, escada ou remo",
+    "nome": "o nome da atividade precisa ter de 2 a 30 caracteres (ex.: Jiu-jitsu)",
+    "intensidade": "a intensidade precisa ser leve, moderada ou intensa",
 }
 
 
@@ -382,6 +384,28 @@ def registrar_cardio(
         data,
         modalidade=modalidade,
         duracao_min=duracao_min,
+    )
+
+
+def registrar_atividade(
+    db,
+    user_id: int,
+    agora: datetime,
+    nome: str,
+    duracao_min: float,
+    intensidade: str,
+    data: str | None = None,
+) -> dict:
+    return _registro(
+        aerobico.registrar_atividade,
+        aerobico.AtividadeIn,
+        db,
+        user_id,
+        agora,
+        data,
+        nome=nome,
+        duracao_min=duracao_min,
+        intensidade=intensidade,
     )
 
 
@@ -436,7 +460,8 @@ def treinos_da_semana(db, user_id: int, agora: datetime) -> dict:
     dom = seg + timedelta(days=6)
     feitos = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, "
-        "s.modalidade, COUNT(x.ordem) AS series FROM sessoes s LEFT JOIN series x ON x.sessao_id = s.id "
+        "s.modalidade, s.intensidade, COUNT(x.ordem) AS series FROM sessoes s "
+        "LEFT JOIN series x ON x.sessao_id = s.id "
         "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data BETWEEN ? AND ? "
         "GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, seg.isoformat(), dom.isoformat()),

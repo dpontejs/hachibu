@@ -246,7 +246,7 @@ function RegistroCorrida(props: {
   );
 }
 
-/** Corridas e cardios registrados no dia (pela tela ou pelo coach), com "apagar" para corrigir engano. */
+/** Corridas, cardios e atividades registrados no dia (pela tela ou pelo coach), com "apagar" para corrigir engano. */
 function Registros({ feitas, aoApagar }: { feitas: SessaoFeita[]; aoApagar: (id: number) => void }) {
   if (!feitas.length) return null;
   return (
@@ -262,6 +262,124 @@ function Registros({ feitas, aoApagar }: { feitas: SessaoFeita[]; aoApagar: (id:
         </li>
       ))}
     </ul>
+  );
+}
+
+const INTENSIDADES: [AtividadeDia["intensidade"], string][] = [
+  ["leve", "Leve"],
+  ["moderada", "Moderada"],
+  ["intensa", "Intensa"],
+];
+
+/** Registro da atividade do dia (jiu-jitsu, futebol...): duração e intensidade, as do plano já preenchidas. */
+function RegistroAtividade(props: {
+  a: AtividadeDia;
+  dia: number;
+  feita: SessaoFeita | undefined;
+  aoRegistrar: (s: SessaoFeita) => void;
+  aoApagar: (id: number) => void;
+}) {
+  const { a, dia, feita, aoRegistrar, aoApagar } = props;
+  const [aberto, setAberto] = useState(false);
+  const [duracao, setDuracao] = useState(String(a.duracao_min));
+  const [intensidade, setIntensidade] = useState(a.intensidade);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  if (feita)
+    return (
+      <div className="treino__registro">
+        <p className="treino__feito px">✓ FEITO: {feita.nome.toUpperCase()}</p>
+        <p className="mudo">
+          {minutos(feita.duracao_min ?? 0)}
+          {feita.intensidade ? ` · ${feita.intensidade}` : ""}
+        </p>
+        <button type="button" className="treino__livre" onClick={() => aoApagar(feita.id)}>
+          apagar registro
+        </button>
+      </div>
+    );
+  if (!aberto)
+    return (
+      <button type="button" className="botao treino__registrar" onClick={() => setAberto(true)}>
+        REGISTRAR {a.nome.toUpperCase()}
+      </button>
+    );
+
+  const minutosOk = numero(duracao) >= 1 && numero(duracao) <= 600;
+  async function salvar() {
+    setSalvando(true);
+    setErro(null);
+    try {
+      const r = await api.registrarAtividade({
+        nome: a.nome,
+        duracao_min: numero(duracao),
+        intensidade,
+        plano_dia: dia,
+        data: isoLocal(new Date()),
+      });
+      aoRegistrar(r.sessao);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <form
+      className="treino__registro"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void salvar();
+      }}
+    >
+      <label className="campo campo--num">
+        <span className="campo__rotulo">Minutos de {a.nome.toLowerCase()}</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={duracao}
+          onChange={(e) => setDuracao(e.target.value)}
+          aria-invalid={!minutosOk}
+        />
+      </label>
+      <fieldset className="treino__esforco treino__esforco--texto">
+        <legend className="campo__rotulo">Intensidade</legend>
+        {INTENSIDADES.map(([v, texto]) => (
+          <label
+            key={v}
+            className={intensidade === v ? "treino__esforco-op treino__esforco-op--on" : "treino__esforco-op"}
+          >
+            <input
+              type="radio"
+              name={`intensidade-${dia}`}
+              checked={intensidade === v}
+              onChange={() => setIntensidade(v)}
+            />
+            {texto}
+          </label>
+        ))}
+      </fieldset>
+      <div className="treino__iniciar">
+        <button
+          type="submit"
+          className="botao"
+          disabled={salvando || !minutosOk}
+          aria-label={`Salvar ${a.nome}`}
+        >
+          {salvando ? "SALVANDO…" : "SALVAR"}
+        </button>
+        <button type="button" className="treino__livre" onClick={() => setAberto(false)}>
+          cancelar
+        </button>
+      </div>
+      {erro && (
+        <p className="aviso" role="alert">
+          {erro}
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -417,14 +535,15 @@ export default function Treino() {
         (tipo === undefined || f.tipo === tipo) &&
         (data === undefined || f.data === data),
     );
-  const registroDeHoje = (dia: number, tipo: "corrida" | "cardio") =>
+  const registroDeHoje = (dia: number, tipo: "corrida" | "cardio" | "atividade") =>
     feitas.find((f) => f.tipo === tipo && f.plano_dia === dia && f.data === hojeIso);
   /** O dia da semana ganha ✓ quando tudo o que estava planejado nele foi feito. */
   const diaCompleto = (d: DiaTreino) =>
-    (d.exercicios.length > 0 || d.corrida !== null || Boolean(d.cardio)) &&
+    (d.exercicios.length > 0 || d.corrida !== null || Boolean(d.cardio) || Boolean(d.atividade)) &&
     (!d.exercicios.length || feitoNoDia(d.dia, undefined, "musculacao")) &&
     (!d.corrida || feitoNoDia(d.dia, undefined, "corrida")) &&
-    (!d.cardio || feitoNoDia(d.dia, undefined, "cardio"));
+    (!d.cardio || feitoNoDia(d.dia, undefined, "cardio")) &&
+    (!d.atividade || feitoNoDia(d.dia, undefined, "atividade"));
 
   /** O registro entra na tela na hora: se a recarga falhar, o formulário não fica convidando a salvar de novo. */
   function registrado(s: SessaoFeita) {
@@ -639,7 +758,19 @@ export default function Treino() {
           <p className="treino__feito px">✓ FEITO</p>
         )}
         <Exercicios d={hoje} />
-        {hoje.atividade && <Atividade a={hoje.atividade} />}
+        {hoje.atividade && (
+          <>
+            <Atividade a={hoje.atividade} />
+            <RegistroAtividade
+              key={`atividade-${hojeIdx}-${registroDeHoje(hojeIdx, "atividade")?.id ?? "novo"}`}
+              a={hoje.atividade}
+              dia={hojeIdx}
+              feita={registroDeHoje(hojeIdx, "atividade")}
+              aoRegistrar={registrado}
+              aoApagar={(id) => void apagarRegistro(id)}
+            />
+          </>
+        )}
         {hoje.corrida && (
           <>
             <Corrida c={hoje.corrida} />
