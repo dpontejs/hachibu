@@ -520,7 +520,9 @@ export const api = {
   putPerfil: (perfil: Perfil) => request<PerfilComMetas>("PUT", "/perfil", perfil),
   hoje: () => request<Hoje>("GET", "/hoje"),
   addRefeicao: (r: RefeicaoIn) => request<unknown>("POST", "/refeicoes", r),
-  addAgua: (ml: number) => request<unknown>("POST", "/agua", { ml }),
+  addAgua: (ml: number) => request<{ id: number }>("POST", "/agua", { ml }),
+  /** Desfaz um registro de água (ex.: digitou 3300 no lugar de 330). */
+  desfazerAgua: (id: number) => request<unknown>("DELETE", `/agua/${id}`),
   buscarAlimentos: (q: string) => request<Alimento[]>("GET", `/alimentos?q=${encodeURIComponent(q)}`),
   addRefeicaoTaco: (r: RefeicaoTacoIn) => request<unknown>("POST", "/refeicoes", r),
   apagarRefeicao: (id: number) => request<unknown>("DELETE", `/refeicoes/${id}`),

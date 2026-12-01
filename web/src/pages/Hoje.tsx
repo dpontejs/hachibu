@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoResumo } from "../api";
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
 
 const GOTAS = 12;
+
+/** Por quanto tempo o "desfazer" da água fica na tela. */
+const DESFAZER_MS = 8000;
 
 export function gotasCheias(aguaMl: number, metaMl: number): number {
   if (!metaMl || metaMl <= 0) return 0;
@@ -47,13 +50,85 @@ export default function Hoje() {
     }
   }
 
-  async function beber(ml: number) {
+  /** Último registro de água, para desfazer por alguns segundos. */
+  const [ultimoAgua, setUltimoAgua] = useState<{ id: number; ml: number } | null>(null);
+  const timerDesfazer = useRef<number | undefined>(undefined);
+  const botaoDesfazer = useRef<HTMLButtonElement>(null);
+  const botaoOutro = useRef<HTMLButtonElement>(null);
+  const campoMl = useRef<HTMLInputElement>(null);
+  const [aguaManual, setAguaManual] = useState(false);
+  const [mlTexto, setMlTexto] = useState("");
+  const [erroMl, setErroMl] = useState<string | null>(null);
+  useEffect(() => () => window.clearTimeout(timerDesfazer.current), []);
+  // O "desfazer" acabou de aparecer: o foco vai para ele (o botão que o aluno tocou pode ter sumido). Só depois
+  // do envio: durante ele o botão está desativado, e o navegador ignora foco em botão desativado.
+  const focarDesfazer = useRef(false);
+  useEffect(() => {
+    if (ultimoAgua && !bebendo && focarDesfazer.current) {
+      focarDesfazer.current = false;
+      botaoDesfazer.current?.focus();
+    }
+  }, [ultimoAgua, bebendo]);
+
+  function esconderDesfazer() {
+    window.clearTimeout(timerDesfazer.current);
+    // Se o foco estava no "desfazer", ele volta para o "outro" em vez de cair no fim da página.
+    if (document.activeElement === botaoDesfazer.current) botaoOutro.current?.focus();
+    setUltimoAgua(null);
+  }
+
+  /** Registra; devolve a mensagem de erro (ou null), para o campo manual mostrá-la junto dele. */
+  async function beber(ml: number): Promise<string | null> {
     setBebendo(true);
     try {
-      await api.addAgua(ml);
+      const { id } = await api.addAgua(ml);
+      window.clearTimeout(timerDesfazer.current);
+      focarDesfazer.current = true;
+      setUltimoAgua({ id, ml });
+      timerDesfazer.current = window.setTimeout(esconderDesfazer, DESFAZER_MS);
+      await carregar();
+      return null;
+    } catch (e) {
+      const msg = mensagemDeErro(e);
+      setErro(msg);
+      return msg;
+    } finally {
+      setBebendo(false);
+    }
+  }
+
+  async function beberManual(ev: FormEvent) {
+    ev.preventDefault();
+    const texto = mlTexto.trim();
+    const ml = Number(texto);
+    // Texto e não type="number": vírgula ou decimal ganham mensagem, em vez de um botão travado sem motivo.
+    if (!/^\d+$/.test(texto) || ml < 1 || ml > 2000) {
+      setErroMl("Use um número inteiro de 1 a 2000 ml.");
+      campoMl.current?.focus();
+      return;
+    }
+    setErroMl(null);
+    const falha = await beber(ml);
+    if (falha) {
+      setErroMl(falha); // o valor digitado fica, para tentar de novo
+      return;
+    }
+    setMlTexto("");
+    setAguaManual(false);
+  }
+
+  async function desfazerAgua() {
+    if (!ultimoAgua) return;
+    setBebendo(true);
+    try {
+      await api.desfazerAgua(ultimoAgua.id);
+      esconderDesfazer();
       await carregar();
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      if (e instanceof ApiError && e.status === 404) {
+        esconderDesfazer(); // já não existe (outra aba?): o botão sai e o dia recarrega
+        await carregar();
+      } else setErro(mensagemDeErro(e));
     } finally {
       setBebendo(false);
     }
@@ -163,6 +238,72 @@ export default function Hoje() {
           <button type="button" className="botao-agua" disabled={bebendo} onClick={() => beber(500)}>
             +500 ml
           </button>
+          <button
+            ref={botaoOutro}
+            type="button"
+            className="botao-agua"
+            aria-expanded={aguaManual}
+            disabled={bebendo}
+            onClick={() => {
+              setAguaManual((a) => !a);
+              setErroMl(null);
+            }}
+          >
+            outro
+          </button>
+        </div>
+        {aguaManual && (
+          <form className="agua__manual" onSubmit={beberManual} noValidate>
+            <label className="campo campo--num">
+              <span className="campo__caixa">
+                <input
+                  ref={campoMl}
+                  type="text"
+                  aria-label="Quantos ml"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="1 a 2000"
+                  autoComplete="off"
+                  autoFocus
+                  value={mlTexto}
+                  onChange={(e) => {
+                    setMlTexto(e.target.value);
+                    setErroMl(null);
+                  }}
+                  aria-invalid={erroMl !== null}
+                  aria-describedby={erroMl ? "erro-agua" : undefined}
+                />
+                <span className="campo__unidade vt" aria-hidden="true">
+                  ml
+                </span>
+              </span>
+              {erroMl && (
+                <span className="campo__erro" id="erro-agua" role="alert">
+                  {erroMl}
+                </span>
+              )}
+            </label>
+            <button type="submit" className="botao-agua" disabled={bebendo || mlTexto === ""}>
+              adicionar
+            </button>
+          </form>
+        )}
+        <div role="status" className="agua__status">
+          {ultimoAgua && (
+            <>
+              <span className="mudo">+{ultimoAgua.ml} ml registrados</span>
+              <button
+                ref={botaoDesfazer}
+                type="button"
+                className="link-acento agua__desfazer"
+                aria-label={`desfazer +${ultimoAgua.ml} ml`}
+                disabled={bebendo}
+                onClick={desfazerAgua}
+              >
+                desfazer
+              </button>
+            </>
+          )}
         </div>
       </section>
 
