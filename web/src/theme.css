@@ -3036,6 +3036,43 @@ input[type="number"] {
   font-size: 24px;
   color: var(--acento);
 }
+.sessao__descanso--fim {
+  margin: 0;
+  min-height: 44px;
+  background: var(--acento);
+  animation: descanso-fim 0.5s steps(2) 4;
+}
+.sessao__descanso--fim .rotulo {
+  color: var(--bg);
+  animation: descanso-fim-texto 0.5s steps(2) 4;
+}
+/* Pisca invertendo fundo e texto: o rótulo fica legível nas duas fases. */
+@keyframes descanso-fim {
+  50% {
+    background: var(--card);
+  }
+}
+@keyframes descanso-fim-texto {
+  50% {
+    color: var(--acento);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sessao__descanso--fim,
+  .sessao__descanso--fim .rotulo {
+    animation: none;
+  }
+}
+.sessao__aviso {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+.sessao__aviso p {
+  margin: 0;
+}
 .sessao__acoes {
   display: flex;
   align-items: center;

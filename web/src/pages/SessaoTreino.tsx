@@ -8,6 +8,16 @@ import {
   type SessaoTreino as Sessao,
   type UltimaVez,
 } from "../api";
+import { bipe, destravarSom, useTelaAcesa } from "../aviso";
+import { ativarPush, estadoPush, type EstadoPush } from "../push";
+
+/** O que vem depois da série marcada, para o aviso: a próxima série do mesmo exercício ou o próximo exercício. */
+export function proximaSerie(exercicios: ExercicioSessao[], marcado: ExercicioSessao): string {
+  const feitas = marcado.feitas.length + 1;
+  if (feitas < marcado.series_planejadas) return `${marcado.nome} · série ${feitas + 1} de ${marcado.series_planejadas}`;
+  const proximo = exercicios.find((x) => x.ordem !== marcado.ordem && x.feitas.length < x.series_planejadas);
+  return proximo ? `Próximo: ${proximo.nome}` : "Última série feita. Hora de finalizar?";
+}
 
 /** Carga digitada: vazio = peso do corpo (null); "32,5" ou "32.5" = 32.5; qualquer outra coisa = inválida. */
 export function lerCarga(texto: string): number | null | undefined {
@@ -298,6 +308,73 @@ export default function SessaoTreino() {
   const [agora, setAgora] = useState(Date.now());
   const [acrescentando, setAcrescentando] = useState(false);
   const [resumo, setResumo] = useState<ResumoSessao | null>(null);
+  const [acabou, setAcabou] = useState(false);
+  const [push, setPush] = useState<EstadoPush | null>(null);
+  const [ativando, setAtivando] = useState(false);
+  const chavePush = useRef<string | null>(null);
+  // Push do descanso: `descansoId` numera os descansos, `pushPedido` diz se o atual pediu push ao servidor e
+  // `canceladoId` guarda o descanso cancelado (pular, finalizar, tela aberta no fim). Um agendamento que
+  // responde depois do cancelamento é desfeito na chegada.
+  const descansoId = useRef(0);
+  const pushPedido = useRef(false);
+  const canceladoId = useRef(0);
+  // O app foi para segundo plano durante o descanso: o push já avisou, então a volta não bipa.
+  const escondido = useRef(false);
+  const fimRef = useRef<number | null>(null);
+  fimRef.current = descansoFim;
+
+  useTelaAcesa(sessao !== null && sessao.finalizada_em === null && resumo === null);
+
+  useEffect(() => {
+    let vivo = true;
+    estadoPush()
+      .then(({ estado, chave }) => {
+        if (!vivo) return;
+        chavePush.current = chave;
+        setPush(estado);
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  const cancelarPush = useCallback(() => {
+    if (!pushPedido.current) return;
+    pushPedido.current = false;
+    canceladoId.current = descansoId.current;
+    api.cancelarDescanso().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const mudou = () => {
+      if (document.visibilityState === "hidden") escondido.current = true;
+      // Voltou antes do fim: a tela aberta é que vai avisar (o push é cancelado perto do fim).
+      else if (fimRef.current !== null && fimRef.current > Date.now()) escondido.current = false;
+    };
+    document.addEventListener("visibilitychange", mudou);
+    return () => document.removeEventListener("visibilitychange", mudou);
+  }, []);
+
+  // Fim do descanso com a tela aberta: bipa e avisa. O push agendado é cancelado 1 s antes, para não chegar
+  // também uma notificação enquanto o aluno olha a tela. (Com o app em segundo plano o JavaScript para e o
+  // push segue.) Voltando ao app depois do fim, não bipa atrasado: só limpa.
+  useEffect(() => {
+    if (!descansoFim) return;
+    if (descansoFim - agora <= 1000 && document.visibilityState === "visible") cancelarPush();
+    if (agora < descansoFim) return;
+    setDescansoFim(null);
+    if (!escondido.current && agora - descansoFim < 3000) {
+      bipe();
+      setAcabou(true);
+    }
+  }, [agora, descansoFim, cancelarPush]);
+
+  useEffect(() => {
+    if (!acabou) return;
+    const t = window.setTimeout(() => setAcabou(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [acabou]);
 
   useEffect(() => {
     api
@@ -361,9 +438,44 @@ export default function SessaoTreino() {
   const restante = descansoFim ? Math.round((descansoFim - agora) / 1000) : 0;
   const decorrido = Math.round((agora - new Date(sessao.iniciada_em).getTime()) / 1000);
 
+  function iniciarDescanso(e: ExercicioSessao) {
+    setAgora(Date.now());
+    setAcabou(false);
+    setDescansoFim(Date.now() + e.descanso_s * 1000);
+    const meu = ++descansoId.current;
+    escondido.current = false;
+    pushPedido.current = push === "ativo";
+    if (push !== "ativo") return;
+    api
+      .agendarDescanso({ segundos: e.descanso_s, corpo: proximaSerie(sessao!.exercicios, e), sessao_id: sessaoId })
+      .then((r) => {
+        // Pulou ou finalizou antes de o servidor responder: o cancelamento chegou antes do agendamento.
+        if (r.agendado && canceladoId.current === meu) api.cancelarDescanso().catch(() => {});
+      })
+      .catch(() => {});
+  }
+
+  function pularDescanso() {
+    setDescansoFim(null);
+    cancelarPush();
+  }
+
+  async function ligarAviso() {
+    if (!chavePush.current) return;
+    setAtivando(true);
+    try {
+      setPush(await ativarPush(chavePush.current));
+    } catch {
+      setErro("Não consegui ligar o aviso agora. Tente de novo.");
+    } finally {
+      setAtivando(false);
+    }
+  }
+
   async function finalizar() {
     const feitas = sessao!.exercicios.reduce((n, e) => n + e.feitas.length, 0);
     if (feitas === 0 && !window.confirm("Nenhuma série marcada. Finalizar mesmo assim?")) return;
+    pularDescanso();
     setOcupado(true);
     try {
       setResumo(await api.finalizarSessao(sessaoId));
@@ -376,6 +488,7 @@ export default function SessaoTreino() {
 
   async function descartar() {
     if (!window.confirm("Descartar este treino? As séries marcadas serão apagadas.")) return;
+    pularDescanso();
     try {
       await api.descartarSessao(sessaoId);
       navegar("/treino");
@@ -427,15 +540,14 @@ export default function SessaoTreino() {
           naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
           ocupado={ocupado}
           somenteLeitura={somenteLeitura}
-          onMarcar={(ordem, carga, reps) =>
+          onMarcar={(ordem, carga, reps) => {
+            destravarSom(); // ainda dentro do toque: o iPhone só libera o som assim
             void acao(() =>
               api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg: carga, reps }),
             ).then((ok) => {
-              if (!ok) return;
-              setAgora(Date.now());
-              setDescansoFim(Date.now() + e.descanso_s * 1000);
-            })
-          }
+              if (ok) iniciarDescanso(e);
+            });
+          }}
           onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
           onTrocar={(novo) => void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo))}
         />
@@ -465,10 +577,39 @@ export default function SessaoTreino() {
         <div className="sessao__descanso" role="timer" aria-label="Descanso">
           <span className="rotulo px">DESCANSO</span>
           <span className="vt">{relogio(restante)}</span>
-          <button type="button" className="sessao__link" onClick={() => setDescansoFim(null)}>
+          <button type="button" className="sessao__link" onClick={pularDescanso}>
             pular
           </button>
         </div>
+      )}
+      {acabou && (
+        <p className="sessao__descanso sessao__descanso--fim" role="status">
+          <span className="rotulo px">DESCANSO ACABOU</span>
+        </p>
+      )}
+
+      {!somenteLeitura && push === "inativo" && (
+        <div className="sessao__aviso">
+          <button type="button" className="botao-fantasma" onClick={() => void ligarAviso()} disabled={ativando}>
+            AVISAR NO FIM DO DESCANSO
+          </button>
+          <p className="mudo">Uma notificação no fim de cada descanso, mesmo com a tela bloqueada.</p>
+        </div>
+      )}
+      {!somenteLeitura && push === "ativo" && (
+        <p className="mudo sessao__aviso">Aviso ligado: notificação no fim de cada descanso.</p>
+      )}
+      {!somenteLeitura && push === "bloqueado" && (
+        <p className="mudo sessao__aviso">
+          As notificações do Hachibu estão bloqueadas. Para receber o aviso, libere em Ajustes › Notificações ›
+          Hachibu.
+        </p>
+      )}
+      {!somenteLeitura && push === "instalar" && (
+        <p className="mudo sessao__aviso">
+          Para receber o aviso com a tela bloqueada, adicione o Hachibu à tela inicial (Compartilhar › Adicionar à
+          Tela de Início) e abra por lá.
+        </p>
       )}
 
       {somenteLeitura ? (

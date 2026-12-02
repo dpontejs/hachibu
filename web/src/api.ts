@@ -770,6 +770,12 @@ export const api = {
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
   cardapio: () => request<{ cardapio: Cardapio | null }>("GET", "/cardapio"),
+  pushChave: () => request<{ chave: string }>("GET", "/push/chave"),
+  pushInscrever: (inscricao: PushSubscriptionJSON) => request<void>("POST", "/push/inscricao", inscricao),
+  agendarDescanso: (dados: { segundos: number; corpo: string; sessao_id: number }) =>
+    request<{ agendado: boolean }>("POST", "/push/descanso", dados),
+  cancelarDescanso: () => request<void>("DELETE", "/push/descanso"),
+  pushDesinscrever: (endpoint: string) => request<void>("DELETE", "/push/inscricao", { endpoint }),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
     request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),
