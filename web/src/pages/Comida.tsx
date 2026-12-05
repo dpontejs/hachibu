@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useNavigate, useSearchParams } from "react-router";
 import { api, ApiError, mensagemDeErro, type Alimento } from "../api";
 import { abrirCoachPorFoto } from "../coach/abrir";
-import { horaEmBrasilia } from "../formato";
+import { gramasValidas, horaEmBrasilia } from "../formato";
 import { Icone } from "../ui";
 import Cardapio from "./Cardapio";
 import Compras from "./Compras";
@@ -22,12 +22,6 @@ export function nomePorHora(h: number): string {
 interface ItemPrato {
   alimento: Alimento;
   gramas: string; // texto do campo; vira número só no envio
-}
-
-function gramasValidas(g: string): number | null {
-  const n = Number(g);
-  if (g.trim() === "" || !Number.isFinite(n) || n < 1 || n > 2000) return null;
-  return n;
 }
 
 /** Valor por 100 g × gramas. Gramas inválidas contam como 0 na prévia. */

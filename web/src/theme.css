@@ -3359,3 +3359,89 @@ input[type="number"] {
   white-space: nowrap;
   border: 0;
 }
+
+/* ---------- Planejado hoje (tela Hoje) ---------- */
+
+.planejado {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.planejado h2,
+.planejado p {
+  margin: 0;
+}
+.planejado > .linha {
+  flex-wrap: wrap;
+}
+.planejado__total,
+.planejado__conta {
+  font-size: 13px;
+}
+.planejado__total {
+  white-space: nowrap;
+}
+.planejado__proxima .linha .vt {
+  font-size: 18px;
+  color: var(--texto);
+}
+.planejado__total .vt {
+  font-size: 18px;
+  color: var(--texto);
+}
+.planejado__proxima {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-left: 2px solid var(--acento-sombra);
+  padding-left: 10px;
+}
+.planejado__proxima h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.planejado__proxima .linha .mudo {
+  font-size: 13px;
+}
+.planejado__itens {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 14px;
+}
+.planejado__itens--edicao {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.planejado__itens--edicao li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.planejado__nome {
+  flex: 1;
+  min-width: 0;
+}
+.planejado__itens--edicao input {
+  min-height: 44px;
+}
+.planejado__tirar {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.planejado__edicao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.planejado__botoes button {
+  min-height: 44px;
+}
+.planejado__botoes {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
