@@ -1,0 +1,153 @@
+"""Fila da musculação: o próximo treino segue o último feito, não o dia da semana."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+
+from hachibu.metas import PerfilIn
+from hachibu.treino.base import plano_base
+from hachibu.treino.fila import fila
+from hachibu.treino.modelos import CorridaPlano
+from tests.test_metas import BASE
+
+# Plano BASE: musculação seg (0) Superior A, ter (1) Inferior A, qui (3) Superior B, sex (4) Inferior B.
+TER = date(2026, 12, 1)
+QUA = date(2026, 12, 2)
+
+
+def plano():
+    return plano_base(PerfilIn(**BASE))
+
+
+def test_sem_historico_comeca_pelo_proximo_dia_de_musculacao_da_semana():
+    assert fila(plano(), None, TER, 1) == {"proximo": 1, "depois": 3, "feito_hoje": None, "alerta": None}
+    # Quarta é descanso no plano: o próximo da semana é quinta (Superior B).
+    assert fila(plano(), None, QUA, 1)["proximo"] == 3
+
+
+def test_faltou_continua_de_onde_parou():
+    # Fez Superior A na segunda passada e não treinou mais: hoje (quarta) o próximo é o Inferior A.
+    f = fila(plano(), (0, date(2026, 11, 30)), QUA, 1)
+    assert f["proximo"] == 1 and f["depois"] == 3 and f["feito_hoje"] is None
+
+
+def test_volta_ao_comeco_depois_da_ultima_divisao():
+    f = fila(plano(), (4, date(2026, 11, 27)), TER, 1)
+    assert f["proximo"] == 0 and f["depois"] == 1
+
+
+def test_treinou_hoje_mostra_o_feito_e_o_proximo_vira_amanha():
+    f = fila(plano(), (1, TER), TER, 1)
+    assert f["feito_hoje"] == 1 and f["proximo"] == 3 and f["depois"] == 4
+
+
+def test_ultimo_dia_feito_que_saiu_do_plano_segue_pelo_seguinte_na_semana():
+    # Treinou na quarta (dia 2) num plano antigo; no atual quarta é descanso: o próximo é quinta.
+    assert fila(plano(), (2, date(2026, 11, 25)), TER, 1)["proximo"] == 3
+
+
+def test_sem_musculacao_no_plano_nao_ha_fila():
+    p = plano()
+    for d in p.dias:
+        d.exercicios = []
+    assert fila(p, None, TER, 1) is None
+
+
+def test_perna_pesada_na_vespera_do_longao_avisa():
+    p = plano()
+    p.dias[2].corrida = CorridaPlano(tipo="longao", duracao_min=60, esforco_alvo="4-5")
+    # Terça, próximo é o Inferior A (perna pesada) e quarta tem longão.
+    f = fila(p, (0, date(2026, 11, 30)), TER, 1)
+    assert f["proximo"] == 1 and "longão" in f["alerta"]
+    # Treino de superior hoje: sem aviso.
+    assert fila(p, (1, date(2026, 11, 30)), TER, 1)["alerta"] is None
+
+
+# ---------- rota ----------
+
+
+@pytest.fixture
+def com_plano(app, settings, aluno):
+    from hachibu.db import connect
+    from hachibu.treino.repositorio import gravar_plano
+
+    db = connect(settings.db_path)
+    try:
+        gravar_plano(db, 1, plano(), "coach")
+    finally:
+        db.close()
+    app.state.agora = lambda: datetime(2026, 12, 2, 15, 0, tzinfo=UTC)  # quarta em Brasília
+    yield aluno
+    del app.state.agora
+
+
+def _sessao(settings, plano_dia, data, series=1, finalizada=True):
+    from hachibu.db import connect
+
+    db = connect(settings.db_path)
+    try:
+        cur = db.execute(
+            "INSERT INTO sessoes (user_id, tipo, data, nome, plano_dia, iniciada_em, finalizada_em) "
+            "VALUES (1, 'musculacao', ?, 'x', ?, ?, ?)",
+            (data, plano_dia, f"{data}T10:00:00", f"{data}T11:00:00" if finalizada else None),
+        )
+        for i in range(series):
+            db.execute(
+                "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, "
+                "feita_em) VALUES (?, 0, ?, 'supino_reto', 30, 10, ?)",
+                (cur.lastrowid, i, f"{data}T10:30:00"),
+            )
+    finally:
+        db.close()
+
+
+def test_rota_do_plano_traz_a_fila(settings, com_plano):
+    _sessao(settings, 0, "2026-11-30")
+    assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 1
+
+
+def test_sessao_sem_series_ou_aberta_nao_anda_a_fila(settings, com_plano):
+    _sessao(settings, 0, "2026-11-30")
+    _sessao(settings, 1, "2026-12-01", series=0)
+    _sessao(settings, 3, "2026-12-02", finalizada=False)
+    assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 1
+
+
+def test_fila_de_outro_usuario_nao_conta(settings, com_plano, make_user):
+    from hachibu.db import connect
+
+    make_user("b@x.com")
+    db = connect(settings.db_path)
+    try:
+        db.execute(
+            "INSERT INTO sessoes (user_id, tipo, data, nome, plano_dia, iniciada_em, finalizada_em) "
+            "VALUES (2, 'musculacao', '2026-12-01', 'x', 1, 'a', 'b')"
+        )
+        db.execute(
+            "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, reps, feita_em) "
+            "SELECT id, 0, 0, 'supino_reto', 10, 'c' FROM sessoes WHERE user_id = 2"
+        )
+    finally:
+        db.close()
+    # Sem histórico próprio, quarta: o próximo da semana é quinta (Superior B).
+    assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 3
+
+
+def test_ultimo_treino_num_dia_que_nao_e_mais_de_musculacao_e_ignorado(settings, com_plano):
+    """Plano novo no mesmo dia: o treino feito num dia que deixou de ser musculação não vira 'feito hoje'
+    de uma divisão vazia; vale o último treino num dia que ainda é de musculação."""
+    _sessao(settings, 0, "2026-11-30")
+    _sessao(settings, 2, "2026-12-02")  # quarta: descanso no plano atual
+    fila = com_plano.get("/api/plano").json()["fila"]
+    assert fila["feito_hoje"] is None and fila["proximo"] == 1
+
+
+def test_coach_le_a_fila_no_plano(settings, com_plano):
+    from hachibu.coach.tools import criar_tools
+
+    _sessao(settings, 0, "2026-11-30")
+    tools = {
+        t.name: t for t in criar_tools(settings.db_path, 1, lambda: datetime(2026, 12, 2, 15, tzinfo=UTC))
+    }
+    lido = tools["ler_plano"].invoke({})
+    assert '"fila"' in lido and '"proximo": 1' in lido

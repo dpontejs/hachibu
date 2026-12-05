@@ -520,6 +520,7 @@ export default function Treino() {
       await (fazer === "finalizar" ? api.finalizarSessao(aberta.id) : api.descartarSessao(aberta.id));
       setAberta(null);
       carregarSessoes();
+      void carregar(); // finalizar anda a fila
     } catch (e) {
       setErro(mensagemDeErro(e));
     }
@@ -537,10 +538,8 @@ export default function Treino() {
     );
   const registroDeHoje = (dia: number, tipo: "corrida" | "cardio" | "atividade") =>
     feitas.find((f) => f.tipo === tipo && f.plano_dia === dia && f.data === hojeIso);
-  /** O dia da semana ganha ✓ quando tudo o que estava planejado nele foi feito. */
-  const diaCompleto = (d: DiaTreino) =>
-    (d.exercicios.length > 0 || d.corrida !== null || Boolean(d.cardio) || Boolean(d.atividade)) &&
-    (!d.exercicios.length || feitoNoDia(d.dia, undefined, "musculacao")) &&
+  /** O dia da semana ganha ✓ quando a corrida, o cardio e a atividade planejados nele foram feitos. */
+  const aerobicoCompleto = (d: DiaTreino) =>
     (!d.corrida || feitoNoDia(d.dia, undefined, "corrida")) &&
     (!d.cardio || feitoNoDia(d.dia, undefined, "cardio")) &&
     (!d.atividade || feitoNoDia(d.dia, undefined, "atividade"));
@@ -573,7 +572,7 @@ export default function Treino() {
 
   const hojeIso = isoLocal(new Date());
   const abertaVelha = aberta !== null && aberta.data !== hojeIso;
-  const blocoSessao = (temTreinoHoje: boolean) => (
+  const blocoSessao = (temTreinoHoje: boolean, planoDia: number = hojeIdx) => (
     <div className="treino__iniciar">
       {aberta && abertaVelha ? (
         <div className="treino__aberta">
@@ -599,7 +598,7 @@ export default function Treino() {
         </>
       ) : (
         temTreinoHoje && (
-          <button type="button" className="botao" onClick={() => void iniciar(hojeIdx)} disabled={iniciando}>
+          <button type="button" className="botao" onClick={() => void iniciar(planoDia)} disabled={iniciando}>
             INICIAR TREINO
           </button>
         )
@@ -673,10 +672,15 @@ export default function Treino() {
 
   // PWA aberto de um dia para o outro: o "hoje" muda quando a tela volta.
   useEffect(() => {
-    const atualizar = () => document.visibilityState === "visible" && setHojeIdx(diaDeHoje());
+    // A fila (feito hoje, próximo) é calculada no servidor para o dia em que veio: recarrega o plano também.
+    const atualizar = () => {
+      if (document.visibilityState !== "visible") return;
+      setHojeIdx(diaDeHoje());
+      void carregar();
+    };
     document.addEventListener("visibilitychange", atualizar);
     return () => document.removeEventListener("visibilitychange", atualizar);
-  }, []);
+  }, [carregar]);
 
   if (plano === undefined && !erro) return <p className="carregando px">CARREGANDO</p>;
 
@@ -721,6 +725,22 @@ export default function Treino() {
     );
 
   const hoje = plano.dias[hojeIdx];
+  const amanhaIdx = (hojeIdx + 1) % 7;
+  const amanha = plano.dias[amanhaIdx];
+  // Musculação segue a fila (o próximo depois do último feito); corrida e atividades seguem o dia da semana.
+  // Sem fila (plano sem musculação, ou API antiga), vale o dia da semana.
+  const fila = plano.fila ?? null;
+  const feitoHoje = fila ? fila.feito_hoje !== null : feitoNoDia(hojeIdx, hojeIso, "musculacao");
+  // Sessão aberta hoje de uma divisão do plano: é ela que está sendo feita.
+  const abertaHoje = aberta !== null && !abertaVelha && aberta.plano_dia != null ? aberta.plano_dia : null;
+  const muscHojeIdx = abertaHoje ?? (fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx);
+  const muscHoje = plano.dias[muscHojeIdx];
+  const muscAmanha = fila ? plano.dias[fila.feito_hoje !== null ? fila.proximo : fila.depois] : amanha;
+  const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
+  // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.
+  const aerobicos = plano.dias.filter(
+    (d) => d.corrida || d.cardio || d.atividade || feitas.some((f) => f.plano_dia === d.dia && f.tipo !== "musculacao"),
+  );
   const temProgressao = plano.dias.some((d) => d.corrida?.progressao);
 
   return (
@@ -760,14 +780,17 @@ export default function Treino() {
         <h2 id="treino-hoje" className="rotulo px">
           HOJE · {DIAS[hojeIdx]}
         </h2>
-        <h3 className="treino__nome">{hoje.nome}</h3>
-        {!hoje.exercicios.length && !hoje.corrida && !hoje.cardio && !hoje.atividade && (
+        <h3 className="treino__nome">{muscHoje.exercicios.length ? muscHoje.nome : hoje.nome}</h3>
+        {!muscHoje.exercicios.length && !hoje.corrida && !hoje.cardio && !hoje.atividade && (
           <p className="mudo">Dia de descanso. Recuperar também é treino.</p>
         )}
-        {feitoNoDia(hojeIdx, hojeIso, "musculacao") && (
-          <p className="treino__feito px">✓ FEITO</p>
+        {feitoHoje && muscHoje.exercicios.length > 0 && <p className="treino__feito px">✓ FEITO</p>}
+        {fila?.alerta && !feitoHoje && (
+          <p className="treino__alerta" role="note">
+            {fila.alerta}
+          </p>
         )}
-        <Exercicios d={hoje} />
+        <Exercicios d={muscHoje} />
         {hoje.atividade && (
           <>
             <Atividade a={hoje.atividade} />
@@ -812,42 +835,103 @@ export default function Treino() {
             />
           </>
         )}
-        {blocoSessao(hoje.exercicios.length > 0)}
+        {blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
+        {fila && feitoHoje && !aberta && (
+          <button
+            type="button"
+            className="treino__livre"
+            onClick={() => void iniciar(fila.proximo)}
+            disabled={iniciando}
+          >
+            fazer também o {plano.dias[fila.proximo].nome}
+          </button>
+        )}
       </section>
 
-      <section aria-labelledby="treino-semana">
-        <h2 id="treino-semana" className="rotulo px">
-          SEMANA
+      <section className="treino__amanha" aria-labelledby="treino-amanha">
+        <h2 id="treino-amanha" className="rotulo px">
+          AMANHÃ · {DIAS[amanhaIdx]}
         </h2>
-        <ul className="treino__dias" aria-label="Semana">
-          {plano.dias.map((d) => (
-            <li
-              key={d.dia}
-              className={d.dia === hojeIdx ? "treino__dia treino__dia--hoje" : "treino__dia"}
-              aria-current={d.dia === hojeIdx ? "date" : undefined}
-            >
-              <details>
-                <summary>
-                  <span className="px">{DIAS[d.dia]}</span>
-                  <span className="treino__dia-nome">
-                    {d.nome}
-                    {diaCompleto(d) && <span className="treino__ok"> ✓</span>}
-                  </span>
-                  {resumo(d) && <span className="mudo">{resumo(d)}</span>}
-                </summary>
-                <Exercicios d={d} />
-                {d.corrida && <Corrida c={d.corrida} />}
-                {d.cardio && <Cardio c={d.cardio} />}
-                {d.atividade && <Atividade a={d.atividade} />}
-                <Registros
-                  feitas={feitas.filter((f) => f.plano_dia === d.dia && f.tipo !== "musculacao")}
-                  aoApagar={(id) => void apagarRegistro(id)}
-                />
-              </details>
-            </li>
-          ))}
-        </ul>
+        <details>
+          <summary>
+            <span className="treino__nome">
+              {muscAmanha.exercicios.length ? muscAmanha.nome : amanha.corrida || amanha.cardio || amanha.atividade ? amanha.nome : "Descanso"}
+            </span>
+            {resumo({ ...amanha, exercicios: muscAmanha.exercicios }) && (
+              <span className="mudo"> · {resumo({ ...amanha, exercicios: muscAmanha.exercicios })}</span>
+            )}
+          </summary>
+          <Exercicios d={muscAmanha} />
+          {amanha.corrida && <Corrida c={amanha.corrida} />}
+          {amanha.cardio && <Cardio c={amanha.cardio} />}
+          {amanha.atividade && <Atividade a={amanha.atividade} />}
+        </details>
       </section>
+
+      {divisoes.length > 0 && (
+        <section aria-labelledby="treino-divisoes">
+          <h2 id="treino-divisoes" className="rotulo px">
+            DIVISÕES
+          </h2>
+          <p className="mudo treino__explica">Em rodízio: faltou um dia, o próximo treino continua sendo o próximo.</p>
+          <ul className="treino__dias" aria-label="Divisões">
+            {divisoes.map((d) => (
+              <li
+                key={d.dia}
+                className={`treino__dia treino__divisao${fila?.proximo === d.dia ? " treino__dia--hoje" : ""}`}
+                aria-current={fila?.proximo === d.dia ? "step" : undefined}
+              >
+                <details>
+                  <summary>
+                    <span className="treino__dia-nome">
+                      {d.nome}
+                      {fila?.proximo === d.dia && <span className="treino__proximo px"> próximo</span>}
+                    </span>
+                    <span className="mudo">{d.exercicios.length} exercícios</span>
+                  </summary>
+                  <Exercicios d={d} />
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {aerobicos.length > 0 && (
+        <section aria-labelledby="treino-semana">
+          <h2 id="treino-semana" className="rotulo px">
+            CORRIDA E ATIVIDADES NA SEMANA
+          </h2>
+          <ul className="treino__dias" aria-label="Semana">
+            {aerobicos.map((d) => (
+              <li
+                key={d.dia}
+                className={d.dia === hojeIdx ? "treino__dia treino__dia--hoje" : "treino__dia"}
+                aria-current={d.dia === hojeIdx ? "date" : undefined}
+              >
+                <details>
+                  <summary>
+                    <span className="px">{DIAS[d.dia]}</span>
+                    <span className="treino__dia-nome">
+                      {resumo({ ...d, exercicios: [] }) || "fora do plano"}
+                      {(d.corrida || d.cardio || d.atividade) && aerobicoCompleto(d) && (
+                        <span className="treino__ok"> ✓</span>
+                      )}
+                    </span>
+                  </summary>
+                  {d.corrida && <Corrida c={d.corrida} />}
+                  {d.cardio && <Cardio c={d.cardio} />}
+                  {d.atividade && <Atividade a={d.atividade} />}
+                  <Registros
+                    feitas={feitas.filter((f) => f.plano_dia === d.dia && f.tipo !== "musculacao")}
+                    aoApagar={(id) => void apagarRegistro(id)}
+                  />
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <button type="button" className="treino__recomecar" onClick={() => void recomecar()} disabled={apagando}>
         {apagando ? "APAGANDO…" : "RECOMEÇAR PLANO"}

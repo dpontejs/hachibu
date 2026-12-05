@@ -3445,3 +3445,42 @@ input[type="number"] {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* ---------- Fila da musculação (Treino) ---------- */
+
+.treino__amanha {
+  border: 1px solid var(--trilho);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+.treino__amanha h2 {
+  margin: 0 0 6px;
+}
+.treino__amanha summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.treino__alerta {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--carb);
+  background: rgba(255, 209, 102, 0.08);
+  font-size: 14px;
+}
+.treino__proximo {
+  font-size: 8px;
+  color: var(--acento);
+  margin-left: 6px;
+}
+.treino__explica {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+/* Divisão não tem a coluna do dia da semana: nome e resumo empilhados na largura toda. */
+.treino__divisao summary {
+  grid-template-columns: 1fr;
+}

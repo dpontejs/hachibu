@@ -239,6 +239,8 @@ export interface PlanoTreino {
   /** O que deixou de valer com o perfil atual (vazio = plano válido). */
   avisos: string[];
   tem_condicoes: boolean;
+  /** Fila da musculação (índices de `dias`): o próximo treino segue o último feito, não o dia da semana. */
+  fila?: { proximo: number; depois: number; feito_hoje: number | null; alerta: string | null } | null;
 }
 
 // ---------- registro da musculação ----------

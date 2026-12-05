@@ -35,6 +35,7 @@ from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
+from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
 from hachibu.treino.validador import validar_plano, volume_corrida
@@ -370,7 +371,7 @@ def rascunho_plano(db, user_id: int) -> dict:
     }
 
 
-def ler_plano(db, user_id: int) -> dict:
+def ler_plano(db, user_id: int, agora: datetime | None = None, fuso: str = FUSO_PADRAO) -> dict:
     ativo = plano_ativo(db, user_id)
     if ativo is None:
         raise ErroFerramenta(
@@ -384,6 +385,8 @@ def ler_plano(db, user_id: int) -> dict:
         "legenda": _legenda(plano),
         "semana_corrida": semana,
         "avisos": validar_plano(plano, _perfil(db, user_id), semana_corrida=semana),
+        # Musculação em rodízio: o treino de hoje é o próximo da fila (índice em `dias`), não o dia da semana.
+        "fila": dados_da_fila(db, user_id, plano, hoje(fuso, agora or datetime.now(UTC)), semana),
     }
 
 
