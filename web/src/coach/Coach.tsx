@@ -594,9 +594,12 @@ export default function Coach({
     abortar.current = controle;
     const eraPlano = pendente?.ferramenta === "propor_plano";
     const eraCardapio = pendente?.ferramenta === "propor_cardapio";
+    const eraTreinoDoDia = pendente?.ferramenta === "propor_treino_do_dia";
     const avisarPlano = () => {
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
       if (eraCardapio && aprovar) window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+      // A sessão de hoje foi aberta: a tela Treino mostra "continuar treino".
+      if (eraTreinoDoDia && aprovar) window.dispatchEvent(new Event(EVENTO_REGISTRO));
     };
     try {
       const r = await api.coachDecidir(id, aprovar, motivo, {

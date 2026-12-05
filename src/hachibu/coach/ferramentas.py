@@ -36,9 +36,10 @@ from hachibu.treino.diferencas import diferencas, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.fila import dados_da_fila
-from hachibu.treino.modelos import PlanoIn
+from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
-from hachibu.treino.validador import validar_plano, volume_corrida
+from hachibu.treino.sessoes import SessaoJaAberta, abrir_sessao
+from hachibu.treino.validador import minutos_musculacao, validar_plano, volume_corrida
 
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
 FUSO_PADRAO = "America/Sao_Paulo"
@@ -433,6 +434,68 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
 def aplicar_plano(db, user_id: int, plano: PlanoIn, versao_base: int | None = None) -> dict:
     validar_proposta(db, user_id, plano, versao_base)  # perfil ou plano podem ter mudado até a aprovação
     return {"versao": gravar_plano(db, user_id, plano, "coach")}
+
+
+def validar_treino_do_dia(
+    db, user_id: int, base_dia: int, nome: str, exercicios: list[ExercicioPlano]
+) -> dict:
+    """Ajuste só para hoje (mais curto, outro grupamento): confere e devolve o card. O plano não muda.
+
+    `base_dia` é a divisão da fila que este treino substitui: ao finalizar, a fila anda como se ela
+    tivesse sido feita.
+    """
+    perfil = _perfil(db, user_id)
+    ativo = plano_ativo(db, user_id)
+    if ativo is None:
+        raise ErroFerramenta(
+            "o aluno ainda não tem plano de treino. Use rascunho_plano para começar a conversa."
+        )
+    plano = ativo[1]
+    if not 0 <= base_dia <= 6 or not plano.dias[base_dia].exercicios:
+        raise ErroFerramenta(
+            "base_dia precisa ser um dia de musculação do plano (use fila.proximo de ler_plano)."
+        )
+    if not exercicios:
+        raise ErroFerramenta("o treino do dia precisa de pelo menos um exercício.")
+    erros = []
+    for e in exercicios:
+        ex = por_id(e.exercicio_id)
+        if ex is None:
+            erros.append(f"o exercício '{e.exercicio_id}' não existe no catálogo (use buscar_exercicio)")
+        elif perfil.equipamento not in ex.equipamentos:
+            erros.append(f"{ex.nome} precisa de outro equipamento (o aluno tem {perfil.equipamento})")
+    if erros:
+        raise ErroFerramenta("o treino do dia não passa: " + " | ".join(erros))
+    if db.execute(
+        "SELECT 1 FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND finalizada_em IS NULL",
+        (user_id,),
+    ).fetchone():
+        raise ErroFerramenta(
+            "já há um treino aberto. Peça para o aluno finalizar ou descartar antes (tela Treino)."
+        )
+    dia = DiaPlano(dia=base_dia, nome=nome, exercicios=exercicios)
+    return {
+        "nome": nome,
+        "base": plano.dias[base_dia].nome,
+        "minutos": round(minutos_musculacao(dia)),
+        "itens": [
+            f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}" for e in exercicios
+        ],
+    }
+
+
+def aplicar_treino_do_dia(
+    db, user_id: int, base_dia: int, nome: str, exercicios: list[ExercicioPlano], agora: datetime, fuso: str
+) -> dict:
+    validar_treino_do_dia(db, user_id, base_dia, nome, exercicios)  # um treino pode ter sido aberto no meio
+    meta = plano_ativo(db, user_id)[0]
+    try:
+        sessao_id = abrir_sessao(
+            db, user_id, hoje(fuso, agora).isoformat(), nome, meta["id"], base_dia, None, exercicios
+        )
+    except SessaoJaAberta:
+        raise ErroFerramenta("já há um treino aberto: nada foi criado.") from None
+    return {"sessao_id": sessao_id, "aviso": "aberto na tela Treino: CONTINUAR TREINO"}
 
 
 # ---------- registro de treino ----------

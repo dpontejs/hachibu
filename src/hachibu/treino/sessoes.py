@@ -153,20 +153,12 @@ def _inserir_exercicio(db, sessao_id: int, ordem: int, e: ExercicioIn) -> None:
     )
 
 
-@router.post("/sessoes", status_code=201)
-def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
-    """Começa a sessão do dia do plano (copia os exercícios) ou um treino livre (vazio)."""
-    exercicios, nome, plano_id = [], "Treino livre", None
-    if dados.plano_dia is not None:
-        ativo = plano_ativo(db, user_id)
-        if ativo is None:
-            raise HTTPException(404, "plano_inexistente")
-        meta, plano = ativo
-        dia = plano.dias[dados.plano_dia]
-        if not dia.exercicios:
-            raise HTTPException(422, "dia_sem_musculacao")
-        exercicios, nome, plano_id = dia.exercicios, dia.nome, meta["id"]
-    data = hoje(request.app.state.settings.app_tz).isoformat()
+class SessaoJaAberta(Exception):
+    """Já há uma musculação aberta: uma por vez."""
+
+
+def abrir_sessao(db, user_id, data, nome, plano_id, plano_dia, local, exercicios) -> int:
+    """Abre a sessão com uma cópia dos exercícios (do dia do plano ou de um ajuste do coach). Devolve o id."""
     db.execute("BEGIN IMMEDIATE")
     try:
         # Dentro da transação: dois "iniciar" ao mesmo tempo (rede instável na academia) não abrem duas.
@@ -174,11 +166,11 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
             "SELECT 1 FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND finalizada_em IS NULL",
             (user_id,),
         ).fetchone():
-            raise HTTPException(409, "sessao_aberta")
+            raise SessaoJaAberta
         cur = db.execute(
             "INSERT INTO sessoes (user_id, tipo, data, nome, plano_id, plano_dia, local, iniciada_em) "
             "VALUES (?, 'musculacao', ?, ?, ?, ?, ?, ?)",
-            (user_id, data, nome, plano_id, dados.plano_dia, dados.local, _agora()),
+            (user_id, data, nome, plano_id, plano_dia, local, _agora()),
         )
         for ordem, e in enumerate(exercicios):
             _inserir_exercicio(
@@ -196,11 +188,32 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
         db.execute("COMMIT")
     except sqlite3.IntegrityError:
         db.execute("ROLLBACK")
-        raise HTTPException(409, "sessao_aberta") from None
+        raise SessaoJaAberta from None
     except BaseException:
         db.execute("ROLLBACK")
         raise
-    return montar(db, user_id, _sessao(db, user_id, cur.lastrowid))
+    return cur.lastrowid
+
+
+@router.post("/sessoes", status_code=201)
+def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
+    """Começa a sessão do dia do plano (copia os exercícios) ou um treino livre (vazio)."""
+    exercicios, nome, plano_id = [], "Treino livre", None
+    if dados.plano_dia is not None:
+        ativo = plano_ativo(db, user_id)
+        if ativo is None:
+            raise HTTPException(404, "plano_inexistente")
+        meta, plano = ativo
+        dia = plano.dias[dados.plano_dia]
+        if not dia.exercicios:
+            raise HTTPException(422, "dia_sem_musculacao")
+        exercicios, nome, plano_id = dia.exercicios, dia.nome, meta["id"]
+    data = hoje(request.app.state.settings.app_tz).isoformat()
+    try:
+        sessao_id = abrir_sessao(db, user_id, data, nome, plano_id, dados.plano_dia, dados.local, exercicios)
+    except SessaoJaAberta:
+        raise HTTPException(409, "sessao_aberta") from None
+    return montar(db, user_id, _sessao(db, user_id, sessao_id))
 
 
 @router.get("/sessoes/aberta")

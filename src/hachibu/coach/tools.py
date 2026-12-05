@@ -18,7 +18,7 @@ from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import analisar_foto, casar_com_taco
 from hachibu.coach.skills import criar_tool_carregar_skill
 from hachibu.db import connect
-from hachibu.treino.modelos import PlanoIn
+from hachibu.treino.modelos import ExercicioPlano, PlanoIn
 
 log = logging.getLogger("hachibu.coach")
 
@@ -292,6 +292,38 @@ def criar_tools(
         return aplicado(f.aplicar_plano, plano, versao_base)
 
     @tool
+    def propor_treino_do_dia(
+        base_dia: int, nome: str, exercicios: list[ExercicioPlano], justificativa: str
+    ) -> str:
+        """Propõe um treino de musculação só para hoje, quando o aluno pede (pouco tempo, quer outro
+        grupamento, está cansado). base_dia: a divisão da fila que este treino substitui (fila.proximo de
+        ler_plano). nome: ex. "Inferior A curto". exercicios: ids do catálogo com séries e reps. Não muda o
+        plano: ao aprovar, abre a sessão de hoje com estes exercícios e, ao finalizar, a fila anda."""
+        db = connect(db_path)
+        try:
+            card = f.validar_treino_do_dia(db, user_id, base_dia, nome, exercicios)
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        except Exception:
+            log.exception("validação do treino do dia falhou")
+            return "erro: não consegui validar o treino agora. Tente de novo."
+        finally:
+            db.close()
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_treino_do_dia",
+                "args": {"justificativa": justificativa, **card},
+                "descricao": (
+                    f"Treino de hoje: {card['nome']} (~{card['minutos']} min). Motivo: {justificativa}"
+                ),
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.aplicar_treino_do_dia, base_dia, nome, exercicios, agora(), fuso)
+
+    @tool
     def ler_cardapio() -> str:
         """Cardápio da semana atual do aluno: versão, dias-modelo com ids da TACO e gramas (para propor
         mudanças a partir dele) e o resumo com kcal e proteína de cada dia-modelo."""
@@ -373,6 +405,7 @@ def criar_tools(
         ler_plano,
         buscar_exercicio,
         propor_plano,
+        propor_treino_do_dia,
         ler_cardapio,
         ler_lista_compras,
         propor_cardapio,
