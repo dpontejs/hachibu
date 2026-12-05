@@ -171,8 +171,9 @@ def criar_tools(
 
     @tool
     def ler_plano() -> str:
-        """Plano de treino atual do aluno (versão, dias, legenda, semana da corrida iniciante e avisos)."""
-        return rodar(f.ler_plano)
+        """Plano de treino atual do aluno (versão, dias, legenda, semana da corrida iniciante, avisos e a fila
+        da musculação: o treino de hoje é `fila.proximo`, ou `fila.feito_hoje` se já treinou)."""
+        return rodar(f.ler_plano, agora(), fuso=fuso)
 
     @tool
     def buscar_exercicio(termo: str) -> str:

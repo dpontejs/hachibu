@@ -131,3 +131,23 @@ def test_fila_de_outro_usuario_nao_conta(settings, com_plano, make_user):
         db.close()
     # Sem histórico próprio, quarta: o próximo da semana é quinta (Superior B).
     assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 3
+
+
+def test_ultimo_treino_num_dia_que_nao_e_mais_de_musculacao_e_ignorado(settings, com_plano):
+    """Plano novo no mesmo dia: o treino feito num dia que deixou de ser musculação não vira 'feito hoje'
+    de uma divisão vazia; vale o último treino num dia que ainda é de musculação."""
+    _sessao(settings, 0, "2026-11-30")
+    _sessao(settings, 2, "2026-12-02")  # quarta: descanso no plano atual
+    fila = com_plano.get("/api/plano").json()["fila"]
+    assert fila["feito_hoje"] is None and fila["proximo"] == 1
+
+
+def test_coach_le_a_fila_no_plano(settings, com_plano):
+    from hachibu.coach.tools import criar_tools
+
+    _sessao(settings, 0, "2026-11-30")
+    tools = {
+        t.name: t for t in criar_tools(settings.db_path, 1, lambda: datetime(2026, 12, 2, 15, tzinfo=UTC))
+    }
+    lido = tools["ler_plano"].invoke({})
+    assert '"fila"' in lido and '"proximo": 1' in lido

@@ -520,6 +520,7 @@ export default function Treino() {
       await (fazer === "finalizar" ? api.finalizarSessao(aberta.id) : api.descartarSessao(aberta.id));
       setAberta(null);
       carregarSessoes();
+      void carregar(); // finalizar anda a fila
     } catch (e) {
       setErro(mensagemDeErro(e));
     }
@@ -671,10 +672,15 @@ export default function Treino() {
 
   // PWA aberto de um dia para o outro: o "hoje" muda quando a tela volta.
   useEffect(() => {
-    const atualizar = () => document.visibilityState === "visible" && setHojeIdx(diaDeHoje());
+    // A fila (feito hoje, próximo) é calculada no servidor para o dia em que veio: recarrega o plano também.
+    const atualizar = () => {
+      if (document.visibilityState !== "visible") return;
+      setHojeIdx(diaDeHoje());
+      void carregar();
+    };
     document.addEventListener("visibilitychange", atualizar);
     return () => document.removeEventListener("visibilitychange", atualizar);
-  }, []);
+  }, [carregar]);
 
   if (plano === undefined && !erro) return <p className="carregando px">CARREGANDO</p>;
 
@@ -725,7 +731,9 @@ export default function Treino() {
   // Sem fila (plano sem musculação, ou API antiga), vale o dia da semana.
   const fila = plano.fila ?? null;
   const feitoHoje = fila ? fila.feito_hoje !== null : feitoNoDia(hojeIdx, hojeIso, "musculacao");
-  const muscHojeIdx = fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx;
+  // Sessão aberta hoje de uma divisão do plano: é ela que está sendo feita.
+  const abertaHoje = aberta !== null && !abertaVelha && aberta.plano_dia != null ? aberta.plano_dia : null;
+  const muscHojeIdx = abertaHoje ?? (fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx);
   const muscHoje = plano.dias[muscHojeIdx];
   const muscAmanha = fila ? plano.dias[fila.feito_hoje !== null ? fila.proximo : fila.depois] : amanha;
   const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
@@ -828,6 +836,16 @@ export default function Treino() {
           </>
         )}
         {blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
+        {fila && feitoHoje && !aberta && (
+          <button
+            type="button"
+            className="treino__livre"
+            onClick={() => void iniciar(fila.proximo)}
+            disabled={iniciando}
+          >
+            fazer também o {plano.dias[fila.proximo].nome}
+          </button>
+        )}
       </section>
 
       <section className="treino__amanha" aria-labelledby="treino-amanha">
@@ -861,6 +879,7 @@ export default function Treino() {
               <li
                 key={d.dia}
                 className={`treino__dia treino__divisao${fila?.proximo === d.dia ? " treino__dia--hoje" : ""}`}
+                aria-current={fila?.proximo === d.dia ? "step" : undefined}
               >
                 <details>
                   <summary>

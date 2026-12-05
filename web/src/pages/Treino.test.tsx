@@ -285,8 +285,11 @@ describe("Treino", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderTreino();
     expect(await screen.findByText(/treino aberto de 30\/11/i)).toBeInTheDocument();
+    const planosAntes = chamadas.filter((c) => c.url === "/api/plano").length;
     await user.click(screen.getByRole("button", { name: /finalizar esse/i }));
     await waitFor(() => expect(chamadas.some((c) => c.url === "/api/sessoes/4/finalizar")).toBe(true));
+    // Finalizar anda a fila: o plano (com a fila) recarrega.
+    await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(planosAntes + 1));
   });
 
   it("sem plano, ainda dá para fazer um treino livre", async () => {
@@ -611,6 +614,44 @@ describe("Treino", () => {
       expect(await within(hoje).findByText(alerta)).toBeInTheDocument();
     });
 
+    it("voltar ao app recarrega a fila (o dia pode ter virado)", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      const chamadas = servidor((u) => (u === "/api/plano" ? json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null })) : undefined));
+      renderTreino();
+      await screen.findByRole("region", { name: /hoje/i });
+      const antes = chamadas.filter((c) => c.url === "/api/plano").length;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(antes + 1));
+    });
+
+    it("sessão aberta hoje de outra divisão é a que aparece em hoje", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      servidor((u) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json({ id: 4, nome: "Corpo inteiro A", data: "2026-12-03", plano_dia: 0 });
+        if (u.startsWith("/api/sessoes?")) return json([]);
+      });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText("Corpo inteiro A")).toBeInTheDocument();
+      expect(within(hoje).getByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
+    });
+
+    it("depois de treinar hoje, dá para começar também o próximo", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 0, depois: 2, feito_hoje: 2, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes" && init?.method === "POST") return json({ id: 9 }, 200);
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(await within(hoje).findByRole("button", { name: /fazer também o Corpo inteiro A/i }));
+      expect(JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({ plano_dia: 0 });
+    });
+
     it("as divisões aparecem na ordem do plano, com o próximo marcado", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
       servidor((u) => (u === "/api/plano" ? json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null })) : undefined));
@@ -621,6 +662,7 @@ describe("Treino", () => {
         "Corpo inteiro A",
         "Corpo inteiro B próximo",
       ]);
+      expect(itens[1]).toHaveAttribute("aria-current", "step");
     });
   });
 });
