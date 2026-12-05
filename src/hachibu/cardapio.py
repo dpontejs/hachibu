@@ -5,6 +5,7 @@ TACO, as checagens contra a meta e as restrições, e as versões gravadas.
 """
 
 import re
+from collections import Counter
 from datetime import UTC, date, datetime
 from typing import Annotated
 
@@ -266,26 +267,38 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
     cardapio = atual[1]
     semana = date.fromisoformat(dia).weekday()
     modelo = next(m for m in cardapio.modelos if m.nome == cardapio.semana[semana])
-    alimentos = _alimentos(db, cardapio)
-    registradas = {
+    ids = sorted({i.alimento_id for r in modelo.refeicoes for i in r.itens})
+    # Só os alimentos que ainda existem: um id fora da TACO some do item, não derruba o planejado.
+    alimentos = {
+        r["id"]: dict(r)
+        for r in db.execute(
+            f"SELECT id, nome, kcal, proteina_g FROM foods WHERE id IN ({', '.join('?' for _ in ids)})", ids
+        )
+    }
+    # Contagem por nome: dois "Lanche" no dia-modelo precisam de dois "Lanche" registrados.
+    registradas = Counter(
         normalizar(r["nome"])
         for r in db.execute("SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, dia))
-    }
+    )
     refeicoes = []
     for r in modelo.refeicoes:
+        validos = [i for i in r.itens if i.alimento_id in alimentos]
         itens = [
             {"alimento_id": i.alimento_id, "nome": alimentos[i.alimento_id]["nome"], "gramas": i.gramas}
-            for i in r.itens
+            for i in validos
         ]
+        chave = normalizar(r.nome)
+        feita = registradas[chave] > 0
+        registradas[chave] -= feita
         refeicoes.append(
             {
                 "nome": r.nome,
                 "itens": itens,
                 **{
-                    k: round(sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in r.itens))
+                    k: round(sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in validos))
                     for k in ("kcal", "proteina_g")
                 },
-                "feita": normalizar(r.nome) in registradas,
+                "feita": feita,
             }
         )
     return {

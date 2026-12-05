@@ -3437,6 +3437,9 @@ input[type="number"] {
   flex-direction: column;
   gap: 8px;
 }
+.planejado__botoes button {
+  min-height: 44px;
+}
 .planejado__botoes {
   display: flex;
   gap: 8px;

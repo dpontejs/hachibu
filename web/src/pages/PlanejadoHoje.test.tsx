@@ -39,17 +39,30 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function servidor(planejado: Planejado | null, post: () => Response = () => json({ id: 9 }, 201)) {
+function servidor(
+  planejado: Planejado | null,
+  post: () => Response = () => json({ id: 9 }, 201),
+  planejadoGet: () => Promise<Response> | Response = () => json({ hoje: planejado }),
+) {
   const chamadas: { url: string; method: string; body?: unknown }[] = [];
+  let refeicoes = HOJE.refeicoes;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const u = String(url);
       const method = init?.method ?? "GET";
       chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (u === "/api/cardapio/hoje") return json({ hoje: planejado });
-      if (u === "/api/refeicoes" && method === "POST") return post();
-      return json(HOJE);
+      if (u === "/api/cardapio/hoje") return planejadoGet();
+      if (u === "/api/refeicoes" && method === "POST") {
+        const r = post();
+        if (r.ok) refeicoes = [...refeicoes, { id: 9, nome: "Almoço", kcal: 700, criado_em: "2026-12-01T15:00:00Z" }];
+        return r;
+      }
+      if (u.startsWith("/api/refeicoes/") && method === "DELETE") {
+        refeicoes = refeicoes.filter((r) => `/api/refeicoes/${r.id}` !== u);
+        return new Response(null, { status: 204 });
+      }
+      return json({ ...HOJE, refeicoes });
     }),
   );
   return chamadas;
@@ -99,6 +112,78 @@ describe("Planejado hoje", () => {
     await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/cardapio/hoje")).toHaveLength(2));
   });
 
+  it("depois de registrar, a refeição sai da vez na hora: não dá para registrar de novo", async () => {
+    let soltar: (r: Response) => void = () => {};
+    let gets = 0;
+    const chamadas = servidor(PLANEJADO, undefined, () => {
+      gets += 1;
+      // O planejado novo (Almoço feito) demora a chegar: a tela não pode oferecer o Almoço de novo.
+      return gets === 1 ? json({ hoje: PLANEJADO }) : new Promise<Response>((r) => (soltar = r));
+    });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    await user.click(within(bloco).getByRole("button", { name: /^registrar$/i }));
+    expect(await within(bloco).findByRole("heading", { name: "Jantar" })).toBeInTheDocument();
+    expect(bloco).toHaveTextContent("2 de 3");
+    expect(chamadas.filter((c) => c.method === "POST")).toHaveLength(1);
+    soltar(json({ hoje: { ...PLANEJADO, refeicoes: PLANEJADO.refeicoes.map((r, i) => ({ ...r, feita: i < 2 })) } }));
+  });
+
+  it("apagar uma refeição na lista recarrega o planejado", async () => {
+    const chamadas = servidor(PLANEJADO);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderHoje();
+    await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(screen.getByRole("region", { name: /refeicoes/i })).getByRole("button", { name: /Café/ }));
+    await user.click(screen.getByRole("button", { name: /apagar café/i }));
+    await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/cardapio/hoje")).toHaveLength(2));
+  });
+
+  it("o mesmo alimento duas vezes na refeição vira duas linhas", async () => {
+    const dobrado = {
+      ...PLANEJADO,
+      refeicoes: [
+        {
+          nome: "Almoço",
+          kcal: 500,
+          proteina_g: 10,
+          feita: false,
+          itens: [
+            { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 100 },
+            { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 50 },
+          ],
+        },
+      ],
+    };
+    const chamadas = servidor(dobrado);
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    const campos = within(bloco).getAllByRole("spinbutton", { name: /gramas de Arroz/i });
+    expect(campos.map((c) => (c as HTMLInputElement).value)).toEqual(["100", "50"]);
+    await user.click(within(bloco).getByRole("button", { name: /^registrar$/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.method === "POST")).toBe(true));
+    expect((chamadas.find((c) => c.method === "POST")!.body as { itens: unknown[] }).itens).toEqual([
+      { alimento_id: 3, gramas: 100 },
+      { alimento_id: 3, gramas: 50 },
+    ]);
+  });
+
+  it("tirar todos os itens explica por que não dá para registrar", async () => {
+    servidor({ ...PLANEJADO, refeicoes: [PLANEJADO.refeicoes[2]] });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    await user.click(within(bloco).getByRole("button", { name: /tirar Carne/i }));
+    expect(within(bloco).getByRole("button", { name: /^registrar$/i })).toBeDisabled();
+    expect(bloco).toHaveTextContent(/pelo menos um item/i);
+  });
+
   it("cancelar não registra nada", async () => {
     const chamadas = servidor(PLANEJADO);
     const user = userEvent.setup();
@@ -118,6 +203,7 @@ describe("Planejado hoje", () => {
     await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
     await user.clear(within(bloco).getByRole("spinbutton", { name: /gramas de Arroz/i }));
     expect(within(bloco).getByRole("button", { name: /^registrar$/i })).toBeDisabled();
+    expect(within(bloco).getByRole("spinbutton", { name: /gramas de Arroz/i })).toHaveAccessibleDescription(/entre 1 e 2000/i);
   });
 
   it("falha ao registrar avisa e mantém a edição", async () => {

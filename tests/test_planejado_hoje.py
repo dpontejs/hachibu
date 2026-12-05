@@ -62,3 +62,32 @@ def test_dia_segue_o_fuso_do_app(app, com_cardapio):
 
 def test_de_outro_usuario(relogio, com_cardapio, make_user):
     assert make_user("b@x.com").get("/api/cardapio/hoje").json() == {"hoje": None}
+
+
+def test_duas_refeicoes_com_o_mesmo_nome_contam_uma_a_uma(app, settings, aluno):
+    lanche = {"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]}
+    dados = cardapio()
+    for m in dados["modelos"]:
+        m["refeicoes"] += [lanche, lanche]
+    db = connect(settings.db_path)
+    try:
+        gravar(db, 1, CardapioIn.model_validate(dados), None)
+    finally:
+        db.close()
+    app.state.agora = lambda: datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
+    try:
+        aluno.post("/api/refeicoes", json={"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]})
+        feitas = [r["feita"] for r in aluno.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"]]
+        assert feitas == [False, False, False, True, False]
+    finally:
+        del app.state.agora
+
+
+def test_alimento_que_sumiu_da_taco_nao_derruba_o_planejado(relogio, settings, com_cardapio):
+    db = connect(settings.db_path)
+    try:
+        db.execute("DELETE FROM foods WHERE id = 53")
+    finally:
+        db.close()
+    cafe = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"][0]
+    assert [i["alimento_id"] for i in cafe["itens"]] == [488, 182, 7]

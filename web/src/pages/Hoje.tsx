@@ -316,7 +316,7 @@ export default function Hoje() {
         </div>
       </section>
 
-      <PlanejadoHoje aoRegistrar={carregar} />
+      <PlanejadoHoje registradas={dados.refeicoes.map((r) => r.id).join(",")} aoRegistrar={carregar} />
 
       <section className="refeicoes" aria-labelledby="refeicoes-titulo">
         <div className="linha">

@@ -66,3 +66,10 @@ export function porcento(valor: number, meta: number): number {
   if (!meta || meta <= 0) return 0;
   return Math.max(0, Math.min(100, (valor / meta) * 100));
 }
+
+/** Gramas digitadas num campo: número entre 1 e 2000, ou null. */
+export function gramasValidas(g: string): number | null {
+  const n = Number(g);
+  if (g.trim() === "" || !Number.isFinite(n) || n < 1 || n > 2000) return null;
+  return n;
+}

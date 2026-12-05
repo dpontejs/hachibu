@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { api, mensagemDeErro, type PlanejadoHoje as Planejado, type RefeicaoPlanejada } from "../api";
-import { EVENTO_CARDAPIO, EVENTO_REGISTRO } from "../coach/abrir";
-import { decimal } from "../formato";
-import { gramasValidas } from "./Comida";
+import { EVENTO_CARDAPIO } from "../coach/abrir";
+import { decimal, gramasValidas } from "../formato";
 
 /**
  * O que o cardápio planeja para hoje, na tela Hoje: a próxima refeição ainda não feita e o botão "comi isso",
  * que registra a refeição planejada (com as gramas ajustáveis) num toque. Sem cardápio, não aparece.
+ * `registradas` muda sempre que a lista de refeições do dia muda (registrar, apagar, coach): aí recarrega.
  */
-export default function PlanejadoHoje({ aoRegistrar }: { aoRegistrar: () => Promise<void> }) {
+export default function PlanejadoHoje({
+  registradas,
+  aoRegistrar,
+}: {
+  registradas: string;
+  aoRegistrar: () => Promise<void>;
+}) {
   const [plano, setPlano] = useState<Planejado | null>(null);
 
   const carregar = useCallback(() => {
@@ -22,17 +28,24 @@ export default function PlanejadoHoje({ aoRegistrar }: { aoRegistrar: () => Prom
 
   useEffect(() => {
     carregar();
-    window.addEventListener(EVENTO_REGISTRO, carregar);
+  }, [carregar, registradas]);
+
+  useEffect(() => {
     window.addEventListener(EVENTO_CARDAPIO, carregar);
-    return () => {
-      window.removeEventListener(EVENTO_REGISTRO, carregar);
-      window.removeEventListener(EVENTO_CARDAPIO, carregar);
-    };
+    return () => window.removeEventListener(EVENTO_CARDAPIO, carregar);
   }, [carregar]);
 
   if (!plano) return null;
   const feitas = plano.refeicoes.filter((r) => r.feita).length;
-  const proxima = plano.refeicoes.find((r) => !r.feita);
+  const indice = plano.refeicoes.findIndex((r) => !r.feita);
+  const proxima = indice >= 0 ? plano.refeicoes[indice] : null;
+
+  // Registrou: a refeição sai da vez na hora, antes de o servidor confirmar (senão o mesmo "comi isso"
+  // voltaria a aparecer e um segundo toque registraria duas vezes).
+  function registrada() {
+    setPlano((p) => p && { ...p, refeicoes: p.refeicoes.map((r, i) => (i === indice ? { ...r, feita: true } : r)) });
+    void aoRegistrar();
+  }
 
   return (
     <section className="card planejado" aria-labelledby="planejado-titulo">
@@ -48,13 +61,11 @@ export default function PlanejadoHoje({ aoRegistrar }: { aoRegistrar: () => Prom
         {feitas} de {plano.refeicoes.length} refeições do plano registradas
       </p>
       {proxima ? (
+        // A chave muda se o cardápio mudar a refeição: o editor recomeça com os itens novos.
         <Proxima
-          key={proxima.nome}
+          key={`${indice}:${proxima.nome}:${proxima.itens.map((i) => `${i.alimento_id}-${i.gramas}`).join(",")}`}
           refeicao={proxima}
-          aoRegistrar={async () => {
-            await aoRegistrar();
-            carregar();
-          }}
+          aoRegistrar={registrada}
         />
       ) : (
         <p>Todas as refeições do plano de hoje foram registradas.</p>
@@ -63,36 +74,38 @@ export default function PlanejadoHoje({ aoRegistrar }: { aoRegistrar: () => Prom
   );
 }
 
-function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoRegistrar: () => Promise<void> }) {
-  const [editando, setEditando] = useState(false);
-  const [gramas, setGramas] = useState<Record<number, string>>({});
+interface Linha {
+  alimento_id: number;
+  nome: string;
+  gramas: string;
+}
+
+function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoRegistrar: () => void }) {
+  const ajuda = useId();
+  const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  function abrir() {
-    setGramas(Object.fromEntries(refeicao.itens.map((i) => [i.alimento_id, String(i.gramas)])));
+  // Por posição, não por alimento: o mesmo alimento pode aparecer duas vezes na refeição.
+  const abrir = () => {
+    setLinhas(refeicao.itens.map((i) => ({ ...i, gramas: String(i.gramas) })));
     setErro(null);
-    setEditando(true);
-  }
-
-  const itens = refeicao.itens.filter((i) => i.alimento_id in gramas);
-  const validos = itens.every((i) => gramasValidas(gramas[i.alimento_id]) !== null);
+  };
+  const validos = linhas !== null && linhas.length > 0 && linhas.every((l) => gramasValidas(l.gramas) !== null);
 
   async function registrar(ev: FormEvent) {
     ev.preventDefault();
-    if (!validos || itens.length === 0 || salvando) return;
+    if (!linhas || !validos || salvando) return;
     setSalvando(true);
     setErro(null);
     try {
       await api.addRefeicaoTaco({
         nome: refeicao.nome,
-        itens: itens.map((i) => ({ alimento_id: i.alimento_id, gramas: gramasValidas(gramas[i.alimento_id])! })),
+        itens: linhas.map((l) => ({ alimento_id: l.alimento_id, gramas: gramasValidas(l.gramas)! })),
       });
-      setEditando(false);
-      await aoRegistrar();
+      aoRegistrar();
     } catch (e) {
       setErro(mensagemDeErro(e));
-    } finally {
       setSalvando(false);
     }
   }
@@ -105,11 +118,11 @@ function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoReg
           <span className="vt">{decimal(refeicao.kcal)}</span> kcal · <span className="vt">{refeicao.proteina_g}</span> g prot
         </span>
       </div>
-      {!editando ? (
+      {linhas === null ? (
         <>
           <ul className="planejado__itens">
-            {refeicao.itens.map((i) => (
-              <li key={i.alimento_id}>
+            {refeicao.itens.map((i, k) => (
+              <li key={k}>
                 {i.nome} · {decimal(i.gramas)} g
               </li>
             ))}
@@ -120,48 +133,52 @@ function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoReg
         </>
       ) : (
         <form onSubmit={registrar} className="planejado__edicao" aria-label={`Registrar ${refeicao.nome}`}>
-          <p className="mudo">Ajuste as gramas do que comeu de fato.</p>
+          <p className="mudo" id={ajuda}>
+            Ajuste as gramas do que comeu de fato (entre 1 e 2000 g).
+          </p>
           <ul className="planejado__itens planejado__itens--edicao">
-            {itens.map((i) => (
-              <li key={i.alimento_id}>
-                <span className="planejado__nome">{i.nome}</span>
-                <span className="prato__gramas">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={1}
-                    max={2000}
-                    aria-label={`gramas de ${i.nome}`}
-                    aria-invalid={gramasValidas(gramas[i.alimento_id]) === null}
-                    value={gramas[i.alimento_id]}
-                    onChange={(e) => setGramas({ ...gramas, [i.alimento_id]: e.target.value })}
-                  />
-                  <span className="mudo">g</span>
-                </span>
-                <button
-                  type="button"
-                  className="botao-fantasma planejado__tirar"
-                  aria-label={`tirar ${i.nome}`}
-                  onClick={() => {
-                    const { [i.alimento_id]: _, ...resto } = gramas;
-                    setGramas(resto);
-                  }}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
+            {linhas.map((l, k) => {
+              const invalida = gramasValidas(l.gramas) === null;
+              return (
+                <li key={k}>
+                  <span className="planejado__nome">{l.nome}</span>
+                  <span className="prato__gramas">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={1}
+                      max={2000}
+                      aria-label={`gramas de ${l.nome}`}
+                      aria-invalid={invalida}
+                      aria-describedby={invalida ? ajuda : undefined}
+                      value={l.gramas}
+                      onChange={(e) => setLinhas(linhas.map((x, j) => (j === k ? { ...x, gramas: e.target.value } : x)))}
+                    />
+                    <span className="mudo">g</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="botao-fantasma planejado__tirar"
+                    aria-label={`tirar ${l.nome}`}
+                    onClick={() => setLinhas(linhas.filter((_, j) => j !== k))}
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
           </ul>
+          {linhas.length === 0 && <p className="mudo">A refeição precisa de pelo menos um item. Cancele para recomeçar.</p>}
           {erro && (
             <p className="aviso" role="alert">
               {erro}
             </p>
           )}
           <div className="planejado__botoes">
-            <button type="button" className="botao-fantasma" onClick={() => setEditando(false)} disabled={salvando}>
+            <button type="button" className="botao-fantasma" onClick={() => setLinhas(null)} disabled={salvando}>
               Cancelar
             </button>
-            <button type="submit" className="botao" disabled={!validos || itens.length === 0 || salvando}>
+            <button type="submit" className="botao" disabled={!validos || salvando}>
               {salvando ? "Registrando…" : "Registrar"}
             </button>
           </div>
