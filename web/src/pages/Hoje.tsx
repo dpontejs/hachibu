@@ -4,6 +4,7 @@ import { EVENTO_REGISTRO } from "../coach/abrir";
 import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoResumo } from "../api";
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
+import PlanejadoHoje from "./PlanejadoHoje";
 
 const GOTAS = 12;
 
@@ -314,6 +315,8 @@ export default function Hoje() {
           )}
         </div>
       </section>
+
+      <PlanejadoHoje aoRegistrar={carregar} />
 
       <section className="refeicoes" aria-labelledby="refeicoes-titulo">
         <div className="linha">

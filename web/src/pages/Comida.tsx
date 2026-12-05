@@ -24,7 +24,7 @@ interface ItemPrato {
   gramas: string; // texto do campo; vira número só no envio
 }
 
-function gramasValidas(g: string): number | null {
+export function gramasValidas(g: string): number | null {
   const n = Number(g);
   if (g.trim() === "" || !Number.isFinite(n) || n < 1 || n > 2000) return null;
   return n;

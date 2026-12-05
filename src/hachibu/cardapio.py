@@ -5,15 +5,16 @@ TACO, as checagens contra a meta e as restrições, e as versões gravadas.
 """
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from hachibu.alimentos import normalizar
 from hachibu.auth import UserId
 from hachibu.db import Db
+from hachibu.diario import _hoje
 
 DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 # Cada dia-modelo fica a até ±10% da meta de kcal e com pelo menos 90% da proteína.
@@ -251,3 +252,51 @@ def rota_cardapio(user_id: UserId, db: Db) -> dict:
             "semana": [{"dia": DIAS[i], "modelo": nome} for i, nome in enumerate(cardapio.semana)],
         }
     }
+
+
+def planejado(db, user_id: int, dia: str) -> dict | None:
+    """O dia-modelo de `dia` (ISO) com ids e gramas, para registrar uma refeição planejada em um toque.
+
+    Uma refeição conta como feita quando já há uma refeição registrada no dia com o mesmo nome.
+    shortcut: casa pelo nome; se o aluno passar a renomear o que registra, guardar o vínculo na refeição.
+    """
+    atual = ativo(db, user_id)
+    if atual is None:
+        return None
+    cardapio = atual[1]
+    semana = date.fromisoformat(dia).weekday()
+    modelo = next(m for m in cardapio.modelos if m.nome == cardapio.semana[semana])
+    alimentos = _alimentos(db, cardapio)
+    registradas = {
+        normalizar(r["nome"])
+        for r in db.execute("SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, dia))
+    }
+    refeicoes = []
+    for r in modelo.refeicoes:
+        itens = [
+            {"alimento_id": i.alimento_id, "nome": alimentos[i.alimento_id]["nome"], "gramas": i.gramas}
+            for i in r.itens
+        ]
+        refeicoes.append(
+            {
+                "nome": r.nome,
+                "itens": itens,
+                **{
+                    k: round(sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in r.itens))
+                    for k in ("kcal", "proteina_g")
+                },
+                "feita": normalizar(r.nome) in registradas,
+            }
+        )
+    return {
+        "dia": DIAS[semana],
+        "modelo": modelo.nome,
+        "kcal": sum(r["kcal"] for r in refeicoes),
+        "proteina_g": sum(r["proteina_g"] for r in refeicoes),
+        "refeicoes": refeicoes,
+    }
+
+
+@router.get("/cardapio/hoje")
+def rota_hoje(request: Request, user_id: UserId, db: Db) -> dict:
+    return {"hoje": planejado(db, user_id, _hoje(request))}
