@@ -457,6 +457,11 @@ def validar_treino_do_dia(
         )
     if not exercicios:
         raise ErroFerramenta("o treino do dia precisa de pelo menos um exercício.")
+    if len(exercicios) > 15:
+        raise ErroFerramenta("no máximo 15 exercícios no treino do dia.")
+    nome = " ".join(nome.split()) or plano.dias[base_dia].nome
+    if len(nome) > 40:
+        raise ErroFerramenta("o nome do treino do dia tem no máximo 40 caracteres (ex.: 'Inferior A curto').")
     erros = []
     for e in exercicios:
         ex = por_id(e.exercicio_id)
@@ -487,11 +492,25 @@ def validar_treino_do_dia(
 def aplicar_treino_do_dia(
     db, user_id: int, base_dia: int, nome: str, exercicios: list[ExercicioPlano], agora: datetime, fuso: str
 ) -> dict:
-    validar_treino_do_dia(db, user_id, base_dia, nome, exercicios)  # um treino pode ter sido aberto no meio
+    # Valida de novo: um treino pode ter sido aberto, ou o plano trocado, entre a proposta e a aprovação.
+    card = validar_treino_do_dia(db, user_id, base_dia, nome, exercicios)
     meta = plano_ativo(db, user_id)[0]
+    # O coach não sabe onde o aluno está: vale o local do último treino ("última vez" da mesma academia).
+    local = db.execute(
+        "SELECT local FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND local IS NOT NULL "
+        "ORDER BY data DESC, id DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
     try:
         sessao_id = abrir_sessao(
-            db, user_id, hoje(fuso, agora).isoformat(), nome, meta["id"], base_dia, None, exercicios
+            db,
+            user_id,
+            hoje(fuso, agora).isoformat(),
+            card["nome"],
+            meta["id"],
+            base_dia,
+            local["local"] if local else None,
+            exercicios,
         )
     except SessaoJaAberta:
         raise ErroFerramenta("já há um treino aberto: nada foi criado.") from None

@@ -117,3 +117,66 @@ def test_sessao_ajustada_finalizada_anda_a_fila(settings, com_plano, app):
         assert com_plano.get("/api/plano").json()["fila"]["feito_hoje"] == 1
     finally:
         del app.state.agora
+
+
+@pytest.mark.parametrize(
+    ("mudar", "erro"),
+    [
+        ({"nome": "Inferior A versão curta para trinta minutos hoje"}, "40"),
+        ({"exercicios": CURTO * 8}, "15"),
+    ],
+)
+def test_nome_longo_ou_lista_grande_explicam_o_erro(settings, com_plano, mudar, erro):
+    from hachibu.coach.tools import criar_tools
+
+    tools = {t.name: t for t in criar_tools(settings.db_path, 1, lambda: AGORA)}
+    args = {"base_dia": 1, "nome": "x", "exercicios": CURTO, "justificativa": "j", **mudar}
+    resposta = tools["propor_treino_do_dia"].invoke(args)
+    assert resposta.startswith("erro:") and erro in resposta and "Tente de novo" not in resposta
+
+
+def test_nome_vazio_usa_o_da_divisao(settings, com_plano):
+    r = falar(settings, propor(nome="  "), "pouco tempo")
+    assert r.pendente.args["nome"] == "Inferior A"
+
+
+def test_aprovar_depois_de_abrir_um_treino_na_tela_nao_cria_outro(settings, com_plano):
+    modelo = propor()
+    falar(settings, modelo, "pouco tempo")
+    aberta = com_plano.post("/api/sessoes", json={"plano_dia": 0}).json()
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert com_plano.get("/api/sessoes/aberta").json()["id"] == aberta["id"]
+
+
+def test_aprovar_depois_de_o_dia_deixar_de_ser_musculacao_nao_cria(settings, com_plano):
+    modelo = propor()
+    falar(settings, modelo, "pouco tempo")
+    novo = plano_base(PerfilIn(**BASE))
+    novo.dias[1].exercicios = []
+    db = connect(settings.db_path)
+    try:
+        gravar_plano(db, 1, novo, "coach")
+    finally:
+        db.close()
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert com_plano.get("/api/sessoes/aberta").status_code == 404
+
+
+def test_sessao_herda_o_local_do_ultimo_treino(settings, com_plano):
+    s = com_plano.post("/api/sessoes", json={"plano_dia": 0, "local": "Smart Fit centro"}).json()
+    serie = {"ordem_exercicio": 0, "ordem": 0, "carga_kg": 40, "reps": 10}
+    com_plano.put(f"/api/sessoes/{s['id']}/series", json=serie)
+    com_plano.post(f"/api/sessoes/{s['id']}/finalizar")
+    modelo = propor()
+    falar(settings, modelo, "pouco tempo")
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert com_plano.get("/api/sessoes/aberta").json()["local"] == "Smart Fit centro"
+
+
+def test_data_da_sessao_no_fuso_do_app(settings, com_plano):
+    # 01h30 UTC de quinta ainda é quarta em Brasília.
+    madrugada = datetime(2026, 12, 3, 1, 30, tzinfo=UTC)
+    modelo = propor()
+    responder(settings, modelo, 1, "t1", mensagem="pouco tempo", agora=lambda: madrugada)
+    responder(settings, modelo, 1, "t1", decisao={"aprovar": True}, agora=lambda: madrugada)
+    assert com_plano.get("/api/sessoes/aberta").json()["data"] == "2026-12-02"
