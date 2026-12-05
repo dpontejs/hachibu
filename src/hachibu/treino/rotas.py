@@ -3,14 +3,18 @@
 Não há rota que gere o plano: ele nasce da conversa com o coach (rascunho em código + proposta aprovada).
 """
 
-from fastapi import APIRouter, HTTPException, Response
+from datetime import date
+
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from hachibu.auth import UserId
 from hachibu.db import Db
+from hachibu.diario import _hoje
 from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import estado_progressao
 from hachibu.treino.exercicios import buscar, por_id, substitutos
+from hachibu.treino.fila import fila, ultima_musculacao
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import desativar_plano, plano_ativo, semana_corrida
 from hachibu.treino.validador import corrida_efetiva, validar_plano
@@ -51,7 +55,7 @@ def montar_semana(plano: PlanoIn, semana: int) -> list[dict]:
 
 
 @router.get("/plano")
-def obter_plano(user_id: UserId, db: Db) -> dict:
+def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
     ativo = plano_ativo(db, user_id)
     if ativo is None:
         raise HTTPException(404, "plano_inexistente")
@@ -69,6 +73,7 @@ def obter_plano(user_id: UserId, db: Db) -> dict:
         # O perfil pode ter mudado depois do plano: o aluno vê o que deixou de valer.
         "avisos": validar_plano(plano, perfil, semana_corrida=semana),
         "tem_condicoes": condicoes or bool(perfil.condicoes_saude and perfil.condicoes_saude.strip()),
+        "fila": fila(plano, ultima_musculacao(db, user_id), date.fromisoformat(_hoje(request)), semana),
     }
 
 
