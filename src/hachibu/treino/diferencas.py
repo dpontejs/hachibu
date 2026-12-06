@@ -26,7 +26,12 @@ def _corrida(c: CorridaPlano | None) -> str:
         return "sem corrida"
     if c.progressao:
         return "corrida e caminhada (progressão de iniciante)"
-    return f"{c.tipo.replace('longao', 'longão')} {c.duracao_min} min"
+    if c.tipo == "corrida_caminhada":
+        return (
+            f"corrida e caminhada {c.duracao_min} min ({c.corre_min:g} correndo + {c.anda_min:g} andando "
+            f"× {c.repeticoes}) · esforço {c.esforco_alvo}"
+        )
+    return f"{c.tipo.replace('longao', 'longão')} {c.duracao_min} min · esforço {c.esforco_alvo}"
 
 
 def _corrida_legivel(c: CorridaPlano) -> str:
@@ -159,3 +164,146 @@ def diferencas(anterior: PlanoIn | None, novo: PlanoIn) -> list[str]:
         else:
             linhas += _dia(a, d)
     return linhas
+
+
+# ---------- card por divisão ----------
+
+# Mais da metade dos exercícios trocados: o card mostra a divisão nova inteira, não uma lista de trocas.
+TREINO_NOVO = 0.5
+
+
+def _item(e: ExercicioPlano) -> str:
+    return f"{_nome(e.exercicio_id)} · {_prescricao(e)}"
+
+
+def _ajustes(antes: DiaPlano, depois: DiaPlano) -> list[str]:
+    """Por exercício: quem entrou, quem saiu e o que mudou. Nunca pareia "saiu X, entrou Y" como troca."""
+    ids_antes = {e.exercicio_id: e for e in antes.exercicios}
+    ids_depois = {e.exercicio_id for e in depois.exercicios}
+    linhas = []
+    for d in depois.exercicios:
+        a = ids_antes.get(d.exercicio_id)
+        if a is None:
+            linhas.append(f"+ {_item(d)}")
+            continue
+        partes = []
+        if (a.series, a.reps_min, a.reps_max) != (d.series, d.reps_min, d.reps_max):
+            partes.append(f"{_prescricao(a)} → {_prescricao(d)}")
+        if a.descanso_s != d.descanso_s:
+            partes.append(f"descanso {a.descanso_s} → {d.descanso_s} s")
+        if partes:
+            linhas.append(f"{_nome(d.exercicio_id)}: {', '.join(partes)}")
+    linhas += [f"− {_nome(e.exercicio_id)}" for e in antes.exercicios if e.exercicio_id not in ids_depois]
+    return linhas
+
+
+def _troca(antes: str | None, depois: str | None) -> str | None:
+    if antes == depois:
+        return None
+    if antes is None:
+        return f"+ {depois}"
+    if depois is None:
+        return f"− {antes}"
+    return f"{antes} → {depois}"
+
+
+def _parecidas(a: DiaPlano, b: DiaPlano) -> float:
+    """Quanto dois treinos se parecem: exercícios em comum sobre todos os exercícios dos dois (Jaccard)."""
+    x, y = {e.exercicio_id for e in a.exercicios}, {e.exercicio_id for e in b.exercicios}
+    return len(x & y) / len(x | y) if x | y else 0.0
+
+
+def _parear(antigas: list[DiaPlano], novas: list[DiaPlano]) -> list[tuple[DiaPlano | None, DiaPlano | None]]:
+    """Cada divisão nova com a antiga que ela continua: pelo nome; senão, pela maioria dos exercícios em
+    comum; senão, pela mesma posição. Assim trocar a ordem do rodízio não vira "treino novo" duas vezes."""
+    livres = list(antigas)
+    pares: dict[int, DiaPlano] = {}
+    criterios = (
+        lambda o, n: normalizar_nome(o.nome) == normalizar_nome(n.nome),
+        lambda o, n: _parecidas(o, n) >= 0.5,
+        lambda o, n: o.dia == n.dia,
+    )
+    for criterio in criterios:
+        for n in novas:
+            if n.dia in pares:
+                continue
+            candidatos = [o for o in livres if criterio(o, n)]
+            if candidatos:
+                escolhida = max(candidatos, key=lambda o: _parecidas(o, n))
+                pares[n.dia] = escolhida
+                livres.remove(escolhida)
+    resultado: list[tuple[DiaPlano | None, DiaPlano | None]] = [(pares.get(n.dia), n) for n in novas]
+    return resultado + [(o, None) for o in livres]
+
+
+def normalizar_nome(nome: str) -> str:
+    return " ".join(nome.casefold().split())
+
+
+def mudancas_por_divisao(anterior: PlanoIn, novo: PlanoIn) -> dict:
+    """O card do plano: a musculação por divisão (é um rodízio, o dia da semana só dá a ordem) e a corrida,
+    o cardio e as atividades por dia da semana (essas são presas ao dia)."""
+    divisoes: list[dict] = []
+    antigas = [d for d in anterior.dias if d.exercicios]
+    novas = [d for d in novo.dias if d.exercicios]
+    for a, d in _parear(antigas, novas):
+        if d is None:
+            divisoes.append(
+                {
+                    "dia": DIAS[a.dia],
+                    "tipo": "sai",
+                    "nome": a.nome,
+                    "antes": None,
+                    "itens": [],
+                    "mudancas": [],
+                }
+            )
+            continue
+        itens = [_item(e) for e in d.exercicios]
+        if a is None:
+            divisoes.append(
+                {
+                    "dia": DIAS[d.dia],
+                    "tipo": "nova",
+                    "nome": d.nome,
+                    "antes": None,
+                    "itens": itens,
+                    "mudancas": [],
+                }
+            )
+            continue
+        ids_antes = {e.exercicio_id for e in a.exercicios}
+        novos = sum(e.exercicio_id not in ids_antes for e in d.exercicios)
+        antes_nome = a.nome if a.nome != d.nome else None
+        if novos > len(d.exercicios) * TREINO_NOVO:
+            tipo, mudancas = "treino_novo", []
+        else:
+            mudancas = _ajustes(a, d)
+            # A ordem do rodízio vem da posição na semana: mudar de posição muda quando ela vem.
+            if a.dia != d.dia:
+                mudancas.append("muda de lugar no rodízio")
+            if not mudancas and antes_nome is None:
+                continue  # igual (só a ordem dos exercícios pode ter mudado)
+            tipo = "ajustes" if mudancas else "renomeada"
+        divisoes.append(
+            {
+                "dia": DIAS[d.dia],
+                "tipo": tipo,
+                "nome": d.nome,
+                "antes": antes_nome,
+                "itens": itens,
+                "mudancas": mudancas,
+            }
+        )
+    aerobico: list[str] = []
+    for a, d in zip(anterior.dias, novo.dias, strict=True):
+        dia = DIAS[d.dia]
+        if not _mesma_corrida(a.corrida, d.corrida):
+            aerobico.append(f"{dia}: {_corrida(a.corrida)} → {_corrida(d.corrida)}")
+        for antes, depois in (
+            (a.cardio and cardio_legivel(a.cardio), d.cardio and cardio_legivel(d.cardio)),
+            (a.atividade and atividade_legivel(a.atividade), d.atividade and atividade_legivel(d.atividade)),
+        ):
+            if (linha := _troca(antes or None, depois or None)) is not None:
+                aerobico.append(f"{dia}: {linha}")
+    return {"divisoes": divisoes, "aerobico": aerobico}
