@@ -224,8 +224,10 @@ async def conversar(
     foto: UploadFile | None = None,
 ) -> dict:
     mensagem = mensagem.replace("\r\n", "\n")
+    if not mensagem.strip():
+        raise HTTPException(422, "Mensagem vazia.")
     if len(mensagem) > LIMITE_MENSAGEM:
-        raise HTTPException(422, f"mensagem com mais de {LIMITE_MENSAGEM} caracteres")
+        raise HTTPException(422, f"Mensagem com mais de {LIMITE_MENSAGEM:,} caracteres.".replace(",", "."))
     _modelo(request)
     nova = True
     if thread_id:

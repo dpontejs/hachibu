@@ -162,6 +162,16 @@ describe("Coach", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/passa de 8.000 caracteres e foi cortado/i);
   });
 
+  it("quebras de linha do Windows no texto colado não geram aviso falso", async () => {
+    mockFetch(() => undefined);
+    const user = userEvent.setup();
+    renderCoach();
+    const caixa = await screen.findByRole("textbox", { name: /mensagem para o coach/i });
+    await user.click(caixa);
+    await user.paste("x".repeat(7900) + "\r\n".repeat(60));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("uma dieta de 3.600 caracteres cabe inteira", async () => {
     mockFetch(() => undefined);
     const user = userEvent.setup();

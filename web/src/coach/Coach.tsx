@@ -955,7 +955,8 @@ export default function Coach({
             onPaste={(e) => {
               // O navegador corta em silêncio o que passar do limite: avisa, para não sumir metade da dieta.
               const alvo = e.currentTarget;
-              const colado = e.clipboardData.getData("text").length;
+              // A caixa guarda cada quebra de linha como "\n": um "\r\n" copiado do Windows conta como um.
+              const colado = e.clipboardData.getData("text").replace(/\r\n?/g, "\n").length;
               const fica = alvo.value.length - (alvo.selectionEnd - alvo.selectionStart);
               if (fica + colado > LIMITE_TEXTO)
                 setErro(

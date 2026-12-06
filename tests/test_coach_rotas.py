@@ -129,4 +129,16 @@ def test_dieta_colada_longa_com_quebras_de_linha_do_navegador(app, aluno):
 def test_mensagem_acima_do_limite_422_com_motivo(app, aluno):
     app.state.modelo_coach = roteiro("x")
     r = aluno.post("/api/coach", files={"mensagem": (None, "x" * 8001)})
-    assert r.status_code == 422 and "8000" in r.text
+    assert r.status_code == 422 and "8.000" in r.text
+
+
+def test_acima_do_limite_contando_as_quebras_do_navegador(app, aluno):
+    app.state.modelo_coach = roteiro("x")
+    visivel = "x" * 7990 + "\n" * 11  # 8001 visíveis
+    r = aluno.post("/api/coach", files={"mensagem": (None, visivel.replace("\n", "\r\n"))})
+    assert r.status_code == 422
+
+
+def test_mensagem_so_de_espacos_422(app, aluno):
+    app.state.modelo_coach = roteiro("x")
+    assert aluno.post("/api/coach", files={"mensagem": (None, " \r\n ")}).status_code == 422
