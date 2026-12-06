@@ -29,6 +29,11 @@ class ItemRefeicao(BaseModel):
     gramas: float = Field(description="porção em gramas")
 
 
+class Prato(BaseModel):
+    nome: str = Field(description="como está no cardápio do restaurante, ex.: Salmão grelhado com legumes")
+    itens: list[ItemRefeicao] = Field(description="o prato decomposto em alimentos da TACO, em gramas")
+
+
 GRAVAM_SEM_APROVACAO = {
     "registrar_refeicao",
     "corrigir_refeicao",
@@ -452,6 +457,14 @@ def criar_tools(
     documento: dict = {"texto": None}
 
     @tool
+    def avaliar_pratos(pratos: list[Prato]) -> str:
+        """Compara opções de um restaurante com o que falta no dia do aluno. Decomponha cada prato em
+        alimentos da TACO com porções típicas de restaurante (diga ao aluno que são estimativas). Devolve
+        kcal e macros de cada prato, se cabe no que falta e a proteína por 100 kcal. Não registra nada:
+        recomende, sugira ajustes (sem o arroz, metade da porção) e só registre se ele contar que comeu."""
+        return rodar(f.avaliar_pratos, agora(), pratos, fuso=fuso)
+
+    @tool
     def ler_documento_anexo() -> str:
         """Transcreve o documento anexado à mensagem atual (PDF ou foto de um papel, como a dieta do
         nutricionista): refeições, alimentos, quantidades e substituições, como estão escritos. Não grava
@@ -474,6 +487,7 @@ def criar_tools(
     todas = [
         ler_perfil,
         ler_documento_anexo,
+        avaliar_pratos,
         ler_diagnostico,
         saldo_do_dia,
         buscar_alimento_taco,

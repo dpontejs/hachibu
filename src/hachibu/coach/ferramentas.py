@@ -353,6 +353,39 @@ def validar_cardapio(
     }
 
 
+def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = FUSO_PADRAO) -> dict:
+    """Opções de um restaurante, já decompostas pelo coach em alimentos da TACO: calcula cada prato e
+    compara com o que falta no dia. Não registra nada."""
+    if not 1 <= len(pratos) <= 10:
+        raise ErroFerramenta("mande de 1 a 10 pratos para comparar.")
+    saldo = saldo_do_dia(db, user_id, agora, fuso)
+    faltam = {m: round(saldo["faltam"][m]) for m in ("kcal", "proteina_g")}
+    avaliados = []
+    for prato in pratos:
+        if not prato.itens:
+            raise ErroFerramenta(f"o prato '{prato.nome}' veio sem alimentos.")
+        try:
+            itens = itens_da_taco(db, [(i.alimento_id, i.gramas) for i in prato.itens])
+        except AlimentoInexistente as e:
+            raise ErroFerramenta(
+                f"alimento_id {e.args[0]} não existe na TACO (prato '{prato.nome}'). "
+                "Use buscar_alimento_taco."
+            ) from None
+        totais = {m: round(sum(i[m] for i in itens)) for m in MACROS}
+        avaliados.append(
+            {
+                "nome": prato.nome,
+                **totais,
+                "itens": [f"{i['nome']} · {i['gramas']:g} g" for i in itens],
+                "cabe": totais["kcal"] <= faltam["kcal"],
+                "proteina_por_100_kcal": round(100 * totais["proteina_g"] / totais["kcal"], 1)
+                if totais["kcal"]
+                else 0,
+            }
+        )
+    return {"faltam": faltam, "pratos": avaliados}
+
+
 def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
     lista = compras.montar(db, user_id, compras.segunda_da_semana(hoje(fuso, agora)))
     if lista is None:
