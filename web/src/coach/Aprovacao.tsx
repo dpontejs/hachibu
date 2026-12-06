@@ -127,6 +127,71 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
   );
 }
 
+interface DivisaoMudou {
+  dia: string;
+  tipo: "treino_novo" | "ajustes" | "nova" | "sai";
+  nome: string;
+  antes: string | null;
+  itens: string[];
+  mudancas: string[];
+}
+
+const ROTULO_TIPO: Record<DivisaoMudou["tipo"], (d: DivisaoMudou) => string> = {
+  treino_novo: () => "treino novo",
+  nova: () => "divisão nova",
+  sai: () => "sai",
+  ajustes: (d) => (d.mudancas.length === 1 ? "1 mudança" : `${d.mudancas.length} mudanças`),
+};
+
+/** Musculação por divisão (é um rodízio: sem dia da semana), um bloco fechado por divisão; corrida e
+ * atividades, que são presas ao dia, numa lista por dia. */
+function PlanoPorDivisao({ divisoes, aerobico }: { divisoes: DivisaoMudou[]; aerobico: string[] }) {
+  return (
+    <>
+      <p className="mudo aprovacao__meta">
+        {divisoes.length === 1 ? "1 divisão muda" : `${divisoes.length} divisões mudam`}
+        {aerobico.length > 0 && " · corrida e atividades também"}
+      </p>
+      {divisoes.length > 0 && (
+        <>
+          <p className="rotulo px">DIVISÕES</p>
+          <ul className="aprovacao__divisoes" aria-label="Divisões">
+            {divisoes.map((d) => (
+              <li key={d.dia}>
+                <details aria-label={d.nome}>
+                  <summary>
+                    <span>{d.antes ? `${d.antes} → ${d.nome}` : d.nome}</span>{" "}
+                    <span className="aprovacao__tag px">{ROTULO_TIPO[d.tipo](d)}</span>
+                  </summary>
+                  {d.tipo === "sai" ? (
+                    <p className="mudo">Sai do rodízio.</p>
+                  ) : (
+                    <ul>
+                      {(d.tipo === "ajustes" ? d.mudancas : d.itens).map((linha, i) => (
+                        <li key={i}>{linha}</li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {aerobico.length > 0 && (
+        <>
+          <p className="rotulo px">CORRIDA E ATIVIDADES</p>
+          <ul className="aprovacao__mudancas" aria-label="Corrida e atividades">
+            {aerobico.map((linha, i) => (
+              <li key={i}>{linha}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
 function numero(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
@@ -172,6 +237,10 @@ export default function Aprovacao({
     : [];
   const semana = Array.isArray(pendente.args.semana)
     ? (pendente.args.semana as DiaResumo[])
+    : [];
+  const divisoes = Array.isArray(pendente.args.divisoes) ? (pendente.args.divisoes as DivisaoMudou[]) : null;
+  const aerobico = Array.isArray(pendente.args.aerobico)
+    ? pendente.args.aerobico.filter((a): a is string => typeof a === "string")
     : [];
 
   useEffect(() => {
@@ -256,6 +325,16 @@ export default function Aprovacao({
             );
           })}
         </dl>
+      ) : plano && divisoes !== null ? (
+        <>
+          <PlanoPorDivisao divisoes={divisoes} aerobico={aerobico} />
+          {semana.length > 0 && (
+            <details className="aprovacao__inteira">
+              <summary>Ver a semana inteira</summary>
+              <Semana dias={semana} />
+            </details>
+          )}
+        </>
       ) : plano && mudancas.length > 0 ? (
         <>
           <p className="rotulo px">O QUE MUDA</p>

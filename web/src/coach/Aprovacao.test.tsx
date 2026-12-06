@@ -123,3 +123,47 @@ describe("Alteração na dieta do profissional", () => {
     expect(card).toHaveTextContent(/mudança é sua/i);
   });
 });
+
+describe("Proposta de plano por divisão", () => {
+  it("um bloco por divisão (fechado), com o tipo da mudança, e corrida e atividades por dia", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_plano",
+          descricao: "Plano",
+          args: {
+            justificativa: "Divisão em A/B/C.",
+            mudancas: ["muitas linhas antigas"],
+            semana: [],
+            divisoes: [
+              { dia: "segunda", tipo: "treino_novo", nome: "A - Empurrar", antes: "Superior A", itens: ["Supino reto com barra · 3×8–12"], mudancas: [] },
+              { dia: "terça", tipo: "ajustes", nome: "B - Pernas", antes: "Inferior A", itens: [], mudancas: ["+ Leg press · 3×8–12", "− Prancha"] },
+              { dia: "quinta", tipo: "sai", nome: "Superior B", antes: null, itens: [], mudancas: [] },
+            ],
+            aerobico: ["sexta: corrida e caminhada (progressão de iniciante) → sem corrida", "sexta: + Bicicleta leve · 35 min"],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /proposta de plano/i });
+    expect(card).toHaveTextContent(/3 divisões mudam/i);
+    const divisoes = within(card).getByRole("list", { name: /divisões/i });
+    const blocos = within(divisoes).getAllByRole("group");
+    expect(blocos).toHaveLength(3);
+    expect(blocos[0]).toHaveTextContent("Superior A → A - Empurrar");
+    expect(blocos[0]).toHaveTextContent(/treino novo/i);
+    expect(blocos[1]).toHaveTextContent(/2 mudanças/i);
+    expect(blocos[2]).toHaveTextContent(/sai do rodízio/i);
+    // Musculação é rodízio: o dia da semana não aparece nas divisões.
+    expect(divisoes).not.toHaveTextContent(/segunda|terça|quinta/i);
+    // Fechados: a lista do treino novo só aparece ao abrir.
+    expect(within(blocos[0]).getByText("Supino reto com barra · 3×8–12")).not.toBeVisible();
+    await user.click(within(blocos[0]).getByText(/A - Empurrar/));
+    expect(within(blocos[0]).getByText("Supino reto com barra · 3×8–12")).toBeVisible();
+    expect(card).toHaveTextContent("sexta: + Bicicleta leve · 35 min");
+    expect(card).not.toHaveTextContent("muitas linhas antigas");
+  });
+});

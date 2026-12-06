@@ -32,7 +32,7 @@ from hachibu.perfil import ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
-from hachibu.treino.diferencas import diferencas, resumo_semana
+from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.fila import dados_da_fila
@@ -497,7 +497,10 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
     mudancas = diferencas(anterior, plano)
     if anterior is not None and not mudancas:
         raise ErroFerramenta("nada muda em relação ao plano atual. Confira o que o aluno pediu.")
-    return {"mudancas": mudancas, "semana": resumo_semana(plano)}
+    card = {"mudancas": mudancas, "semana": resumo_semana(plano)}
+    if anterior is not None:
+        card |= mudancas_por_divisao(anterior, plano)
+    return card
 
 
 def aplicar_plano(db, user_id: int, plano: PlanoIn, versao_base: int | None = None) -> dict:

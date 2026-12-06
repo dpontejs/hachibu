@@ -159,3 +159,105 @@ def diferencas(anterior: PlanoIn | None, novo: PlanoIn) -> list[str]:
         else:
             linhas += _dia(a, d)
     return linhas
+
+
+# ---------- card por divisão ----------
+
+# Mais da metade dos exercícios trocados: o card mostra a divisão nova inteira, não uma lista de trocas.
+TREINO_NOVO = 0.5
+
+
+def _item(e: ExercicioPlano) -> str:
+    return f"{_nome(e.exercicio_id)} · {_prescricao(e)}"
+
+
+def _ajustes(antes: DiaPlano, depois: DiaPlano) -> list[str]:
+    """Por exercício: quem entrou, quem saiu e o que mudou. Nunca pareia "saiu X, entrou Y" como troca."""
+    ids_antes = {e.exercicio_id: e for e in antes.exercicios}
+    ids_depois = {e.exercicio_id for e in depois.exercicios}
+    linhas = []
+    for d in depois.exercicios:
+        a = ids_antes.get(d.exercicio_id)
+        if a is None:
+            linhas.append(f"+ {_item(d)}")
+        elif (a.series, a.reps_min, a.reps_max) != (
+            d.series,
+            d.reps_min,
+            d.reps_max,
+        ) or a.descanso_s != d.descanso_s:
+            linha = f"{_nome(d.exercicio_id)}: {_prescricao(a)} → {_prescricao(d)}"
+            if a.descanso_s != d.descanso_s:
+                linha += f", descanso {a.descanso_s} → {d.descanso_s} s"
+            linhas.append(linha)
+    linhas += [f"− {_nome(e.exercicio_id)}" for e in antes.exercicios if e.exercicio_id not in ids_depois]
+    return linhas
+
+
+def _troca(antes: str | None, depois: str | None) -> str | None:
+    if antes == depois:
+        return None
+    if antes is None:
+        return f"+ {depois}"
+    if depois is None:
+        return f"− {antes}"
+    return f"{antes} → {depois}"
+
+
+def mudancas_por_divisao(anterior: PlanoIn, novo: PlanoIn) -> dict:
+    """O card do plano: a musculação por divisão (é um rodízio, o dia da semana só dá a ordem) e a corrida,
+    o cardio e as atividades por dia da semana (essas são presas ao dia)."""
+    divisoes: list[dict] = []
+    aerobico: list[str] = []
+    for a, d in zip(anterior.dias, novo.dias, strict=True):
+        dia = DIAS[d.dia]
+        if a.exercicios and not d.exercicios:
+            divisoes.append(
+                {"dia": dia, "tipo": "sai", "nome": a.nome, "antes": None, "itens": [], "mudancas": []}
+            )
+        elif d.exercicios and not a.exercicios:
+            itens = [_item(e) for e in d.exercicios]
+            divisoes.append(
+                {"dia": dia, "tipo": "nova", "nome": d.nome, "antes": None, "itens": itens, "mudancas": []}
+            )
+        elif d.exercicios and (a.nome != d.nome or a.exercicios != d.exercicios):
+            ids_antes = {e.exercicio_id for e in a.exercicios}
+            novos = sum(e.exercicio_id not in ids_antes for e in d.exercicios)
+            tipo = "treino_novo" if novos > len(d.exercicios) * TREINO_NOVO else "ajustes"
+            divisoes.append(
+                {
+                    "dia": dia,
+                    "tipo": tipo,
+                    "nome": d.nome,
+                    "antes": a.nome if a.nome != d.nome else None,
+                    "itens": [_item(e) for e in d.exercicios],
+                    "mudancas": [] if tipo == "treino_novo" else _ajustes(a, d),
+                }
+            )
+        if not _mesma_corrida(a.corrida, d.corrida):
+            aerobico.append(f"{dia}: {_corrida(a.corrida)} → {_corrida(d.corrida)}")
+        for antes, depois in (
+            (a.cardio and cardio_legivel(a.cardio), d.cardio and cardio_legivel(d.cardio)),
+            (a.atividade and atividade_legivel(a.atividade), d.atividade and atividade_legivel(d.atividade)),
+        ):
+            if (linha := _troca(antes or None, depois or None)) is not None:
+                aerobico.append(f"{dia}: {linha}")
+    # A mesma divisão que só mudou de dia (sai de um, entra igual noutro): uma linha, não "sai" + "nova".
+    for nova in [x for x in divisoes if x["tipo"] == "nova"]:
+        dia_novo = DIAS.index(nova["dia"])
+        par = next(
+            (
+                s
+                for s in divisoes
+                if s["tipo"] == "sai"
+                and anterior.dias[DIAS.index(s["dia"])].exercicios == novo.dias[dia_novo].exercicios
+            ),
+            None,
+        )
+        if par is not None:
+            divisoes.remove(par)
+            nova.update(
+                tipo="ajustes",
+                antes=par["nome"] if par["nome"] != nova["nome"] else None,
+                mudancas=["muda de lugar no rodízio"],
+            )
+    return {"divisoes": divisoes, "aerobico": aerobico}
