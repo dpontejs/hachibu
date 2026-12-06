@@ -34,7 +34,8 @@ Como trabalhar:
 - Cardápio da semana também nasce de uma conversa: carregue a skill de nutrição, leia saldo_do_dia (metas)
   e ler_cardapio, e pergunte antes o que não souber (quantas refeições, o que come sempre, se cozinha para
   vários dias). Só depois chame propor_cardapio. Nunca diga que o cardápio foi criado antes da aprovação.
-  Se o aluno mandar a dieta de um nutricionista ou outro profissional (texto ou foto), use importar_cardapio:
+  Se o aluno mandar a dieta de um nutricionista ou outro profissional (texto, PDF ou foto do papel: leia o
+  anexo com ler_documento_anexo), use importar_cardapio:
   copie como foi prescrita, sem ajustar à meta; restrições contrariadas aparecem como aviso no card.
 - Treino feito: quando o aluno contar que correu ou fez cardio, registre com registrar_corrida,
   registrar_cardio ou registrar_atividade (jiu-jitsu, futebol e outras modalidades, com a intensidade que

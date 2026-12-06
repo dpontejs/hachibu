@@ -26,7 +26,12 @@ from hachibu.db import connect
 from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
 
-MARCA_FOTO = "\n\n[o aluno anexou uma foto: use analisar_foto_refeicao]"
+MARCA_FOTO = (
+    "\n\n[o aluno anexou um arquivo: foto de prato → analisar_foto_refeicao; documento (dieta em PDF ou "
+    "foto de um papel) → ler_documento_anexo]"
+)
+# Conversas antigas guardam o aviso de antes: some da tela do mesmo jeito.
+MARCAS = (MARCA_FOTO, "\n\n[o aluno anexou uma foto: use analisar_foto_refeicao]")
 # Teto de passos do grafo por mensagem (cada volta modelo → tools são 2 passos): limita o gasto da chave
 # mesmo se o modelo entrar em laço. O padrão do create_agent é 9999.
 LIMITE_PASSOS = 25
@@ -122,7 +127,11 @@ def montar_mensagens(historico: list) -> list[Mensagem]:
     usadas: list[str] = []
     for m in historico:
         if isinstance(m, HumanMessage):
-            mensagens.append(Mensagem("usuario", m.text.replace(MARCA_FOTO, ""), foto=MARCA_FOTO in m.text))
+            texto = m.text
+            anexo = any(marca in texto for marca in MARCAS)
+            for marca in MARCAS:
+                texto = texto.replace(marca, "")
+            mensagens.append(Mensagem("usuario", texto, foto=anexo))
             usadas = []
         elif isinstance(m, AIMessage):
             usadas += [_nome_ferramenta(c) for c in m.tool_calls]
@@ -236,4 +245,9 @@ def primeira_fala(settings: Settings, thread_id: str) -> str | None:
     falas = [
         m for m in (estado or {}).get("channel_values", {}).get("messages", []) if isinstance(m, HumanMessage)
     ]
-    return falas[0].text.replace(MARCA_FOTO, "") if falas else None
+    if not falas:
+        return None
+    texto = falas[0].text
+    for marca in MARCAS:
+        texto = texto.replace(marca, "")
+    return texto
