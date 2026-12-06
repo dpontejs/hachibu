@@ -408,6 +408,8 @@ export interface SessaoFeita {
   plano_dia: number | null;
   local: string | null;
   series: number;
+  /** Musculação registrada depois, sem as cargas: conta como feita (e anda a fila). */
+  sem_detalhes?: number;
   duracao_min?: number | null;
   distancia_km?: number | null;
   esforco?: number | null;

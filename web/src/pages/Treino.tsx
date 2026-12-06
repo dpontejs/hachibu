@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   api,
@@ -499,21 +499,15 @@ function RegistroPassado({ divisoes, aoRegistrar }: { divisoes: DiaTreino[]; aoR
   const [data, setData] = useState(datas[1].iso);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [feito, setFeito] = useState<string | null>(null);
+  const [feito, setFeito] = useState<{ id: number; texto: string } | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
 
-  if (!aberto)
-    return (
-      <>
-        {feito && (
-          <p className="treino__progresso" role="status">
-            {feito}
-          </p>
-        )}
-        <button type="button" className="treino__livre" onClick={() => { setAberto(true); setFeito(null); }}>
-          fiz um treino que não registrei
-        </button>
-      </>
-    );
+  function fechar() {
+    setAberto(false);
+    setErro(null);
+    // O formulário some: o foco volta ao botão que o abriu.
+    requestAnimationFrame(() => botao.current?.focus());
+  }
 
   async function registrar(ev: FormEvent) {
     ev.preventDefault();
@@ -521,8 +515,8 @@ function RegistroPassado({ divisoes, aoRegistrar }: { divisoes: DiaTreino[]; aoR
     setErro(null);
     try {
       const r = await api.registrarTreinoPassado({ plano_dia: dia, data });
-      setFeito(`${r.nome} registrado em ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}, sem as cargas. A fila andou.`);
-      setAberto(false);
+      setFeito({ id: r.sessao_id, texto: `${r.nome} registrado em ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}, sem as cargas.` });
+      fechar();
       aoRegistrar();
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -530,6 +524,54 @@ function RegistroPassado({ divisoes, aoRegistrar }: { divisoes: DiaTreino[]; aoR
       setSalvando(false);
     }
   }
+
+  async function desfazer() {
+    if (!feito) return;
+    try {
+      await api.descartarSessao(feito.id);
+      setFeito(null);
+      aoRegistrar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }
+
+  // A região de aviso fica sempre montada: o leitor de tela anuncia quando o texto muda.
+  const aviso = (
+    <div className="treino__progresso treino__passado-aviso" role="status" hidden={!feito}>
+      {feito && (
+        <>
+          {feito.texto}{" "}
+          <button type="button" className="treino__livre" onClick={() => void desfazer()}>
+            desfazer
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  if (!aberto)
+    return (
+      <>
+        {aviso}
+        {erro && (
+          <p className="aviso" role="alert">
+            {erro}
+          </p>
+        )}
+        <button
+          ref={botao}
+          type="button"
+          className="treino__livre treino__passado-abrir"
+          onClick={() => {
+            setAberto(true);
+            setFeito(null);
+          }}
+        >
+          fiz um treino que não registrei
+        </button>
+      </>
+    );
 
   return (
     <form className="treino__passado" aria-label="Treino que não registrei" onSubmit={registrar}>
@@ -560,7 +602,7 @@ function RegistroPassado({ divisoes, aoRegistrar }: { divisoes: DiaTreino[]; aoR
         </p>
       )}
       <div className="treino__passado-botoes">
-        <button type="button" className="botao-fantasma" onClick={() => setAberto(false)} disabled={salvando}>
+        <button type="button" className="botao-fantasma" onClick={fechar} disabled={salvando}>
           Cancelar
         </button>
         <button type="submit" className="botao" disabled={salvando}>
@@ -614,7 +656,7 @@ export default function Treino() {
   }
 
   /** Musculação conta com pelo menos uma série (sessão vazia não conta); corrida e cardio, sempre. */
-  const conta = (f: SessaoFeita) => f.tipo !== "musculacao" || f.series > 0;
+  const conta = (f: SessaoFeita) => f.tipo !== "musculacao" || f.series > 0 || Boolean(f.sem_detalhes);
   const feitoNoDia = (dia: number, data?: string, tipo?: SessaoFeita["tipo"]) =>
     feitas.some(
       (f) =>

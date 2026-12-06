@@ -89,3 +89,47 @@ def test_coach_registra_o_treino_que_o_aluno_contou(settings, com_plano):
     resposta = tools["registrar_musculacao_feita"].invoke({"plano_dia": 0, "data": "2026-12-01"})
     assert '"sem_detalhes": true' in resposta and '"proximo": 1' in resposta
     assert "erro" in tools["registrar_musculacao_feita"].invoke({"plano_dia": 0, "data": "2026-12-01"})
+
+
+def test_lista_de_sessoes_informa_sem_detalhes(com_plano):
+    com_plano.post("/api/sessoes/passada", json={"plano_dia": 0, "data": "2026-12-01"})
+    (s,) = com_plano.get("/api/sessoes?de=2026-11-30&ate=2026-12-06").json()
+    assert s["sem_detalhes"] == 1 and s["series"] == 0
+
+
+def test_sessao_finalizada_vazia_nao_impede_o_registro(settings, com_plano):
+    db = connect(settings.db_path)
+    try:
+        db.execute(
+            "INSERT INTO sessoes (user_id, tipo, data, nome, plano_dia, iniciada_em, finalizada_em) "
+            "VALUES (1, 'musculacao', '2026-12-01', 'Superior A', 0, 'a', 'b')"
+        )
+    finally:
+        db.close()
+    assert (
+        com_plano.post("/api/sessoes/passada", json={"plano_dia": 0, "data": "2026-12-01"}).status_code == 201
+    )
+
+
+def test_hoje_com_a_mesma_divisao_aberta_e_recusado(com_plano):
+    assert com_plano.post("/api/sessoes", json={"plano_dia": 1}).status_code == 201
+    r = com_plano.post("/api/sessoes/passada", json={"plano_dia": 1, "data": "2026-12-02"})
+    assert r.status_code == 409 and "aberto" in r.json()["detail"]
+
+
+def test_registro_de_hoje_entra_depois_de_um_treino_real_de_hoje(com_plano):
+    s = com_plano.post("/api/sessoes", json={"plano_dia": 0}).json()
+    com_plano.put(
+        f"/api/sessoes/{s['id']}/series", json={"ordem_exercicio": 0, "ordem": 0, "carga_kg": 40, "reps": 10}
+    )
+    com_plano.post(f"/api/sessoes/{s['id']}/finalizar")
+    com_plano.post("/api/sessoes/passada", json={"plano_dia": 1, "data": "2026-12-02"})
+    assert com_plano.get("/api/plano").json()["fila"]["feito_hoje"] == 1
+
+
+def test_desfazer_registro_sem_detalhes_volta_a_fila(com_plano):
+    s = com_plano.post("/api/sessoes/passada", json={"plano_dia": 0, "data": "2026-12-01"}).json()
+    assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 1
+    assert com_plano.delete(f"/api/sessoes/{s['sessao_id']}").status_code == 204
+    # Sem histórico de novo: quarta, o próximo da semana é quinta (Superior B).
+    assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 3

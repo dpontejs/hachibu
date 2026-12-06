@@ -3516,3 +3516,9 @@ input[type="number"] {
 .treino__passado-botoes button {
   min-height: 44px;
 }
+.treino__passado-abrir {
+  min-height: 44px;
+}
+.treino__passado-aviso .treino__livre {
+  min-height: 44px;
+}

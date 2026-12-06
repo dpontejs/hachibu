@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from hachibu.auth import UserId
 from hachibu.db import Db
-from hachibu.diario import _hoje, hoje
+from hachibu.diario import _hoje
 from hachibu.treino.aerobico import apagar_registro, ocupado
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo
@@ -208,7 +208,7 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
         if not dia.exercicios:
             raise HTTPException(422, "dia_sem_musculacao")
         exercicios, nome, plano_id = dia.exercicios, dia.nome, meta["id"]
-    data = hoje(request.app.state.settings.app_tz).isoformat()
+    data = _hoje(request)  # fuso do app (e o relógio de teste, quando há)
     try:
         sessao_id = abrir_sessao(db, user_id, data, nome, plano_id, dados.plano_dia, dados.local, exercicios)
     except SessaoJaAberta:
@@ -261,15 +261,34 @@ def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: dat
     fora = sorted({s.exercicio_id for s in dados.series if s.exercicio_id not in ordem_de})
     if fora:
         raise ErroRegistro(422, f"exercício fora do {dia.nome}: {', '.join(fora)}")
-    quando = datetime(dados.data.year, dados.data.month, dados.data.day, 12, tzinfo=UTC).isoformat()
-    db.execute("BEGIN IMMEDIATE")
+    # Hoje: a hora atual, para entrar na ordem certa da fila depois de um treino real de hoje. Outro dia:
+    # meio-dia daquele dia (a ordem entre dias vem da data).
+    if dados.data == dia_de_hoje:
+        quando = _agora()
+    else:
+        quando = datetime(dados.data.year, dados.data.month, dados.data.day, 12, tzinfo=UTC).isoformat()
     try:
+        db.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as e:
+        raise ErroRegistro(503, "banco_ocupado") if "locked" in str(e) else e from None
+    try:
+        # A mesma regra da fila: sessão finalizada vazia não conta como feita, então não impede o registro.
         if db.execute(
-            "SELECT 1 FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND data = ? AND plano_dia = ? "
-            "AND finalizada_em IS NOT NULL",
+            "SELECT 1 FROM sessoes s WHERE user_id = ? AND tipo = 'musculacao' AND data = ? "
+            "AND plano_dia = ? AND finalizada_em IS NOT NULL "
+            "AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id))",
             (user_id, dados.data.isoformat(), dados.plano_dia),
         ).fetchone():
             raise ErroRegistro(409, f"{dia.nome} já está registrado em {dados.data.isoformat()}")
+        if (
+            dados.data == dia_de_hoje
+            and db.execute(
+                "SELECT 1 FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND plano_dia = ? "
+                "AND finalizada_em IS NULL",
+                (user_id, dados.plano_dia),
+            ).fetchone()
+        ):
+            raise ErroRegistro(409, f"{dia.nome} está aberto: finalize na tela de treino em vez de registrar")
         cur = db.execute(
             "INSERT INTO sessoes (user_id, tipo, data, nome, plano_id, plano_dia, iniciada_em, "
             "finalizada_em, sem_detalhes) VALUES (?, 'musculacao', ?, ?, ?, ?, ?, ?, ?)",
@@ -351,7 +370,7 @@ def historico(user_id: UserId, db: Db, de: str, ate: str) -> list[dict]:
     """Treinos feitos no período (musculação com o total de séries, corrida, cardio e atividade)."""
     rows = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.plano_dia, s.local, s.duracao_min, s.distancia_km, "
-        "s.esforco, s.modalidade, s.intensidade, COUNT(x.ordem) AS series FROM sessoes s "
+        "s.esforco, s.modalidade, s.intensidade, s.sem_detalhes, COUNT(x.ordem) AS series FROM sessoes s "
         "LEFT JOIN series x ON x.sessao_id = s.id WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL "
         "AND s.data BETWEEN ? AND ? GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, de, ate),
@@ -516,9 +535,12 @@ def finalizar(id_: int, user_id: UserId, db: Db) -> dict:
 
 @router.delete("/sessoes/{id_}", status_code=204)
 def descartar(id_: int, user_id: UserId, db: Db) -> Response:
-    """Musculação: só a sessão aberta é descartada. Corrida, cardio e atividade (registrados já feitos)
-    podem ser apagados, por exemplo depois de um registro errado."""
+    """Musculação: a sessão aberta, ou a registrada depois "sem detalhes" (desfazer um registro errado).
+    Corrida, cardio e atividade (registrados já feitos) também podem ser apagados."""
     row = _sessao(db, user_id, id_)
+    if row["tipo"] == "musculacao" and row["finalizada_em"] is not None and row["sem_detalhes"]:
+        db.execute("DELETE FROM sessoes WHERE id = ?", (id_,))
+        return Response(status_code=204)
     if row["tipo"] in ("corrida", "cardio", "atividade"):
         try:
             apagar_registro(db, user_id, row)

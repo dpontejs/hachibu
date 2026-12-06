@@ -696,8 +696,42 @@ describe("Treino", () => {
         plano_dia: 0,
         data: "2026-12-02",
       });
-      expect(await screen.findByRole("status")).toHaveTextContent(/Corpo inteiro A registrado/i);
+      const aviso = await screen.findByText(/Corpo inteiro A registrado em 02\/12/i);
+      expect(aviso.closest("[role=status]")).not.toBeNull();
       await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(planos + 1));
+      expect(screen.getByRole("button", { name: /fiz um treino que não registrei/i })).toHaveFocus();
+    });
+
+    it("desfazer apaga o registro e recarrega a fila", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-03T10:00:00") });
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO_FILA);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes/passada" && init?.method === "POST")
+          return new Response(JSON.stringify({ sessao_id: 5, nome: "Corpo inteiro A", data: "2026-12-02", sem_detalhes: true, series: 0 }), { status: 201 });
+        if (u === "/api/sessoes/5" && init?.method === "DELETE") return new Response(null, { status: 204 });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      await user.click(await screen.findByRole("button", { name: /fiz um treino que não registrei/i }));
+      await user.click(screen.getByRole("button", { name: /^registrar$/i }));
+      await user.click(await screen.findByRole("button", { name: /desfazer/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/sessoes/5" && c.init?.method === "DELETE")).toBe(true));
+      await waitFor(() => expect(screen.queryByText(/registrado em/i)).not.toBeInTheDocument());
+    });
+
+    it("treino registrado sem detalhes conta como feito na semana", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda, sem fila
+      servidor((u) => {
+        if (u === "/api/plano") return json(PLANO);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?"))
+          return json([{ id: 1, data: "2026-11-30", nome: "Corpo inteiro A", tipo: "musculacao", plano_dia: 0, local: null, series: 0, sem_detalhes: 1 }]);
+      });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText(/feito/i)).toBeInTheDocument();
     });
 
     it("já registrado avisa o motivo", async () => {

@@ -724,7 +724,7 @@ def treinos_da_semana(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO
     dom = seg + timedelta(days=6)
     feitos = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, "
-        "s.modalidade, s.intensidade, COUNT(x.ordem) AS series FROM sessoes s "
+        "s.modalidade, s.intensidade, s.sem_detalhes, COUNT(x.ordem) AS series FROM sessoes s "
         "LEFT JOIN series x ON x.sessao_id = s.id "
         "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data BETWEEN ? AND ? "
         "GROUP BY s.id ORDER BY s.data, s.id",
