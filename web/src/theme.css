@@ -3484,3 +3484,35 @@ input[type="number"] {
 .treino__divisao summary {
   grid-template-columns: 1fr;
 }
+
+.treino__passado {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.treino__passado select {
+  min-height: 44px;
+  font-size: 16px;
+  background: var(--bg);
+  color: var(--texto);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 0 10px;
+}
+.treino__passado select:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.treino__passado p {
+  margin: 0;
+  font-size: 13px;
+}
+.treino__passado-botoes {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.treino__passado-botoes button {
+  min-height: 44px;
+}

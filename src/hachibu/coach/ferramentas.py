@@ -38,7 +38,13 @@ from hachibu.treino.exercicios import por_id
 from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
-from hachibu.treino.sessoes import SessaoJaAberta, abrir_sessao
+from hachibu.treino.sessoes import (
+    ErroRegistro,
+    SessaoJaAberta,
+    SessaoPassadaIn,
+    abrir_sessao,
+    registrar_passada,
+)
 from hachibu.treino.validador import minutos_musculacao, validar_plano, volume_corrida
 
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
@@ -487,6 +493,23 @@ def validar_treino_do_dia(
             f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}" for e in exercicios
         ],
     }
+
+
+def registrar_musculacao_feita(
+    db, user_id: int, agora: datetime, plano_dia: int, data: str | None, series: list | None, fuso: str
+) -> dict:
+    """Treino que o aluno fez e não registrou. Devolve o registro e a fila já andada."""
+    dia_de_hoje = hoje(fuso, agora)
+    try:
+        dados = SessaoPassadaIn(plano_dia=plano_dia, data=data or dia_de_hoje, series=series or [])
+    except ValidationError as e:
+        raise ErroFerramenta(f"registro inválido: {e.errors()[0]['msg']}") from None
+    try:
+        feito = registrar_passada(db, user_id, dados, dia_de_hoje)
+    except ErroRegistro as e:
+        raise ErroFerramenta(e.mensagem) from None
+    plano = plano_ativo(db, user_id)[1]
+    return {**feito, "fila": dados_da_fila(db, user_id, plano, dia_de_hoje, semana_corrida(db, user_id))}
 
 
 def aplicar_treino_do_dia(

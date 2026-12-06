@@ -54,17 +54,17 @@ def dados_da_fila(db, user_id: int, plano: PlanoIn, hoje: date, semana_corrida: 
 
 
 def ultima_musculacao(db, user_id: int, plano: PlanoIn) -> tuple[int, date] | None:
-    """A última musculação finalizada com pelo menos uma série (sessão vazia não anda a fila), num dia
-    que é de musculação no plano atual. Vale entre versões do plano: o coach cria uma versão nova até
-    para trocar um exercício, e a fila não deve recomeçar por isso. Dia que deixou de ser musculação
-    é ignorado."""
+    """A última musculação finalizada com séries (ou registrada depois "sem detalhes"), num dia que
+    é de musculação no plano atual. Sessão vazia não anda a fila. Vale entre versões do plano: o coach
+    cria uma versão nova até para trocar um exercício, e a fila não deve recomeçar por isso. Dia que
+    deixou de ser musculação é ignorado."""
     dias = [d.dia for d in plano.dias if d.exercicios]
     if not dias:
         return None
     row = db.execute(
         "SELECT plano_dia, data FROM sessoes s WHERE user_id = ? AND tipo = 'musculacao' "
         f"AND plano_dia IN ({', '.join('?' for _ in dias)}) AND finalizada_em IS NOT NULL "
-        "AND EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id) "
+        "AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id)) "
         "ORDER BY data DESC, finalizada_em DESC, id DESC LIMIT 1",
         (user_id, *dias),
     ).fetchone()

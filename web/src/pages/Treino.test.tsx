@@ -665,4 +665,55 @@ describe("Treino", () => {
       expect(itens[1]).toHaveAttribute("aria-current", "step");
     });
   });
+
+  describe("treino feito e não registrado", () => {
+    const EXERCICIO = { exercicio_id: "remada", nome: "Remada curvada", grupo: "costas", series: 3, reps_min: 8, reps_max: 12, descanso_s: 90 };
+    const PLANO_FILA = {
+      ...PLANO,
+      dias: PLANO.dias.map((d) => (d.dia === 2 ? { ...d, nome: "Corpo inteiro B", exercicios: [EXERCICIO] } : d)),
+      fila: { proximo: 0, depois: 2, feito_hoje: null, alerta: null },
+    };
+
+    it("registra a divisão e a data escolhidas e recarrega a fila", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-03T10:00:00") }); // quinta
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO_FILA);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes/passada" && init?.method === "POST")
+          return new Response(JSON.stringify({ sessao_id: 5, nome: "Corpo inteiro A", data: "2026-12-02", sem_detalhes: true, series: 0 }), { status: 201 });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      await user.click(await screen.findByRole("button", { name: /fiz um treino que não registrei/i }));
+      const form = screen.getByRole("form", { name: /treino que não registrei/i });
+      await user.selectOptions(within(form).getByRole("combobox", { name: /divisão/i }), "Corpo inteiro A");
+      await user.selectOptions(within(form).getByRole("combobox", { name: /quando/i }), "2026-12-02");
+      const planos = chamadas.filter((c) => c.url === "/api/plano").length;
+      await user.click(within(form).getByRole("button", { name: /^registrar$/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/sessoes/passada")).toBe(true));
+      expect(JSON.parse(String(chamadas.find((c) => c.url === "/api/sessoes/passada")!.init!.body))).toEqual({
+        plano_dia: 0,
+        data: "2026-12-02",
+      });
+      expect(await screen.findByRole("status")).toHaveTextContent(/Corpo inteiro A registrado/i);
+      await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(planos + 1));
+    });
+
+    it("já registrado avisa o motivo", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-03T10:00:00") });
+      servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO_FILA);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes/passada" && init?.method === "POST")
+          return json({ detail: "Corpo inteiro A já está registrado em 2026-12-03" }, 409);
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      await user.click(await screen.findByRole("button", { name: /fiz um treino que não registrei/i }));
+      await user.click(screen.getByRole("button", { name: /^registrar$/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/já está registrado/i);
+    });
+  });
 });

@@ -6,7 +6,7 @@ academia) e nunca conta a sessão em andamento.
 """
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from hachibu.auth import UserId
 from hachibu.db import Db
-from hachibu.diario import hoje
+from hachibu.diario import _hoje, hoje
 from hachibu.treino.aerobico import apagar_registro, ocupado
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo
@@ -214,6 +214,125 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
     except SessaoJaAberta:
         raise HTTPException(409, "sessao_aberta") from None
     return montar(db, user_id, _sessao(db, user_id, sessao_id))
+
+
+# ---------- treino feito e não registrado ----------
+
+DIAS_PARA_TRAS = 7
+
+
+class SerieFeitaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    exercicio_id: str = Field(max_length=60)
+    carga_kg: float | None = Field(default=None, ge=0, le=500)
+    reps: int = Field(ge=1, le=100)
+
+
+class SessaoPassadaIn(BaseModel):
+    """'Ontem fiz o Superior A': a divisão do plano, a data e, se o aluno lembrar, as séries."""
+
+    model_config = ConfigDict(extra="forbid")
+    plano_dia: int = Field(ge=0, le=6)
+    data: date
+    series: list[SerieFeitaIn] = Field(default_factory=list, max_length=60)
+
+
+class ErroRegistro(Exception):
+    def __init__(self, status: int, mensagem: str):
+        super().__init__(mensagem)
+        self.status = status
+        self.mensagem = mensagem
+
+
+def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: date) -> dict:
+    """Grava a sessão já finalizada. Sem séries fica "sem detalhes": anda a fila, fora da força."""
+    if not dia_de_hoje - timedelta(days=DIAS_PARA_TRAS) <= dados.data <= dia_de_hoje:
+        raise ErroRegistro(422, f"a data precisa ser de hoje até {DIAS_PARA_TRAS} dias atrás")
+    ativo = plano_ativo(db, user_id)
+    if ativo is None:
+        raise ErroRegistro(404, "plano_inexistente")
+    meta, plano = ativo
+    dia = plano.dias[dados.plano_dia]
+    if not dia.exercicios:
+        raise ErroRegistro(422, f"{dia.nome} não é um dia de musculação no plano")
+    ordem_de = {}
+    for i, e in enumerate(dia.exercicios):
+        ordem_de.setdefault(e.exercicio_id, i)
+    fora = sorted({s.exercicio_id for s in dados.series if s.exercicio_id not in ordem_de})
+    if fora:
+        raise ErroRegistro(422, f"exercício fora do {dia.nome}: {', '.join(fora)}")
+    quando = datetime(dados.data.year, dados.data.month, dados.data.day, 12, tzinfo=UTC).isoformat()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if db.execute(
+            "SELECT 1 FROM sessoes WHERE user_id = ? AND tipo = 'musculacao' AND data = ? AND plano_dia = ? "
+            "AND finalizada_em IS NOT NULL",
+            (user_id, dados.data.isoformat(), dados.plano_dia),
+        ).fetchone():
+            raise ErroRegistro(409, f"{dia.nome} já está registrado em {dados.data.isoformat()}")
+        cur = db.execute(
+            "INSERT INTO sessoes (user_id, tipo, data, nome, plano_id, plano_dia, iniciada_em, "
+            "finalizada_em, sem_detalhes) VALUES (?, 'musculacao', ?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id,
+                dados.data.isoformat(),
+                dia.nome,
+                meta["id"],
+                dados.plano_dia,
+                quando,
+                quando,
+                int(not dados.series),
+            ),
+        )
+        for ordem, e in enumerate(dia.exercicios):
+            _inserir_exercicio(
+                db,
+                cur.lastrowid,
+                ordem,
+                ExercicioIn(
+                    exercicio_id=e.exercicio_id,
+                    series=e.series,
+                    reps_min=e.reps_min,
+                    reps_max=e.reps_max,
+                    descanso_s=e.descanso_s,
+                ),
+            )
+        feitas: dict[int, int] = {}
+        for serie in dados.series:
+            ordem_ex = ordem_de[serie.exercicio_id]
+            db.execute(
+                "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, "
+                "feita_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cur.lastrowid,
+                    ordem_ex,
+                    feitas.get(ordem_ex, 0),
+                    serie.exercicio_id,
+                    serie.carga_kg,
+                    serie.reps,
+                    quando,
+                ),
+            )
+            feitas[ordem_ex] = feitas.get(ordem_ex, 0) + 1
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    return {
+        "sessao_id": cur.lastrowid,
+        "nome": dia.nome,
+        "data": dados.data.isoformat(),
+        "sem_detalhes": not dados.series,
+        "series": len(dados.series),
+    }
+
+
+@router.post("/sessoes/passada", status_code=201)
+def rota_passada(dados: SessaoPassadaIn, request: Request, user_id: UserId, db: Db) -> dict:
+    try:
+        return registrar_passada(db, user_id, dados, date.fromisoformat(_hoje(request)))
+    except ErroRegistro as e:
+        raise HTTPException(e.status, e.mensagem) from None
 
 
 @router.get("/sessoes/aberta")
