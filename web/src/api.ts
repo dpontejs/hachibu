@@ -408,6 +408,8 @@ export interface SessaoFeita {
   plano_dia: number | null;
   local: string | null;
   series: number;
+  /** Musculação registrada depois, sem as cargas: conta como feita (e anda a fila). */
+  sem_detalhes?: number;
   duracao_min?: number | null;
   distancia_km?: number | null;
   esforco?: number | null;
@@ -744,6 +746,12 @@ export const api = {
   },
   /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
   apagarPlano: () => request<unknown>("DELETE", "/plano"),
+  registrarTreinoPassado: (corpo: { plano_dia: number; data: string }) =>
+    request<{ sessao_id: number; nome: string; data: string; sem_detalhes: boolean; series: number }>(
+      "POST",
+      "/sessoes/passada",
+      corpo,
+    ),
   iniciarSessao: (corpo: { plano_dia?: number; local?: string }) =>
     request<SessaoTreino>("POST", "/sessoes", corpo),
   /** `null` quando não há sessão aberta (404). */

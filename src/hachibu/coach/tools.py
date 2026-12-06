@@ -19,6 +19,7 @@ from hachibu.coach.foto import analisar_foto, casar_com_taco
 from hachibu.coach.skills import criar_tool_carregar_skill
 from hachibu.db import connect
 from hachibu.treino.modelos import ExercicioPlano, PlanoIn
+from hachibu.treino.sessoes import SerieFeitaIn
 
 log = logging.getLogger("hachibu.coach")
 
@@ -292,6 +293,17 @@ def criar_tools(
         return aplicado(f.aplicar_plano, plano, versao_base)
 
     @tool
+    def registrar_musculacao_feita(
+        plano_dia: int, data: str | None = None, series: list[SerieFeitaIn] | None = None
+    ) -> str:
+        """Registra um treino de musculação que o aluno CONTOU que fez e não registrou ("ontem fiz o
+        Superior A"). plano_dia: o dia do plano daquela divisão (veja os nomes em ler_plano). data:
+        AAAA-MM-DD, vazio = hoje (até 7 dias atrás). series: só se ele disser as cargas (exercicio_id do
+        treino, carga_kg, reps; uma entrada por série); sem elas fica "sem detalhes": anda a fila, mas
+        fica fora da evolução de força. Pergunte antes se ele lembra das cargas. Devolve a fila nova."""
+        return rodar(f.registrar_musculacao_feita, agora(), plano_dia, data, series, fuso=fuso)
+
+    @tool
     def propor_treino_do_dia(
         base_dia: int, nome: str, exercicios: list[ExercicioPlano], justificativa: str
     ) -> str:
@@ -405,6 +417,7 @@ def criar_tools(
         ler_plano,
         buscar_exercicio,
         propor_plano,
+        registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,
         ler_lista_compras,

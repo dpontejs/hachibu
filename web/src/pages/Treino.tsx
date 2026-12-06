@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   api,
@@ -484,6 +484,135 @@ function Exercicios({ d }: { d: DiaTreino }) {
   );
 }
 
+const QUANDO = ["hoje", "ontem", "anteontem"];
+
+/** "Fiz um treino e não registrei": a divisão e o dia (até 7 dias), sem as cargas. Anda a fila. Com as
+ * cargas, o caminho é contar ao coach. */
+function RegistroPassado({ divisoes, aoRegistrar }: { divisoes: DiaTreino[]; aoRegistrar: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [dia, setDia] = useState(divisoes[0]?.dia ?? 0);
+  const datas = Array.from({ length: 8 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    return { iso: isoLocal(d), rotulo: QUANDO[i] ?? `${DIAS[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()}/${d.getMonth() + 1}` };
+  });
+  const [data, setData] = useState(datas[1].iso);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [feito, setFeito] = useState<{ id: number; texto: string } | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+
+  function fechar() {
+    setAberto(false);
+    setErro(null);
+    // O formulário some: o foco volta ao botão que o abriu.
+    requestAnimationFrame(() => botao.current?.focus());
+  }
+
+  async function registrar(ev: FormEvent) {
+    ev.preventDefault();
+    setSalvando(true);
+    setErro(null);
+    try {
+      const r = await api.registrarTreinoPassado({ plano_dia: dia, data });
+      setFeito({ id: r.sessao_id, texto: `${r.nome} registrado em ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}, sem as cargas.` });
+      fechar();
+      aoRegistrar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function desfazer() {
+    if (!feito) return;
+    try {
+      await api.descartarSessao(feito.id);
+      setFeito(null);
+      aoRegistrar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }
+
+  // A região de aviso fica sempre montada: o leitor de tela anuncia quando o texto muda.
+  const aviso = (
+    <div className="treino__progresso treino__passado-aviso" role="status" hidden={!feito}>
+      {feito && (
+        <>
+          {feito.texto}{" "}
+          <button type="button" className="treino__livre" onClick={() => void desfazer()}>
+            desfazer
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  if (!aberto)
+    return (
+      <>
+        {aviso}
+        {erro && (
+          <p className="aviso" role="alert">
+            {erro}
+          </p>
+        )}
+        <button
+          ref={botao}
+          type="button"
+          className="treino__livre treino__passado-abrir"
+          onClick={() => {
+            setAberto(true);
+            setFeito(null);
+          }}
+        >
+          fiz um treino que não registrei
+        </button>
+      </>
+    );
+
+  return (
+    <form className="treino__passado" aria-label="Treino que não registrei" onSubmit={registrar}>
+      <label className="campo">
+        <span className="campo__rotulo">Divisão</span>
+        <select value={dia} onChange={(e) => setDia(Number(e.target.value))}>
+          {divisoes.map((d) => (
+            <option key={d.dia} value={d.dia}>
+              {d.nome}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="campo">
+        <span className="campo__rotulo">Quando</span>
+        <select value={data} onChange={(e) => setData(e.target.value)}>
+          {datas.map((d) => (
+            <option key={d.iso} value={d.iso}>
+              {d.rotulo}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="mudo">Fica sem as cargas (fora da evolução de força). Lembra delas? Conte ao coach.</p>
+      {erro && (
+        <p className="aviso" role="alert">
+          {erro}
+        </p>
+      )}
+      <div className="treino__passado-botoes">
+        <button type="button" className="botao-fantasma" onClick={fechar} disabled={salvando}>
+          Cancelar
+        </button>
+        <button type="submit" className="botao" disabled={salvando}>
+          {salvando ? "Registrando…" : "Registrar"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** A semana de treino: o de hoje em destaque, os outros dias abaixo. */
 export default function Treino() {
   const [plano, setPlano] = useState<PlanoTreino | null | undefined>(undefined);
@@ -527,7 +656,7 @@ export default function Treino() {
   }
 
   /** Musculação conta com pelo menos uma série (sessão vazia não conta); corrida e cardio, sempre. */
-  const conta = (f: SessaoFeita) => f.tipo !== "musculacao" || f.series > 0;
+  const conta = (f: SessaoFeita) => f.tipo !== "musculacao" || f.series > 0 || Boolean(f.sem_detalhes);
   const feitoNoDia = (dia: number, data?: string, tipo?: SessaoFeita["tipo"]) =>
     feitas.some(
       (f) =>
@@ -894,6 +1023,13 @@ export default function Treino() {
               </li>
             ))}
           </ul>
+          <RegistroPassado
+            divisoes={divisoes}
+            aoRegistrar={() => {
+              void carregar();
+              carregarSessoes();
+            }}
+          />
         </section>
       )}
 
