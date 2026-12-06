@@ -116,3 +116,17 @@ def test_foto_invalida_422(app, aluno):
 def test_mensagem_vazia_422(app, aluno):
     app.state.modelo_coach = roteiro("x")
     assert enviar(aluno, mensagem="").status_code == 422
+
+
+def test_dieta_colada_longa_com_quebras_de_linha_do_navegador(app, aluno):
+    """O navegador manda cada quebra de linha como \\r\\n: o limite conta o que o aluno vê na caixa."""
+    app.state.modelo_coach = roteiro("Recebi a sua dieta.")
+    visivel = ("Banana: 1 unidade (80g)\n" * 400)[:8000]
+    r = aluno.post("/api/coach", files={"mensagem": (None, visivel.replace("\n", "\r\n"))})
+    assert r.status_code == 200, r.text
+
+
+def test_mensagem_acima_do_limite_422_com_motivo(app, aluno):
+    app.state.modelo_coach = roteiro("x")
+    r = aluno.post("/api/coach", files={"mensagem": (None, "x" * 8001)})
+    assert r.status_code == 422 and "8000" in r.text
