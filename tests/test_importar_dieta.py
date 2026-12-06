@@ -67,3 +67,49 @@ def test_cardapio_do_coach_tem_origem_coach(settings, aluno):
     falar(settings, modelo, "monta")
     falar(settings, modelo, decisao={"aprovar": True})
     assert aluno.get("/api/cardapio").json()["cardapio"]["origem"] == "coach"
+
+
+def _importada(settings, aluno):
+    modelo = importar(cardapio(modelos=[LEVE], semana=["Leve"] * 7))
+    falar(settings, modelo, "segue minha dieta")
+    falar(settings, modelo, decisao={"aprovar": True})
+
+
+def test_coach_le_a_origem(settings, aluno):
+    from hachibu.coach.tools import criar_tools
+
+    _importada(settings, aluno)
+    tools = {t.name: t for t in criar_tools(settings.db_path, 1, lambda: AGORA)}
+    assert '"origem": "profissional"' in tools["ler_cardapio"].invoke({})
+
+
+def test_alterar_a_dieta_do_profissional_mantem_a_origem_e_nao_trava(settings, aluno):
+    _importada(settings, aluno)
+    cafe = [{"nome": "Café", "itens": [{"alimento_id": 182, "gramas": 120}]}]
+    troca = cardapio(modelos=[{**LEVE, "refeicoes": cafe}], semana=["Leve"] * 7)
+    modelo = roteiro(
+        chamada("propor_cardapio", {"cardapio": troca, "justificativa": "troca", "versao_base": 1}), "Ok."
+    )
+    r = falar(settings, modelo, "troca o pão por banana")
+    assert r.pendente is not None and r.pendente.args["origem"] == "profissional"
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert aluno.get("/api/cardapio").json()["cardapio"]["origem"] == "profissional"
+
+
+def test_cardapio_do_coach_nao_tem_avisos(settings, aluno):
+    modelo = roteiro(chamada("propor_cardapio", {"cardapio": cardapio(), "justificativa": "x"}), "Ok.")
+    r = falar(settings, modelo, "monta")
+    assert r.pendente.args["avisos"] == [] and r.pendente.args["origem"] == "coach"
+
+
+def test_observacao_em_branco_vira_vazia(settings, aluno):
+    leve = {**LEVE, "refeicoes": [{**LEVE["refeicoes"][0], "obs": "   "}]}
+    r = falar(settings, importar(cardapio(modelos=[leve], semana=["Leve"] * 7)), "segue")
+    assert r.pendente.args["modelos"][0]["refeicoes"][0]["obs"] is None
+
+
+def test_substituicao_que_contraria_restricao_tambem_avisa(settings, aluno):
+    aluno.post("/api/memorias", json={"tipo": "restricao", "texto": "Não como camarão"})
+    leve = {**LEVE, "refeicoes": [{**LEVE["refeicoes"][0], "obs": "ou 100 g de camarão"}]}
+    r = falar(settings, importar(cardapio(modelos=[leve], semana=["Leve"] * 7)), "segue")
+    assert any("camarão" in a.lower() for a in r.pendente.args["avisos"])

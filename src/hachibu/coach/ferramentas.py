@@ -296,18 +296,25 @@ def ler_cardapio(db, user_id: int) -> dict:
     atual = _cardapio.ativo(db, user_id)
     if atual is None:
         raise ErroFerramenta(
-            "o aluno ainda não tem cardápio. Converse sobre refeições e preferências e use propor_cardapio."
+            "o aluno ainda não tem cardápio. Se ele trouxe a dieta de um profissional, use "
+            "importar_cardapio; senão, converse sobre refeições e preferências e use propor_cardapio."
         )
     meta, cardapio = atual
     return {
         "versao": meta["versao"],
+        # profissional: dieta trazida pelo aluno; mudança pedida por ele mantém a origem (sem a trava).
+        "origem": meta["origem"],
         "cardapio": cardapio.model_dump(),
         "resumo": _cardapio.resumir(db, cardapio),
     }
 
 
 def validar_cardapio(
-    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None, origem: str = "coach"
+    db,
+    user_id: int,
+    cardapio: _cardapio.CardapioIn,
+    versao_base: int | None = None,
+    origem: str | None = None,
 ) -> dict:
     """Confere contra a meta atual, as restrições do aluno e a versão de partida; devolve o que o card mostra.
 
@@ -316,6 +323,9 @@ def validar_cardapio(
     _perfil(db, user_id)
     atual = _cardapio.ativo(db, user_id)
     versao_ativa = atual[0]["versao"] if atual else None
+    if origem is None:
+        # Mudança pedida pelo aluno numa dieta do profissional continua sendo dela: sem a trava de meta.
+        origem = "profissional" if atual and atual[0]["origem"] == "profissional" else "coach"
     if versao_ativa != versao_base:
         raise ErroFerramenta(
             f"o cardápio mudou desde que esta proposta foi montada (agora é a versão {versao_ativa}). Nada "
@@ -351,12 +361,16 @@ def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO
 
 
 def aplicar_cardapio(
-    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None, origem: str = "coach"
+    db,
+    user_id: int,
+    cardapio: _cardapio.CardapioIn,
+    versao_base: int | None = None,
+    origem: str | None = None,
 ) -> dict:
     # Meta ou restrições podem ter mudado até aprovar.
-    validar_cardapio(db, user_id, cardapio, versao_base, origem)
+    card = validar_cardapio(db, user_id, cardapio, versao_base, origem)
     try:
-        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base, origem)}
+        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base, card["origem"])}
     except _cardapio.VersaoMudou as e:
         raise ErroFerramenta(
             f"o cardápio mudou enquanto esperava a aprovação (agora é a versão {e.ativa}). Nada foi gravado: "

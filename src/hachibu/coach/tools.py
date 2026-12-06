@@ -383,9 +383,10 @@ def criar_tools(
         semana), cada um com as refeições e os alimentos da TACO em gramas, e diga em `semana` qual
         dia-modelo vale em cada dia (7 nomes, segunda a domingo). Cada dia-modelo precisa fechar a meta de
         kcal (±10%) e ter pelo menos 90% da proteína; alimento que contraria uma restrição é recusado.
-        versao_base: a versão de ler_cardapio (vazio se ele ainda não tem cardápio). Só grava depois da
-        aprovação."""
-        return _propor_cardapio("propor_cardapio", cardapio, justificativa, versao_base, "coach")
+        Exceção: se o cardápio atual é do profissional (origem em ler_cardapio), a mudança que o aluno pedir
+        continua dele, sem essa trava. versao_base: a versão de ler_cardapio (vazio se ele ainda não tem
+        cardápio). Só grava depois da aprovação."""
+        return _propor_cardapio("propor_cardapio", cardapio, justificativa, versao_base, None)
 
     @tool
     def importar_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:

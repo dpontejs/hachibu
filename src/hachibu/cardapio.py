@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from hachibu.alimentos import normalizar
 from hachibu.auth import UserId
@@ -37,9 +37,14 @@ class RefeicaoCardapio(BaseModel):
     itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
     obs: str | None = Field(
         default=None,
-        max_length=200,
+        max_length=300,
         description="substituições ou orientações (ex.: ou 2 fatias de pão integral)",
     )
+
+    @field_validator("obs")
+    @classmethod
+    def _obs_limpa(cls, v: str | None) -> str | None:
+        return " ".join(v.split()) or None if v else None
 
 
 class DiaModelo(BaseModel):
@@ -202,6 +207,10 @@ def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, 
         for r in restricoes
         if viola_restricao(alimento, r)
     ]
+    # As substituições também: "ou 100 g de camarão" para quem não come camarão.
+    obs = sorted({r.obs for m in cardapio.modelos for r in m.refeicoes if r.obs})
+    contrarias += [f'substituição "{o}" contraria a restrição do aluno: {r}' for o in obs for r in restricoes
+                   if viola_restricao(o, r)]  # fmt: skip
     return resumo, erros, contrarias
 
 

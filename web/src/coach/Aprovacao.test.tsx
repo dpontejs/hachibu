@@ -100,3 +100,26 @@ describe("Aprovação da dieta importada", () => {
     expect(within(card).getByRole("note")).toHaveTextContent(/Não como camarão/);
   });
 });
+
+describe("Alteração na dieta do profissional", () => {
+  it("o card diz que a mudança é do aluno, sobre a dieta prescrita", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_cardapio",
+          descricao: "Cardápio",
+          args: {
+            justificativa: "Troquei o pão por banana, como você pediu.",
+            origem: "profissional",
+            avisos: [],
+            modelos: [{ nome: "A", dias: ["segunda"], kcal: 1800, proteina_g: 120, refeicoes: [{ nome: "Café", itens: ["Banana · 120 g"] }] }],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /alteração na dieta do profissional/i });
+    expect(card).toHaveTextContent(/mudança é sua/i);
+  });
+});
