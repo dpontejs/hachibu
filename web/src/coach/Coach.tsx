@@ -593,7 +593,7 @@ export default function Coach({
     const controle = new AbortController();
     abortar.current = controle;
     const eraPlano = pendente?.ferramenta === "propor_plano";
-    const eraCardapio = pendente?.ferramenta === "propor_cardapio";
+    const eraCardapio = pendente?.ferramenta === "propor_cardapio" || pendente?.ferramenta === "importar_cardapio";
     const eraTreinoDoDia = pendente?.ferramenta === "propor_treino_do_dia";
     const avisarPlano = () => {
       if (eraPlano && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));

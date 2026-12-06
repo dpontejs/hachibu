@@ -3522,3 +3522,12 @@ input[type="number"] {
 .treino__passado-aviso .treino__livre {
   min-height: 44px;
 }
+
+.cardapio__origem {
+  margin: 0;
+  font-size: 13px;
+}
+.cardapio__obs {
+  margin: 4px 0 0;
+  font-size: 13px;
+}

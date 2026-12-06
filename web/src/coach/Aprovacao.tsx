@@ -47,7 +47,7 @@ interface ModeloResumo {
   dias: string[];
   kcal: number;
   proteina_g: number;
-  refeicoes: { nome: string; itens: string[] }[];
+  refeicoes: { nome: string; itens: string[]; obs?: string | null }[];
 }
 
 const milhar = (n: number) => new Intl.NumberFormat("pt-BR").format(n);
@@ -68,6 +68,7 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
             {m.refeicoes.map((r, i) => (
               <li key={i}>
                 <strong>{r.nome}:</strong> {r.itens.join(" · ")}
+                {r.obs && <span className="mudo"> ({r.obs})</span>}
               </li>
             ))}
           </ul>
@@ -100,7 +101,11 @@ export default function Aprovacao({
   const [motivo, setMotivo] = useState("");
   const ajuste = pendente.ferramenta === "ajustar_metas";
   const plano = pendente.ferramenta === "propor_plano";
-  const cardapio = pendente.ferramenta === "propor_cardapio";
+  const importado = pendente.ferramenta === "importar_cardapio";
+  const cardapio = pendente.ferramenta === "propor_cardapio" || importado;
+  const avisos = Array.isArray(pendente.args.avisos)
+    ? pendente.args.avisos.filter((a): a is string => typeof a === "string")
+    : [];
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
   const itensTreino = Array.isArray(pendente.args.itens)
     ? pendente.args.itens.filter((i): i is string => typeof i === "string")
@@ -139,8 +144,10 @@ export default function Aprovacao({
             ? "PEDIDO DE AJUSTE"
             : plano
               ? "PROPOSTA DE PLANO"
-              : cardapio
-                ? "PROPOSTA DE CARDÁPIO"
+              : importado
+                ? "DIETA DO PROFISSIONAL"
+                : cardapio
+                  ? "PROPOSTA DE CARDÁPIO"
                 : treinoDoDia
                   ? "TREINO DE HOJE"
                   : "PEDIDO DO COACH"}
@@ -211,10 +218,21 @@ export default function Aprovacao({
         </div>
       ) : cardapio && modelos.length > 0 ? (
         <>
+          {importado && <p className="aprovacao__meta">Vale como foi prescrita: sem a trava da meta do app.</p>}
           {metaCardapio?.kcal !== undefined && (
             <p className="mudo aprovacao__meta">
-              Meta: {milhar(metaCardapio.kcal)} kcal · {metaCardapio.proteina_g} g de proteína
+              Meta do app: {milhar(metaCardapio.kcal)} kcal · {metaCardapio.proteina_g} g de proteína
             </p>
+          )}
+          {avisos.length > 0 && (
+            <div className="treino__alerta" role="note">
+              <p>Atenção às suas restrições:</p>
+              <ul>
+                {avisos.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            </div>
           )}
           <Modelos modelos={modelos} />
         </>

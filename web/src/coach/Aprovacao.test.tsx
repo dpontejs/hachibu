@@ -34,7 +34,7 @@ describe("Aprovação do cardápio", () => {
     expect(a).toHaveTextContent("177 g prot");
     expect(within(a).getByText(/Café/)).toBeInTheDocument();
     expect(a).toHaveTextContent("Pão, trigo, francês · 100 g · Banana, prata, crua · 120 g");
-    expect(screen.getByText(/meta: 2.692 kcal · 144 g/i)).toBeInTheDocument();
+    expect(screen.getByText(/meta do app: 2.692 kcal · 144 g/i)).toBeInTheDocument();
     expect(screen.getByText("Dois dias para variar.")).toBeInTheDocument();
   });
 });
@@ -64,5 +64,39 @@ describe("Aprovação do treino de hoje", () => {
     expect(card).toHaveTextContent(/no lugar do Inferior A/i);
     expect(within(card).getAllByRole("listitem")).toHaveLength(2);
     expect(card).toHaveTextContent(/o plano não muda/i);
+  });
+});
+
+describe("Aprovação da dieta importada", () => {
+  it("diz que vale como foi prescrita, mostra as observações e os avisos de restrição", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "importar_cardapio",
+          descricao: "Cardápio",
+          args: {
+            justificativa: "Dieta da Dra. Ana.",
+            origem: "profissional",
+            meta: { kcal: 2692, proteina_g: 144 },
+            avisos: ["Camarão, Rio Grande, grande, cozido contraria a restrição do aluno: Não como camarão"],
+            modelos: [
+              {
+                nome: "A",
+                dias: ["segunda"],
+                kcal: 1800,
+                proteina_g: 120,
+                refeicoes: [{ nome: "Café", itens: ["Pão, trigo, francês · 50 g"], obs: "ou 2 fatias de pão integral" }],
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /dieta do profissional/i });
+    expect(card).toHaveTextContent(/vale como foi prescrita/i);
+    expect(card).toHaveTextContent("ou 2 fatias de pão integral");
+    expect(within(card).getByRole("note")).toHaveTextContent(/Não como camarão/);
   });
 });

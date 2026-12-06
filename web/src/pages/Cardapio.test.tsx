@@ -138,6 +138,16 @@ describe("Cardápio", () => {
     expect(screen.getByRole("region", { name: /segunda/i })).toHaveTextContent("DIA A");
   });
 
+  it("dieta do profissional: mostra a origem e as substituições da refeição", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 3, 12)); // quinta: dia B
+    const modelo = { ...MODELO_B, refeicoes: [{ nome: "Café", itens: ["Pão, trigo, francês · 50 g"], obs: "ou 2 fatias de pão integral" }] };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: { ...CARDAPIO, origem: "profissional", modelos: [MODELO_A, modelo] } })));
+    abrir();
+    expect(await screen.findByText(/dieta do seu nutricionista/i)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /quinta/i })).toHaveTextContent("ou 2 fatias de pão integral");
+  });
+
   it("recarrega quando o coach aprova um cardápio novo", async () => {
     const fetchMock = vi.fn(async () => json({ cardapio: null }));
     vi.stubGlobal("fetch", fetchMock);

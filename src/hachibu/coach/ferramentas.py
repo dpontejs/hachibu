@@ -307,7 +307,7 @@ def ler_cardapio(db, user_id: int) -> dict:
 
 
 def validar_cardapio(
-    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None
+    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None, origem: str = "coach"
 ) -> dict:
     """Confere contra a meta atual, as restrições do aluno e a versão de partida; devolve o que o card mostra.
 
@@ -324,14 +324,23 @@ def validar_cardapio(
     metas = ler_metas(db, user_id)
     restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
     try:
-        resumo, erros = _cardapio.problemas(db, cardapio, metas.kcal, metas.proteina_g, restricoes)
+        resumo, erros, contrarias = _cardapio.problemas(
+            db, cardapio, metas.kcal, metas.proteina_g, restricoes
+        )
     except _cardapio.AlimentosInexistentes as e:
         raise ErroFerramenta(
             f"alimento_id que não existe na TACO: {', '.join(map(str, e.ids))}. Use buscar_alimento_taco."
         ) from None
-    if erros:
-        raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros))
-    return {"modelos": resumo, "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)}}
+    # Dieta de profissional vale como foi prescrita: sem a trava de meta, e restrição vira aviso no card (a
+    # prescrição pode ter motivo; o aluno vê antes de aprovar). Do coach, as duas coisas barram.
+    if origem == "coach" and erros + contrarias:
+        raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros + contrarias))
+    return {
+        "modelos": resumo,
+        "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)},
+        "origem": origem,
+        "avisos": contrarias if origem == "profissional" else [],
+    }
 
 
 def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
@@ -342,11 +351,12 @@ def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO
 
 
 def aplicar_cardapio(
-    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None
+    db, user_id: int, cardapio: _cardapio.CardapioIn, versao_base: int | None = None, origem: str = "coach"
 ) -> dict:
-    validar_cardapio(db, user_id, cardapio, versao_base)  # meta ou restrições podem ter mudado até aprovar
+    # Meta ou restrições podem ter mudado até aprovar.
+    validar_cardapio(db, user_id, cardapio, versao_base, origem)
     try:
-        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base)}
+        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base, origem)}
     except _cardapio.VersaoMudou as e:
         raise ErroFerramenta(
             f"o cardápio mudou enquanto esperava a aprovação (agora é a versão {e.ativa}). Nada foi gravado: "
