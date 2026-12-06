@@ -126,10 +126,11 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
                   <ul>
                     {r.opcoes!.map((o, j) => (
                       <li key={j}>
-                        {o.nome}: {o.itens.join(" · ")}
+                        {o.nome}: {o.itens.join(" · ")} <span className="mudo">({milhar(o.kcal)} kcal)</span>
                       </li>
                     ))}
                   </ul>
+                  {r.obs && <span className="mudo">{r.obs}</span>}
                 </li>
               ) : (
                 <li key={i}>

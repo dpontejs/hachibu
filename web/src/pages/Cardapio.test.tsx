@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -169,6 +169,28 @@ describe("Cardápio", () => {
     await user.click(within(dia).getByRole("radio", { name: "Opção 2 (Mingau)" }));
     expect(dia).toHaveTextContent("Aveia, flocos, crua · 40 g");
     expect(dia).not.toHaveTextContent("Banana, prata, crua · 80 g");
+  });
+
+  it("recarregar com menos opções não quebra a tela", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 3, 12)); // quinta: dia B
+    const op = (nome: string, item: string) => ({ nome, itens: [item], kcal: 300, proteina_g: 30 });
+    const cafe = (n: number) => ({
+      nome: "Café",
+      itens: ["A · 10 g"],
+      opcoes: [op("Opção 1", "A · 10 g"), op("Opção 2", "B · 10 g"), op("Opção 3", "C · 10 g")].slice(0, n),
+    });
+    const com = (n: number) => json({ cardapio: { ...CARDAPIO, modelos: [MODELO_A, { ...MODELO_B, refeicoes: [cafe(n)] }] } });
+    const fetchMock = vi.fn(async () => com(3));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    abrir();
+    const dia = await screen.findByRole("region", { name: /quinta/i });
+    await user.click(within(dia).getByRole("radio", { name: "Opção 3" }));
+    fetchMock.mockImplementation(async () => com(2));
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: /quinta/i })).queryByRole("radio", { name: "Opção 3" })).toBeNull());
+    expect(within(screen.getByRole("region", { name: /quinta/i })).getByRole("radio", { name: "Opção 2" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("recarrega quando o coach aprova um cardápio novo", async () => {

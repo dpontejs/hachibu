@@ -64,7 +64,7 @@ export default function PlanejadoHoje({
       {proxima ? (
         // A chave muda se o cardápio mudar a refeição: o editor recomeça com os itens novos.
         <Proxima
-          key={`${indice}:${proxima.nome}:${proxima.itens.map((i) => `${i.alimento_id}-${i.gramas}`).join(",")}`}
+          key={`${indice}:${proxima.nome}:${JSON.stringify(proxima.opcoes ?? proxima.itens)}`}
           refeicao={proxima}
           aoRegistrar={registrada}
         />
@@ -86,7 +86,8 @@ function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoReg
   const [escolhida, setEscolhida] = useState(0);
   const opcoes = refeicao.opcoes ?? [];
   // A opção escolhida (a padrão, se a dieta não tem outras): é ela que aparece e que se registra.
-  const atual = opcoes[escolhida] ?? refeicao;
+  const indice = Math.min(escolhida, Math.max(opcoes.length - 1, 0));
+  const atual = opcoes[indice] ?? refeicao;
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -126,7 +127,12 @@ function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoReg
       {linhas === null ? (
         <>
           {opcoes.length > 1 && (
-            <EscolhaOpcao nomes={opcoes.map((o) => o.nome)} valor={escolhida} aoMudar={setEscolhida} />
+            <EscolhaOpcao
+              nomes={opcoes.map((o) => o.nome)}
+              valor={indice}
+              aoMudar={setEscolhida}
+              refeicao={refeicao.nome}
+            />
           )}
           <ul className="planejado__itens">
             {atual.itens.map((i, k) => (

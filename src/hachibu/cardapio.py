@@ -64,6 +64,10 @@ class RefeicaoCardapio(BaseModel):
     declarado: Macros | None = Field(
         default=None, description="kcal e macros da opção padrão escritos na dieta do profissional, se houver"
     )
+    nome_padrao: Nome | None = Field(
+        default=None,
+        description="nome da opção padrão na dieta, quando há alternativas (ex.: Opção 2 (Mingau))",
+    )
     alternativas: list[OpcaoRefeicao] = Field(
         default_factory=list, max_length=6, description="as outras opções da mesma refeição na dieta"
     )
@@ -153,7 +157,7 @@ def _gramas(g: float) -> str:
 
 def opcoes(r: RefeicaoCardapio) -> list[tuple[str, list[ItemCardapio], Macros | None]]:
     """A opção padrão (os itens da refeição) e as alternativas, na ordem da dieta."""
-    principal = "Opção 1" if r.alternativas else r.nome
+    principal = (r.nome_padrao or "Opção 1") if r.alternativas else r.nome
     return [(principal, r.itens, r.declarado), *((a.nome, a.itens, a.declarado) for a in r.alternativas)]
 
 

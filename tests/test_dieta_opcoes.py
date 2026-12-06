@@ -126,3 +126,65 @@ def test_lista_de_compras_usa_so_a_opcao_padrao(settings, aluno):
     lista = aluno.get("/api/compras").json()["lista"]
     banana = next(i for g in lista["grupos"] for i in g["itens"] if i["nome"].startswith("Banana"))
     assert banana["gramas"] == 80 * 7  # a opção 3 (160 g) não entra
+
+
+def test_cardapio_do_coach_nao_pode_trazer_numeros_declarados(settings, aluno):
+    """Senão o coach driblaria a trava de ±10% declarando a meta num prato de 50 g de banana."""
+    truque = {
+        "nome": "X",
+        "itens": [{"alimento_id": 182, "gramas": 50}],
+        "declarado": {"kcal": 2692, "proteina_g": 144, "carbo_g": 0, "gordura_g": 0},
+    }
+    modelo = roteiro(chamada("propor_cardapio", {"cardapio": dieta([truque]), "justificativa": "x"}), "Ok.")
+    assert falar(settings, modelo, "monta").pendente is None
+
+
+def _dieta_aprovada(settings):
+    dados = dieta([CAFE, ALMOCO, {**ALMOCO, "nome": "Jantar"}])
+    modelo, _ = importar(settings, dados)
+    falar(settings, modelo, decisao={"aprovar": True})
+    return dados
+
+
+def test_editar_a_dieta_nao_muda_a_meta(settings, aluno):
+    dados = _dieta_aprovada(settings)
+    aluno_meta = aluno.get("/api/hoje").json()["metas"]["kcal"]
+    troca = {**dados}
+    troca["modelos"][0]["refeicoes"][2] = {**ALMOCO, "nome": "Jantar", "declarado": None}
+    modelo = roteiro(
+        chamada("propor_cardapio", {"cardapio": troca, "justificativa": "troca", "versao_base": 1}), "Ok."
+    )
+    r = falar(settings, modelo, "troca o jantar")
+    assert r.pendente.args["meta_nova"] is None
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == aluno_meta
+
+
+def test_sem_os_numeros_de_todas_as_refeicoes_a_meta_nao_muda(settings, aluno):
+    sem = {**ALMOCO, "nome": "Jantar", "declarado": None}
+    _, r = importar(settings, dieta([CAFE, ALMOCO, sem]))
+    assert r.pendente.args["meta_nova"] is None
+    assert any("não traz as calorias" in a for a in r.pendente.args["avisos"])
+
+
+def test_meta_que_falha_ao_gravar_avisa_que_o_cardapio_foi_salvo(settings, aluno, monkeypatch):
+    import hachibu.coach.ferramentas as f
+
+    def quebra(*a, **k):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(f, "gravar_perfil", quebra)
+    dados = dieta([CAFE, ALMOCO, {**ALMOCO, "nome": "Jantar"}])
+    modelo = roteiro(chamada("importar_cardapio", {"cardapio": dados, "justificativa": "x"}), "Ok.")
+    falar(settings, modelo, "segue")
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert aluno.get("/api/cardapio").json()["cardapio"]["origem"] == "profissional"
+    resultado = next(m for m in modelo.recebidas[-1] if getattr(m, "type", "") == "tool").content
+    assert "cardápio" in resultado and "meta não" in resultado
+
+
+def test_opcao_padrao_com_nome_proprio(settings, aluno):
+    mingau = {**CAFE, "nome_padrao": "Opção 2 (Mingau)"}
+    _, r = importar(settings, dieta([mingau, ALMOCO]))
+    nomes = [o["nome"] for o in r.pendente.args["modelos"][0]["refeicoes"][0]["opcoes"]]
+    assert nomes == ["Opção 2 (Mingau)", "Opção 3"]

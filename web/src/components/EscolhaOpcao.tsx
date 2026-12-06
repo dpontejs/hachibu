@@ -3,13 +3,16 @@ export default function EscolhaOpcao({
   nomes,
   valor,
   aoMudar,
+  refeicao,
 }: {
   nomes: string[];
   valor: number;
   aoMudar: (i: number) => void;
+  /** Nome da refeição: com várias na tela, o leitor de tela diz de qual é a escolha. */
+  refeicao: string;
 }) {
   return (
-    <div className="escolha-opcao" role="radiogroup" aria-label="Opção da refeição">
+    <div className="escolha-opcao" role="radiogroup" aria-label={`Opção do ${refeicao}`}>
       {nomes.map((nome, i) => (
         <button
           key={i}

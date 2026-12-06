@@ -127,13 +127,15 @@ type RefeicaoResumo = CardapioSemana["modelos"][number]["refeicoes"][number];
 function Refeicao({ r }: { r: RefeicaoResumo }) {
   const [escolhida, setEscolhida] = useState(0);
   const opcoes = r.opcoes ?? [];
-  const itens = opcoes.length > 1 ? opcoes[escolhida].itens : r.itens;
+  // Depois de uma recarga com menos opções, a escolha volta para uma que existe.
+  const indice = Math.min(escolhida, Math.max(opcoes.length - 1, 0));
+  const itens = opcoes.length > 1 ? opcoes[indice].itens : r.itens;
   return (
     <div className="cardapio__refeicao">
       <dt className="px">{r.nome}</dt>
       <dd>
         {opcoes.length > 1 && (
-          <EscolhaOpcao nomes={opcoes.map((o) => o.nome)} valor={escolhida} aoMudar={setEscolhida} />
+          <EscolhaOpcao nomes={opcoes.map((o) => o.nome)} valor={indice} aoMudar={setEscolhida} refeicao={r.nome} />
         )}
         <ul>
           {itens.map((item, j) => (

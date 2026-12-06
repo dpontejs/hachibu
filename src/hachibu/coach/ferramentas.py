@@ -4,6 +4,7 @@ Não sabem nada de LLM. Quem chama (tools do agente, um futuro MCP externo) deci
 o modelo nunca escolhe o usuário. Erro de uso vira ErroFerramenta com mensagem em português para o modelo ler.
 """
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 
 from pydantic import ValidationError
@@ -54,6 +55,9 @@ DEFICIT_MAXIMO = 0.25
 META_PROFISSIONAL_KCAL = (1000, 5000)
 # Quanto o gasto medido pode se afastar da fórmula nos limites de segurança da meta.
 DIVERGENCIA_MAXIMA = 0.15
+
+
+log = logging.getLogger("hachibu.coach")
 
 
 class ErroFerramenta(Exception):
@@ -317,6 +321,7 @@ def validar_cardapio(
     cardapio: _cardapio.CardapioIn,
     versao_base: int | None = None,
     origem: str | None = None,
+    atualiza_meta: bool = False,
 ) -> dict:
     """Confere contra a meta atual, as restrições do aluno e a versão de partida; devolve o que o card mostra.
 
@@ -345,6 +350,18 @@ def validar_cardapio(
         ) from None
     # Dieta de profissional vale como foi prescrita: sem a trava de meta, e restrição vira aviso no card (a
     # prescrição pode ter motivo; o aluno vê antes de aprovar). Do coach, as duas coisas barram.
+    # Número "declarado" só vem de uma prescrição: no cardápio do coach, ele driblaria a trava de meta.
+    declarados = [
+        r.nome
+        for m in cardapio.modelos
+        for r in m.refeicoes
+        if r.declarado is not None or any(a.declarado is not None for a in r.alternativas)
+    ]
+    if origem == "coach" and declarados:
+        raise ErroFerramenta(
+            "`declarado` só vale para a dieta trazida pelo aluno (importar_cardapio). No cardápio que você "
+            f"monta, as calorias vêm da TACO: tire o declarado de {', '.join(sorted(set(declarados)))}."
+        )
     if origem == "coach" and erros + contrarias:
         raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros + contrarias))
     card = {
@@ -356,9 +373,16 @@ def validar_cardapio(
     }
     if origem == "profissional":
         card["avisos"] = contrarias + _cardapio.divergencias(db, cardapio)
-        # A dieta do profissional vira a meta do app (como se o aluno preenchesse "meta do nutricionista").
+    if origem == "profissional" and atualiza_meta:
+        # A dieta importada vira a meta do app (como se o aluno preenchesse "meta do nutricionista"). Só na
+        # importação, e só com os números da própria dieta: a conta pela TACO pode errar o alimento.
         nova = _cardapio.media_do_dia(resumo)
-        if META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
+        if not all(r.declarado is not None for m in cardapio.modelos for r in m.refeicoes):
+            card["avisos"].append(
+                "A meta do app não muda: a dieta não traz as calorias de todas as refeições. "
+                "Se tiver a meta da nutricionista, preencha no Perfil."
+            )
+        elif META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
             card["meta_nova"] = nova
         else:
             card["avisos"].append(
@@ -420,9 +444,10 @@ def aplicar_cardapio(
     cardapio: _cardapio.CardapioIn,
     versao_base: int | None = None,
     origem: str | None = None,
+    atualiza_meta: bool = False,
 ) -> dict:
     # Meta ou restrições podem ter mudado até aprovar.
-    card = validar_cardapio(db, user_id, cardapio, versao_base, origem)
+    card = validar_cardapio(db, user_id, cardapio, versao_base, origem, atualiza_meta)
     try:
         versao = _cardapio.gravar(db, user_id, cardapio, versao_base, card["origem"])
     except _cardapio.VersaoMudou as e:
@@ -434,18 +459,26 @@ def aplicar_cardapio(
     if card["meta_nova"] is not None:
         nova = card["meta_nova"]
         perfil = _perfil(db, user_id)
-        gravar_perfil(
-            db,
-            user_id,
-            perfil.model_copy(
-                update={
-                    "meta_profissional_kcal": nova["kcal"],
-                    "meta_profissional_proteina_g": min(nova["proteina_g"], 500),
-                    "meta_profissional_carbo_g": min(nova["carbo_g"], 1000),
-                    "meta_profissional_gordura_g": min(nova["gordura_g"], 300),
-                }
-            ),
-        )
+        try:
+            gravar_perfil(
+                db,
+                user_id,
+                perfil.model_copy(
+                    update={
+                        "meta_profissional_kcal": nova["kcal"],
+                        "meta_profissional_proteina_g": min(nova["proteina_g"], 500),
+                        "meta_profissional_carbo_g": min(nova["carbo_g"], 1000),
+                        "meta_profissional_gordura_g": min(nova["gordura_g"], 300),
+                    }
+                ),
+            )
+        except Exception:
+            log.exception("meta da dieta não gravou depois do cardápio")
+            return {
+                "versao": versao,
+                "aviso": "o cardápio foi salvo, mas a meta não foi atualizada (falha ao gravar). Peça ao "
+                "aluno para conferir a meta na tela Perfil.",
+            }
     return {"versao": versao, "meta": card["meta_nova"]}
 
 

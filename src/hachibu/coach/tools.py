@@ -382,11 +382,11 @@ def criar_tools(
         return rodar(f.ler_lista_compras, agora(), fuso=fuso)
 
     def _propor_cardapio(
-        ferramenta: str, cardapio: CardapioIn, justificativa: str, versao_base, origem
+        ferramenta: str, cardapio: CardapioIn, justificativa: str, versao_base, origem, atualiza_meta=False
     ) -> str:
         db = connect(db_path)
         try:
-            card = f.validar_cardapio(db, user_id, cardapio, versao_base, origem)
+            card = f.validar_cardapio(db, user_id, cardapio, versao_base, origem, atualiza_meta)
         except f.ErroFerramenta as e:
             return (
                 f"erro: {e} (se o aluno já tinha aprovado esta proposta, nada foi gravado: "
@@ -409,7 +409,7 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_cardapio, cardapio, versao_base, origem)
+        return aplicado(f.aplicar_cardapio, cardapio, versao_base, origem, atualiza_meta)
 
     @tool
     def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
@@ -433,7 +433,9 @@ def criar_tools(
         errado). Não ajuste nada para a meta: ao aprovar, a meta do app passa a ser a da dieta. Restrições
         contrariadas aparecem como aviso no card. versao_base: a de ler_cardapio. Só grava depois da
         aprovação."""
-        return _propor_cardapio("importar_cardapio", cardapio, justificativa, versao_base, "profissional")
+        return _propor_cardapio(
+            "importar_cardapio", cardapio, justificativa, versao_base, "profissional", True
+        )
 
     @tool
     def analisar_foto_refeicao() -> str:
