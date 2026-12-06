@@ -203,3 +203,46 @@ describe("Proposta de plano: casos de borda", () => {
     expect(screen.getByRole("list", { name: /mudanças/i })).toHaveTextContent("domingo: Descanso → Livre");
   });
 });
+
+describe("Dieta importada com opções e meta nova", () => {
+  it("mostra as opções de cada refeição e a meta que o app vai passar a usar", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "importar_cardapio",
+          descricao: "x",
+          args: {
+            justificativa: "Dieta da Dra. Ana.",
+            origem: "profissional",
+            avisos: [],
+            meta: { kcal: 2175, proteina_g: 169 },
+            meta_nova: { kcal: 1731, proteina_g: 154, carbo_g: 213, gordura_g: 34 },
+            modelos: [
+              {
+                nome: "Padrão",
+                dias: ["segunda"],
+                kcal: 1731,
+                proteina_g: 154,
+                refeicoes: [
+                  {
+                    nome: "Café da manhã",
+                    itens: ["Banana · 80 g"],
+                    opcoes: [
+                      { nome: "Opção 1", itens: ["Banana · 80 g"], kcal: 353, proteina_g: 31 },
+                      { nome: "Opção 2 (Mingau)", itens: ["Mingau · 121 g"], kcal: 330, proteina_g: 32 },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /dieta do profissional/i });
+    expect(card).toHaveTextContent(/meta do app passa a ser a da dieta: 1.731 kcal · 154 g de proteína/i);
+    expect(card).toHaveTextContent("Opção 2 (Mingau): Mingau · 121 g");
+  });
+});

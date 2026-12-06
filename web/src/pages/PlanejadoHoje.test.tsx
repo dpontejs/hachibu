@@ -184,6 +184,35 @@ describe("Planejado hoje", () => {
     expect(bloco).toHaveTextContent(/pelo menos um item/i);
   });
 
+  it("refeição com opções: escolhe a que comeu e registra essa", async () => {
+    const cafe = {
+      nome: "Café da manhã",
+      kcal: 353,
+      proteina_g: 31,
+      feita: false,
+      itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }],
+      opcoes: [
+        { nome: "Opção 1", kcal: 353, proteina_g: 31, itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }] },
+        { nome: "Opção 4", kcal: 330, proteina_g: 31, itens: [{ alimento_id: 53, nome: "Pão, trigo, francês", gramas: 50 }] },
+      ],
+    };
+    const chamadas = servidor({ ...PLANEJADO, refeicoes: [cafe] });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    const escolha = within(bloco).getByRole("radiogroup", { name: /opção/i });
+    await user.click(within(escolha).getByRole("radio", { name: "Opção 4" }));
+    expect(bloco).toHaveTextContent("Pão, trigo, francês · 50 g");
+    expect(bloco).toHaveTextContent("330");
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    await user.click(within(bloco).getByRole("button", { name: /^registrar$/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.method === "POST")).toBe(true));
+    expect(chamadas.find((c) => c.method === "POST")!.body).toEqual({
+      nome: "Café da manhã",
+      itens: [{ alimento_id: 53, gramas: 50 }],
+    });
+  });
+
   it("cancelar não registra nada", async () => {
     const chamadas = servidor(PLANEJADO);
     const user = userEvent.setup();

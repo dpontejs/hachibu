@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { EVENTO_REGISTRO } from "../coach/abrir";
+import { EVENTO_CARDAPIO, EVENTO_REGISTRO } from "../coach/abrir";
 import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoResumo } from "../api";
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
@@ -38,7 +38,12 @@ export default function Hoje() {
   useEffect(() => {
     const recarregar = () => void carregar();
     window.addEventListener(EVENTO_REGISTRO, recarregar);
-    return () => window.removeEventListener(EVENTO_REGISTRO, recarregar);
+    // Dieta importada muda a meta: o topo da tela acompanha.
+    window.addEventListener(EVENTO_CARDAPIO, recarregar);
+    return () => {
+      window.removeEventListener(EVENTO_REGISTRO, recarregar);
+      window.removeEventListener(EVENTO_CARDAPIO, recarregar);
+    };
   }, [carregar]);
 
   const [apagando, setApagando] = useState<number | null>(null);

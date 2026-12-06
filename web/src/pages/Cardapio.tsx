@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, mensagemDeErro, type Cardapio as CardapioSemana } from "../api";
 import { abrirCoachCom, EVENTO_CARDAPIO } from "../coach/abrir";
+import EscolhaOpcao from "../components/EscolhaOpcao";
 import { decimal } from "../formato";
 
 const CURTOS = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
@@ -103,17 +104,7 @@ export default function Cardapio() {
           </div>
           <dl className="cardapio__refeicoes">
             {modelo.refeicoes.map((r, i) => (
-              <div key={i} className="cardapio__refeicao">
-                <dt className="px">{r.nome}</dt>
-                <dd>
-                  <ul>
-                    {r.itens.map((item, j) => (
-                      <li key={j}>{item}</li>
-                    ))}
-                  </ul>
-                  {r.obs && <p className="mudo cardapio__obs">{r.obs}</p>}
-                </dd>
-              </div>
+              <Refeicao key={`${modelo.nome}-${i}`} r={r} />
             ))}
           </dl>
         </section>
@@ -127,5 +118,32 @@ export default function Cardapio() {
         PEDIR MUDANÇA AO COACH
       </button>
     </section>
+  );
+}
+
+type RefeicaoResumo = CardapioSemana["modelos"][number]["refeicoes"][number];
+
+/** Uma refeição do dia; com opções na dieta, dá para ver cada uma. */
+function Refeicao({ r }: { r: RefeicaoResumo }) {
+  const [escolhida, setEscolhida] = useState(0);
+  const opcoes = r.opcoes ?? [];
+  // Depois de uma recarga com menos opções, a escolha volta para uma que existe.
+  const indice = Math.min(escolhida, Math.max(opcoes.length - 1, 0));
+  const itens = opcoes.length > 1 ? opcoes[indice].itens : r.itens;
+  return (
+    <div className="cardapio__refeicao">
+      <dt className="px">{r.nome}</dt>
+      <dd>
+        {opcoes.length > 1 && (
+          <EscolhaOpcao nomes={opcoes.map((o) => o.nome)} valor={indice} aoMudar={setEscolhida} refeicao={r.nome} />
+        )}
+        <ul>
+          {itens.map((item, j) => (
+            <li key={j}>{item}</li>
+          ))}
+        </ul>
+        {r.obs && <p className="mudo cardapio__obs">{r.obs}</p>}
+      </dd>
+    </div>
   );
 }

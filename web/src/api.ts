@@ -351,8 +351,16 @@ export interface DiaModeloResumo {
   proteina_g: number;
   carbo_g: number;
   gordura_g: number;
-  /** Cada item já em texto: "Arroz, tipo 1, cozido · 150 g". `obs`: substituições ou orientações. */
-  refeicoes: { nome: string; itens: string[]; obs?: string | null }[];
+  /** Cada item já em texto: "Arroz, tipo 1, cozido · 150 g". `obs`: substituições ou orientações.
+   * `opcoes`: a padrão e as alternativas da dieta (kcal e proteína da dieta, quando ela traz). */
+  refeicoes: {
+    nome: string;
+    itens: string[];
+    obs?: string | null;
+    kcal?: number;
+    proteina_g?: number;
+    opcoes?: { nome: string; itens: string[]; kcal: number; proteina_g: number }[];
+  }[];
 }
 
 export interface Cardapio {
@@ -371,6 +379,8 @@ export interface RefeicaoPlanejada {
   /** Já há uma refeição registrada hoje com o mesmo nome. */
   feita: boolean;
   itens: { alimento_id: number; nome: string; gramas: number }[];
+  /** A padrão (a primeira) e as alternativas da dieta, para o aluno escolher a que comeu. */
+  opcoes?: { nome: string; kcal: number; proteina_g: number; itens: { alimento_id: number; nome: string; gramas: number }[] }[];
 }
 
 /** O dia-modelo do cardápio para hoje (data local do app). */

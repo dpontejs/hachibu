@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { api, mensagemDeErro, type PlanejadoHoje as Planejado, type RefeicaoPlanejada } from "../api";
 import { EVENTO_CARDAPIO } from "../coach/abrir";
+import EscolhaOpcao from "../components/EscolhaOpcao";
 import { decimal, gramasValidas } from "../formato";
 
 /**
@@ -63,7 +64,7 @@ export default function PlanejadoHoje({
       {proxima ? (
         // A chave muda se o cardápio mudar a refeição: o editor recomeça com os itens novos.
         <Proxima
-          key={`${indice}:${proxima.nome}:${proxima.itens.map((i) => `${i.alimento_id}-${i.gramas}`).join(",")}`}
+          key={`${indice}:${proxima.nome}:${JSON.stringify(proxima.opcoes ?? proxima.itens)}`}
           refeicao={proxima}
           aoRegistrar={registrada}
         />
@@ -82,13 +83,18 @@ interface Linha {
 
 function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoRegistrar: () => void }) {
   const ajuda = useId();
+  const [escolhida, setEscolhida] = useState(0);
+  const opcoes = refeicao.opcoes ?? [];
+  // A opção escolhida (a padrão, se a dieta não tem outras): é ela que aparece e que se registra.
+  const indice = Math.min(escolhida, Math.max(opcoes.length - 1, 0));
+  const atual = opcoes[indice] ?? refeicao;
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   // Por posição, não por alimento: o mesmo alimento pode aparecer duas vezes na refeição.
   const abrir = () => {
-    setLinhas(refeicao.itens.map((i) => ({ ...i, gramas: String(i.gramas) })));
+    setLinhas(atual.itens.map((i) => ({ ...i, gramas: String(i.gramas) })));
     setErro(null);
   };
   const validos = linhas !== null && linhas.length > 0 && linhas.every((l) => gramasValidas(l.gramas) !== null);
@@ -115,13 +121,21 @@ function Proxima({ refeicao, aoRegistrar }: { refeicao: RefeicaoPlanejada; aoReg
       <div className="linha">
         <h3>{refeicao.nome}</h3>
         <span className="mudo">
-          <span className="vt">{decimal(refeicao.kcal)}</span> kcal · <span className="vt">{refeicao.proteina_g}</span> g prot
+          <span className="vt">{decimal(atual.kcal)}</span> kcal · <span className="vt">{atual.proteina_g}</span> g prot
         </span>
       </div>
       {linhas === null ? (
         <>
+          {opcoes.length > 1 && (
+            <EscolhaOpcao
+              nomes={opcoes.map((o) => o.nome)}
+              valor={indice}
+              aoMudar={setEscolhida}
+              refeicao={refeicao.nome}
+            />
+          )}
           <ul className="planejado__itens">
-            {refeicao.itens.map((i, k) => (
+            {atual.itens.map((i, k) => (
               <li key={k}>
                 {i.nome} · {decimal(i.gramas)} g
               </li>

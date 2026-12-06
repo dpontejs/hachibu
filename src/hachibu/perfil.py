@@ -23,6 +23,12 @@ def ler_metas(db, user_id: int) -> Metas | None:
 
 @router.put("/perfil")
 def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
+    metas = gravar_perfil(db, user_id, perfil)
+    return {"perfil": perfil.model_dump(), "metas": metas.model_dump()}
+
+
+def gravar_perfil(db, user_id: int, perfil: PerfilIn) -> Metas:
+    """Grava o perfil e recalcula as metas (a do profissional, se houver, tem prioridade sobre a fórmula)."""
     metas = calcular_metas(perfil)
     colunas = ", ".join(CAMPOS)
     marcadores = ", ".join("?" for _ in CAMPOS)
@@ -42,7 +48,7 @@ def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
         (user_id, metas.kcal, metas.proteina_g, metas.carbo_g, metas.gordura_g, metas.agua_ml, metas.origem),
     )
     db.execute("COMMIT")
-    return {"perfil": perfil.model_dump(), "metas": metas.model_dump()}
+    return metas
 
 
 @router.get("/perfil")

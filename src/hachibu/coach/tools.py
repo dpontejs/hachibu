@@ -382,11 +382,11 @@ def criar_tools(
         return rodar(f.ler_lista_compras, agora(), fuso=fuso)
 
     def _propor_cardapio(
-        ferramenta: str, cardapio: CardapioIn, justificativa: str, versao_base, origem
+        ferramenta: str, cardapio: CardapioIn, justificativa: str, versao_base, origem, atualiza_meta=False
     ) -> str:
         db = connect(db_path)
         try:
-            card = f.validar_cardapio(db, user_id, cardapio, versao_base, origem)
+            card = f.validar_cardapio(db, user_id, cardapio, versao_base, origem, atualiza_meta)
         except f.ErroFerramenta as e:
             return (
                 f"erro: {e} (se o aluno já tinha aprovado esta proposta, nada foi gravado: "
@@ -409,7 +409,7 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_cardapio, cardapio, versao_base, origem)
+        return aplicado(f.aplicar_cardapio, cardapio, versao_base, origem, atualiza_meta)
 
     @tool
     def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
@@ -425,13 +425,17 @@ def criar_tools(
     @tool
     def importar_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
         """Transforma em cardápio a dieta que o ALUNO trouxe (de nutricionista ou outro profissional), em
-        texto ou foto. Copie a dieta como está: mesmas refeições, alimentos casados com a TACO
-        (buscar_alimento_taco) e as quantidades em gramas (converta medidas caseiras e diga quais
-        estimou). Substituições ("ou 2 fatias de pão integral") vão em `obs` da refeição; o item é a
-        primeira opção. Dias diferentes viram dias-modelo. Não ajuste nada para a meta: a prescrição
-        vale como está; restrições contrariadas aparecem como aviso no card. versao_base: a de
-        ler_cardapio. Só grava depois da aprovação."""
-        return _propor_cardapio("importar_cardapio", cardapio, justificativa, versao_base, "profissional")
+        texto, PDF ou foto. Copie como está: as mesmas refeições, alimentos casados com a TACO
+        (buscar_alimento_taco) e quantidades em gramas (converta medidas caseiras e diga quais estimou).
+        Refeição com várias opções: `itens` é a primeira (a padrão, que vai para as compras) e as outras vão
+        em `alternativas`. Se a dieta escreve kcal e macros de cada opção, copie em `declarado`: esses números
+        valem no lugar da conta, e o card avisa quando a conta pela TACO foge deles (sinal de alimento
+        errado). Não ajuste nada para a meta: ao aprovar, a meta do app passa a ser a da dieta. Restrições
+        contrariadas aparecem como aviso no card. versao_base: a de ler_cardapio. Só grava depois da
+        aprovação."""
+        return _propor_cardapio(
+            "importar_cardapio", cardapio, justificativa, versao_base, "profissional", True
+        )
 
     @tool
     def analisar_foto_refeicao() -> str:
