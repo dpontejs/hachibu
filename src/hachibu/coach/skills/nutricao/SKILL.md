@@ -37,7 +37,7 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 - Lista de compras: sai do cardápio por cálculo (`ler_lista_compras`), com cozidos já convertidos para crus e ovos em unidades. Não invente quantidades: leia a lista.
 
 ## Dieta trazida pelo aluno
-- Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto ou foto, use `importar_cardapio`, não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.
+- Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.
 - Copie como está: as mesmas refeições e quantidades. Medida caseira (colher, fatia, concha) vira gramas: diga ao aluno quais você estimou. Substituições vão em `obs` da refeição; o item é a primeira opção.
 - Se as calorias da dieta forem bem diferentes da meta do app, lembre que ele pode registrar a meta do nutricionista na tela Perfil. Não mude a meta por conta própria.
 

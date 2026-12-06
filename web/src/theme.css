@@ -3531,3 +3531,19 @@ input[type="number"] {
   margin: 4px 0 0;
   font-size: 13px;
 }
+
+.compositor__pdf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+}
+.compositor__arquivo {
+  font-size: 10px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -231,7 +231,7 @@ async def conversar(
     if foto is not None:
         # Recusa antes de carregar tudo na memória: o upload não tem limite no multipart.
         if foto.size is not None and foto.size > TAMANHO_MAXIMO:
-            raise HTTPException(422, "foto maior que 5 MB")
+            raise HTTPException(422, "arquivo maior que 5 MB")
         conteudo = await foto.read(TAMANHO_MAXIMO + 1)
         try:
             validar_foto(conteudo, foto.content_type or "")

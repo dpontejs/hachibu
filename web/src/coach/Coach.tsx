@@ -16,6 +16,9 @@ import Aprovacao from "./Aprovacao";
 export { CHAVE_THREAD } from "./abrir";
 
 export const MENSAGEM_FOTO = "Registra essa refeição";
+/** Mensagem padrão quando o anexo é um PDF (a dieta do nutricionista, em geral). */
+export const MENSAGEM_DOCUMENTO = "Segue a minha dieta";
+const ehPdf = (f: File | null) => f?.type === "application/pdf";
 const LIMITE_TEXTO = 2000;
 const LIMITE_FOTO = 5 * 1024 * 1024;
 const LADO_MAX_FOTO = 1600;
@@ -492,6 +495,16 @@ export default function Coach({
     setDicaCamera(false);
     setErro(null);
     let final = escolhida;
+    if (ehPdf(escolhida)) {
+      // PDF não se reduz no aparelho: acima do limite, pede um menor.
+      if (escolhida.size > LIMITE_FOTO) {
+        setErro("Esse PDF passa de 5 MB. Tente um menor ou mande fotos das páginas.");
+        return;
+      }
+      trocarFoto(escolhida, null);
+      campo.current?.focus();
+      return;
+    }
     if (final.size > LIMITE_FOTO) {
       try {
         final = await reduzir(escolhida);
@@ -512,7 +525,8 @@ export default function Coach({
 
   async function enviar(sugestao?: string) {
     const digitado = texto;
-    const mensagem = (sugestao ?? digitado).trim().slice(0, LIMITE_TEXTO) || (foto ? MENSAGEM_FOTO : "");
+    const padrao = foto ? (ehPdf(foto) ? MENSAGEM_DOCUMENTO : MENSAGEM_FOTO) : "";
+    const mensagem = (sugestao ?? digitado).trim().slice(0, LIMITE_TEXTO) || padrao;
     if (!mensagem || ocupado || bloqueado || listando || aguardando) return;
     const fotoEnviada = foto;
     const previaEnviada = previa;
@@ -872,7 +886,14 @@ export default function Coach({
         )}
         {foto && (
           <div className="compositor__previa">
-            {previa && !previaQuebrada ? (
+            {ehPdf(foto) ? (
+              <span className="compositor__sem-previa compositor__pdf">
+                <span className="px" aria-hidden="true">
+                  PDF
+                </span>
+                <span className="compositor__arquivo">{foto.name}</span>
+              </span>
+            ) : previa && !previaQuebrada ? (
               <img src={previa} alt="Prévia da foto" onError={() => setPreviaQuebrada(true)} />
             ) : (
               <span className="compositor__sem-previa px" role="img" aria-label="Prévia da foto">
@@ -882,14 +903,16 @@ export default function Coach({
             <button
               type="button"
               className="compositor__tirar px"
-              aria-label="Remover foto"
+              aria-label={ehPdf(foto) ? "Remover PDF" : "Remover foto"}
               onClick={() => trocarFoto(null, null)}
               disabled={ocupado}
             >
               ×
             </button>
             <span className="compositor__info mudo">
-              {texto.trim() ? "Vai junto com a mensagem" : `Enviar como “${MENSAGEM_FOTO}”`}
+              {texto.trim()
+                ? "Vai junto com a mensagem"
+                : `Enviar como “${ehPdf(foto) ? MENSAGEM_DOCUMENTO : MENSAGEM_FOTO}”`}
             </span>
           </div>
         )}
@@ -899,8 +922,8 @@ export default function Coach({
             ref={seletor}
             className="so-leitor"
             type="file"
-            accept="image/*"
-            aria-label="Foto da refeição"
+            accept="image/*,application/pdf"
+            aria-label="Foto da refeição ou PDF da dieta"
             tabIndex={-1}
             onChange={escolherFoto}
           />

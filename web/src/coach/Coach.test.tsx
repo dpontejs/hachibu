@@ -117,6 +117,41 @@ describe("Coach", () => {
     expect(screen.queryByRole("img", { name: /prévia da foto/i })).not.toBeInTheDocument();
   });
 
+  it("anexa o PDF da dieta: mostra o nome do arquivo e manda com a mensagem da dieta", async () => {
+    const chamadas = mockFetch((u, init) => {
+      if (u === "/api/coach" && init?.method === "POST")
+        return json({
+          thread_id: "t-pdf",
+          mensagens: [
+            { papel: "usuario", texto: "Segue a minha dieta", ferramentas: [], foto: true },
+            { papel: "coach", texto: "Li a sua dieta.", ferramentas: ["ler_documento_anexo"] },
+          ],
+          pendente: null,
+        });
+    });
+    const user = userEvent.setup();
+    renderCoach();
+    const pdf = new File(["%PDF"], "dieta-dra-ana.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/pdf da dieta/i), pdf);
+    expect(screen.getByText("dieta-dra-ana.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /prévia da foto/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /enviar/i }));
+    expect(await screen.findByText("Li a sua dieta.")).toBeInTheDocument();
+    const corpo = chamadas.find((c) => c.url === "/api/coach")!.init!.body as FormData;
+    expect(corpo.get("mensagem")).toBe("Segue a minha dieta");
+    expect((corpo.get("foto") as File).type).toBe("application/pdf");
+  });
+
+  it("PDF acima de 5 MB avisa e não anexa", async () => {
+    mockFetch(() => undefined);
+    const user = userEvent.setup();
+    renderCoach();
+    const grande = new File([new Uint8Array(5 * 1024 * 1024 + 10)], "grande.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/pdf da dieta/i), grande);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/pdf passa de 5 MB/i);
+    expect(screen.queryByText("grande.pdf")).not.toBeInTheDocument();
+  });
+
   it("abrir o app de novo começa uma conversa nova (a anterior fica em CONVERSAS)", async () => {
     localStorage.setItem(CHAVE_THREAD, "t-de-antes"); // onde a versão anterior guardava, para sempre
     const chamadas = mockFetch(() => undefined);
@@ -273,11 +308,11 @@ describe("Coach", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/responda o pedido/i);
   });
 
-  it("o seletor de foto aceita câmera e galeria (sem forçar a câmera)", () => {
+  it("o seletor aceita câmera, galeria e PDF (sem forçar a câmera)", () => {
     mockFetch(() => undefined);
     renderCoach();
     const seletor = screen.getByLabelText(/foto da refeição/i);
-    expect(seletor).toHaveAttribute("accept", "image/*");
+    expect(seletor).toHaveAttribute("accept", "image/*,application/pdf");
     expect(seletor).not.toHaveAttribute("capture");
   });
 
