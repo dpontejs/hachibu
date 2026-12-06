@@ -93,3 +93,64 @@ def test_card_da_proposta_traz_as_mudancas_por_divisao(settings, aluno):
     finally:
         db.close()
     assert card["divisoes"][0]["antes"] == "Superior A" and card["aerobico"] == []
+
+
+def _por_nome(m):
+    return {d["nome"]: d for d in m["divisoes"]}
+
+
+def test_trocar_duas_divisoes_de_lugar_nao_vira_treino_novo():
+    antes, depois = plano(), plano()
+    seg, qui = depois.dias[0], depois.dias[3]
+    depois.dias[0] = qui.model_copy(update={"dia": 0})
+    depois.dias[3] = seg.model_copy(update={"dia": 3})
+    divisoes = _por_nome(mudancas_por_divisao(antes, depois))
+    assert set(divisoes) == {"Superior A", "Superior B"}
+    assert all(
+        d["tipo"] == "ajustes" and d["mudancas"] == ["muda de lugar no rodízio"] for d in divisoes.values()
+    )
+
+
+def test_so_renomear_mostra_renomeada():
+    antes, depois = plano(), plano()
+    depois.dias[1].nome = "B - Pernas"
+    (b,) = mudancas_por_divisao(antes, depois)["divisoes"]
+    assert b["tipo"] == "renomeada" and b["antes"] == "Inferior A" and b["mudancas"] == []
+
+
+def test_reordenar_os_exercicios_nao_e_mudanca():
+    antes, depois = plano(), plano()
+    depois.dias[1].exercicios = list(reversed(depois.dias[1].exercicios))
+    assert mudancas_por_divisao(antes, depois)["divisoes"] == []
+
+
+def test_mudar_de_lugar_e_ajustar_vira_um_bloco_so():
+    antes, depois = plano(), plano()
+    b = depois.dias[3].model_copy(update={"dia": 2}, deep=True)
+    b.exercicios[0] = b.exercicios[0].model_copy(update={"series": 5})
+    depois.dias[2], depois.dias[3] = (
+        b,
+        depois.dias[3].model_copy(update={"exercicios": [], "nome": "Descanso"}),
+    )
+    (d,) = mudancas_por_divisao(antes, depois)["divisoes"]
+    assert d["nome"] == "Superior B" and d["tipo"] == "ajustes"
+    assert "muda de lugar no rodízio" in d["mudancas"] and any("→ 5×" in m for m in d["mudancas"])
+
+
+def test_so_o_descanso_mudou():
+    antes, depois = plano(), plano()
+    e = depois.dias[1].exercicios[0]
+    depois.dias[1].exercicios[0] = e.model_copy(update={"descanso_s": e.descanso_s + 30})
+    (b,) = mudancas_por_divisao(antes, depois)["divisoes"]
+    assert b["mudancas"] == [f"Agachamento livre com barra: descanso {e.descanso_s} → {e.descanso_s + 30} s"]
+
+
+def test_corrida_que_so_mudou_o_esforco_aparece_diferente():
+    from hachibu.treino.modelos import CorridaPlano
+
+    antes, depois = plano(), plano()
+    antes.dias[6].corrida = CorridaPlano(tipo="leve", duracao_min=30, esforco_alvo="3-4")
+    depois.dias[6].corrida = CorridaPlano(tipo="leve", duracao_min=30, esforco_alvo="5-6")
+    (linha,) = mudancas_por_divisao(antes, depois)["aerobico"]
+    antes_txt, depois_txt = linha.split(": ", 1)[1].split(" → ")
+    assert antes_txt != depois_txt and "corrida_caminhada" not in linha

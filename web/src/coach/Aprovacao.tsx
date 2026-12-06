@@ -129,7 +129,7 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
 
 interface DivisaoMudou {
   dia: string;
-  tipo: "treino_novo" | "ajustes" | "nova" | "sai";
+  tipo: "treino_novo" | "ajustes" | "nova" | "sai" | "renomeada";
   nome: string;
   antes: string | null;
   itens: string[];
@@ -140,6 +140,7 @@ const ROTULO_TIPO: Record<DivisaoMudou["tipo"], (d: DivisaoMudou) => string> = {
   treino_novo: () => "treino novo",
   nova: () => "divisão nova",
   sai: () => "sai",
+  renomeada: () => "renomeada",
   ajustes: (d) => (d.mudancas.length === 1 ? "1 mudança" : `${d.mudancas.length} mudanças`),
 };
 
@@ -149,22 +150,27 @@ function PlanoPorDivisao({ divisoes, aerobico }: { divisoes: DivisaoMudou[]; aer
   return (
     <>
       <p className="mudo aprovacao__meta">
-        {divisoes.length === 1 ? "1 divisão muda" : `${divisoes.length} divisões mudam`}
-        {aerobico.length > 0 && " · corrida e atividades também"}
+        {divisoes.length === 0
+          ? "Só a corrida e as atividades mudam"
+          : `${divisoes.length === 1 ? "1 divisão muda" : `${divisoes.length} divisões mudam`}${
+              aerobico.length > 0 ? " · corrida e atividades também" : ""
+            }`}
       </p>
       {divisoes.length > 0 && (
         <>
           <p className="rotulo px">DIVISÕES</p>
           <ul className="aprovacao__divisoes" aria-label="Divisões">
             {divisoes.map((d) => (
-              <li key={d.dia}>
-                <details aria-label={d.nome}>
+              <li key={`${d.tipo}-${d.dia}`}>
+                <details>
                   <summary>
                     <span>{d.antes ? `${d.antes} → ${d.nome}` : d.nome}</span>{" "}
                     <span className="aprovacao__tag px">{ROTULO_TIPO[d.tipo](d)}</span>
                   </summary>
                   {d.tipo === "sai" ? (
                     <p className="mudo">Sai do rodízio.</p>
+                  ) : d.tipo === "renomeada" ? (
+                    <p className="mudo">Os mesmos exercícios, com outro nome.</p>
                   ) : (
                     <ul>
                       {(d.tipo === "ajustes" ? d.mudancas : d.itens).map((linha, i) => (
@@ -325,7 +331,7 @@ export default function Aprovacao({
             );
           })}
         </dl>
-      ) : plano && divisoes !== null ? (
+      ) : plano && divisoes !== null && (divisoes.length > 0 || aerobico.length > 0) ? (
         <>
           <PlanoPorDivisao divisoes={divisoes} aerobico={aerobico} />
           {semana.length > 0 && (

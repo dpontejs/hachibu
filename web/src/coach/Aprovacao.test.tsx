@@ -167,3 +167,39 @@ describe("Proposta de plano por divisão", () => {
     expect(card).not.toHaveTextContent("muitas linhas antigas");
   });
 });
+
+describe("Proposta de plano: casos de borda", () => {
+  it("divisão só renomeada e mudança que o card por divisão não cobre (volta à lista)", () => {
+    const { unmount } = render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_plano",
+          descricao: "Plano",
+          args: {
+            justificativa: "x",
+            mudancas: ["x"],
+            semana: [],
+            divisoes: [{ dia: "terça", tipo: "renomeada", nome: "B - Pernas", antes: "Inferior A", itens: [], mudancas: [] }],
+            aerobico: [],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByRole("region", { name: /proposta de plano/i })).toHaveTextContent(/renomeada/i);
+    unmount();
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_plano",
+          descricao: "Plano",
+          args: { justificativa: "x", mudancas: ["domingo: Descanso → Livre"], semana: [], divisoes: [], aerobico: [] },
+        }}
+      />,
+    );
+    expect(screen.getByRole("list", { name: /mudanças/i })).toHaveTextContent("domingo: Descanso → Livre");
+  });
+});
