@@ -362,8 +362,13 @@ def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = 
     faltam = {m: round(saldo["faltam"][m]) for m in ("kcal", "proteina_g")}
     avaliados = []
     for prato in pratos:
-        if not prato.itens:
-            raise ErroFerramenta(f"o prato '{prato.nome}' veio sem alimentos.")
+        # Os mesmos limites do registro de refeição: uma estimativa absurda não pode "caber" no dia.
+        if not 1 <= len(prato.nome.strip()) <= 120:
+            raise ErroFerramenta("cada prato precisa de um nome de até 120 caracteres.")
+        if not 1 <= len(prato.itens) <= 30:
+            raise ErroFerramenta(f"o prato '{prato.nome}' precisa de 1 a 30 alimentos.")
+        if any(not 0 < i.gramas <= 2000 for i in prato.itens):
+            raise ErroFerramenta(f"no prato '{prato.nome}', cada alimento precisa ter entre 1 e 2000 g.")
         try:
             itens = itens_da_taco(db, [(i.alimento_id, i.gramas) for i in prato.itens])
         except AlimentoInexistente as e:
@@ -371,15 +376,16 @@ def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = 
                 f"alimento_id {e.args[0]} não existe na TACO (prato '{prato.nome}'). "
                 "Use buscar_alimento_taco."
             ) from None
-        totais = {m: round(sum(i[m] for i in itens)) for m in MACROS}
+        brutos = {m: sum(i[m] for i in itens) for m in MACROS}
+        totais = {m: round(v) for m, v in brutos.items()}
         avaliados.append(
             {
                 "nome": prato.nome,
                 **totais,
                 "itens": [f"{i['nome']} · {i['gramas']:g} g" for i in itens],
                 "cabe": totais["kcal"] <= faltam["kcal"],
-                "proteina_por_100_kcal": round(100 * totais["proteina_g"] / totais["kcal"], 1)
-                if totais["kcal"]
+                "proteina_por_100_kcal": round(100 * brutos["proteina_g"] / brutos["kcal"], 1)
+                if brutos["kcal"]
                 else 0,
             }
         )

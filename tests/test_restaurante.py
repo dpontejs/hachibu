@@ -60,3 +60,20 @@ def test_alimento_fora_da_taco(tools):
 @pytest.mark.parametrize("pratos", [[], [SALMAO] * 11])
 def test_quantidade_de_pratos(tools, pratos):
     assert tools["avaliar_pratos"].invoke({"pratos": pratos}).startswith("erro")
+
+
+@pytest.mark.parametrize("gramas", [-150, 0, 2001])
+def test_gramas_fora_do_limite(tools, gramas):
+    prato = {"nome": "X", "itens": [{"alimento_id": 3, "gramas": gramas}]}
+    assert tools["avaliar_pratos"].invoke({"pratos": [prato]}).startswith("erro")
+
+
+@pytest.mark.parametrize("itens", [[], [{"alimento_id": 3, "gramas": 10}] * 31])
+def test_itens_por_prato(tools, itens):
+    assert tools["avaliar_pratos"].invoke({"pratos": [{"nome": "X", "itens": itens}]}).startswith("erro")
+
+
+@pytest.mark.parametrize("nome", ["  ", "x" * 121])
+def test_nome_do_prato(tools, nome):
+    prato = {**SALMAO, "nome": nome}
+    assert tools["avaliar_pratos"].invoke({"pratos": [prato]}).startswith("erro")
