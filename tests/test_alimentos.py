@@ -90,3 +90,26 @@ def test_csv_da_taco_e_versionado():
 
     ignorado = subprocess.run(["git", "check-ignore", "-q", str(TACO_CSV)], cwd=TACO_CSV.parent)
     assert ignorado.returncode == 1
+
+
+def test_complementos_entram_tambem_num_banco_que_ja_tem_a_taco(tmp_path):
+    """A TACO não analisou o leite líquido nem tem whey: a tabela complementar entra mesmo no banco de
+    produção, que já foi carregado antes."""
+    from hachibu.alimentos import carregar_extras
+
+    conn = connect(str(tmp_path / "t.db"))
+    migrate(conn)
+    carregar_taco(conn)
+    assert carregar_extras(conn) == 3
+    assert carregar_extras(conn) == 0
+    nomes = [r["nome"] for r in conn.execute("SELECT nome FROM foods WHERE id > 10000 ORDER BY id")]
+    assert nomes[0] == "Leite, de vaca, desnatado, líquido (UHT)"
+    r = conn.execute("SELECT kcal, proteina_g FROM foods WHERE id = 10001").fetchone()
+    assert (r["kcal"], r["proteina_g"]) == (34.15, 3.38)
+
+
+def test_busca_acha_o_leite_liquido_e_o_whey(make_user):
+    c = make_user()
+    nomes = [a["nome"] for a in c.get("/api/alimentos", params={"q": "leite desnatado"}).json()]
+    assert "Leite, de vaca, desnatado, líquido (UHT)" in nomes
+    assert c.get("/api/alimentos", params={"q": "whey"}).json()[0]["nome"].startswith("Whey protein")

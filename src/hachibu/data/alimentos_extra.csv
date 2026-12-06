@@ -1,0 +1,4 @@
+id,nome,categoria,kcal,proteina_g,carbo_g,gordura_g,fibra_g,fonte
+10001,"Leite, de vaca, desnatado, líquido (UHT)",Leite e derivados,34.15,3.38,4.98,0.08,0.0,"IBGE, Tabela de Composição Nutricional dos Alimentos Consumidos no Brasil (POF 2008-2009): a TACO não analisou o leite líquido"
+10002,"Leite, de vaca, integral, líquido (UHT)",Leite e derivados,60.02,3.22,4.52,3.25,0.0,"IBGE, Tabela de Composição Nutricional dos Alimentos Consumidos no Brasil (POF 2008-2009): a TACO não analisou o leite líquido"
+10003,"Whey protein, concentrado (média)",Leite e derivados,414.0,80.0,8.0,7.0,0.0,"Composição média da proteína concentrada do soro do leite (WPC 80) em literatura acadêmica; varia por marca"

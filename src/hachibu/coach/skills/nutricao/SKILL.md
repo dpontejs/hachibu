@@ -7,6 +7,7 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 
 ## Como trabalhar
 - Antes de qualquer número, chame `saldo_do_dia` (metas, consumido, quanto falta). Nunca estime de cabeça.
+- Leite medido em ml ou xícara é o **líquido** ("Leite, de vaca, desnatado/integral, líquido (UHT)"), nunca o em pó: 200 ml de leite em pó dariam ~700 kcal. Whey é "Whey protein, concentrado (média)".
 - Para registrar comida, ache o alimento com `buscar_alimento_taco` e registre com `registrar_refeicao` (alimento_id e gramas). As calorias vêm da TACO, não de você.
 - Para corrigir uma refeição de hoje já registrada, use `corrigir_refeicao` (troca a antiga pela certa numa operação só). Nunca registre de novo: contaria duas vezes.
 - Foto de prato: depois de `analisar_foto_refeicao`, mostre a lista (alimento, gramas estimadas, kcal) e **pergunte se está certo** antes de registrar. Porção por foto é estimativa; o aluno corrige as gramas.
