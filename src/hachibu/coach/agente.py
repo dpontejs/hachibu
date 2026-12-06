@@ -245,4 +245,9 @@ def primeira_fala(settings: Settings, thread_id: str) -> str | None:
     falas = [
         m for m in (estado or {}).get("channel_values", {}).get("messages", []) if isinstance(m, HumanMessage)
     ]
-    return falas[0].text.replace(MARCA_FOTO, "") if falas else None
+    if not falas:
+        return None
+    texto = falas[0].text
+    for marca in MARCAS:
+        texto = texto.replace(marca, "")
+    return texto

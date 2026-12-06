@@ -40,6 +40,8 @@ def validar_foto(conteudo: bytes, mime: str) -> None:
         raise ValueError("formato não suportado (use foto JPEG, PNG, WEBP ou HEIC, ou PDF)")
     if len(conteudo) > TAMANHO_MAXIMO:
         raise ValueError("arquivo maior que 5 MB")
+    if mime == "application/pdf" and not conteudo.startswith(b"%PDF-"):
+        raise ValueError("o arquivo não é um PDF válido")
 
 
 def analisar_foto(modelo, conteudo: bytes, mime: str) -> list[ItemFoto]:
@@ -107,4 +109,11 @@ def transcrever_documento(modelo, conteudo: bytes, mime: str) -> str:
             ),
         ]
     )
-    return resposta.text[:LIMITE_TRANSCRICAO]
+    texto = resposta.text
+    if len(texto) > LIMITE_TRANSCRICAO:
+        # Cortar em silêncio faria o coach importar meia dieta como se fosse inteira.
+        return (
+            texto[:LIMITE_TRANSCRICAO]
+            + "\n[transcrição cortada aqui: peça ao aluno o restante ou menos páginas]"
+        )
+    return texto

@@ -208,6 +208,8 @@ function Conversas({
 interface Envio {
   texto: string;
   previa: string | null;
+  /** Nome do PDF anexado (não tem prévia de imagem). */
+  pdf?: string | null;
 }
 
 /** O que foi enviado, para devolver à caixa se o coach não chegar a responder. */
@@ -530,7 +532,7 @@ export default function Coach({
     if (!mensagem || ocupado || bloqueado || listando || aguardando) return;
     const fotoEnviada = foto;
     const previaEnviada = previa;
-    setEnvio({ texto: mensagem, previa: previaEnviada });
+    setEnvio({ texto: mensagem, previa: previaEnviada, pdf: ehPdf(foto) ? foto!.name : null });
     setErro(null);
     setDicaCamera(false);
     if (!sugestao) setTexto("");
@@ -853,6 +855,7 @@ export default function Coach({
             <div className="msg msg--usuario">
               <div className="msg__balao">
                 {envio.previa && <img className="msg__foto" src={envio.previa} alt="Foto enviada" />}
+                {envio.pdf && <span className="msg__selo px">PDF: {envio.pdf}</span>}
                 <Texto texto={envio.texto} />
               </div>
             </div>
