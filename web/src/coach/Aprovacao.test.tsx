@@ -38,3 +38,31 @@ describe("Aprovação do cardápio", () => {
     expect(screen.getByText("Dois dias para variar.")).toBeInTheDocument();
   });
 });
+
+describe("Aprovação do treino de hoje", () => {
+  it("mostra o treino ajustado, a divisão que ele substitui e a duração", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_treino_do_dia",
+          descricao: "Treino de hoje",
+          args: {
+            justificativa: "Só 30 min hoje.",
+            nome: "Inferior A curto",
+            base: "Inferior A",
+            minutos: 25,
+            itens: ["Agachamento livre com barra · 3 × 8–12", "Stiff com barra · 2 × 8–12"],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /treino de hoje/i });
+    expect(card).toHaveTextContent("Inferior A curto");
+    expect(card).toHaveTextContent(/~25 min/);
+    expect(card).toHaveTextContent(/no lugar do Inferior A/i);
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(card).toHaveTextContent(/o plano não muda/i);
+  });
+});

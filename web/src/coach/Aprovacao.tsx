@@ -101,6 +101,10 @@ export default function Aprovacao({
   const ajuste = pendente.ferramenta === "ajustar_metas";
   const plano = pendente.ferramenta === "propor_plano";
   const cardapio = pendente.ferramenta === "propor_cardapio";
+  const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
+  const itensTreino = Array.isArray(pendente.args.itens)
+    ? pendente.args.itens.filter((i): i is string => typeof i === "string")
+    : [];
   const modelos = Array.isArray(pendente.args.modelos) ? (pendente.args.modelos as ModeloResumo[]) : [];
   const metaCardapio = pendente.args.meta as { kcal?: number; proteina_g?: number } | undefined;
   const mudancas = Array.isArray(pendente.args.mudancas)
@@ -137,7 +141,9 @@ export default function Aprovacao({
               ? "PROPOSTA DE PLANO"
               : cardapio
                 ? "PROPOSTA DE CARDÁPIO"
-                : "PEDIDO DO COACH"}
+                : treinoDoDia
+                  ? "TREINO DE HOJE"
+                  : "PEDIDO DO COACH"}
         </h3>
       </header>
 
@@ -184,6 +190,25 @@ export default function Aprovacao({
         </>
       ) : plano && semana.length > 0 ? (
         <Semana dias={semana} />
+      ) : treinoDoDia && itensTreino.length > 0 ? (
+        <div className="aprovacao__semana">
+          <section className="aprovacao__dia">
+            <h4>
+              {String(pendente.args.nome ?? "")}{" "}
+              {numero(pendente.args.minutos) !== null && (
+                <span className="vt mudo">~{numero(pendente.args.minutos)} min</span>
+              )}
+            </h4>
+            <ul>
+              {itensTreino.map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+            </ul>
+          </section>
+          <p className="mudo aprovacao__meta">
+            Só hoje, no lugar do {String(pendente.args.base ?? "treino da fila")}. O plano não muda.
+          </p>
+        </div>
       ) : cardapio && modelos.length > 0 ? (
         <>
           {metaCardapio?.kcal !== undefined && (

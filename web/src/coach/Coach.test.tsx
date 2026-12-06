@@ -910,6 +910,29 @@ describe("Coach", () => {
     expect(sessionStorage.getItem(CHAVE_THREAD)).toBeNull();
   });
 
+  it("aprovar o treino de hoje avisa a tela Treino (a sessão foi aberta)", async () => {
+    sessionStorage.setItem(CHAVE_THREAD, "t-d");
+    const pendente = {
+      ferramenta: "propor_treino_do_dia",
+      args: { justificativa: "x", nome: "Inferior A curto", base: "Inferior A", minutos: 25, itens: ["Agachamento · 3 × 8–12"] },
+      descricao: "Treino",
+    };
+    mockFetch((u, init) => {
+      if (u === "/api/coach/t-d") return json({ thread_id: "t-d", mensagens: [], pendente });
+      if (u === "/api/coach/t-d/decisao" && init?.method === "POST")
+        return json({ thread_id: "t-d", mensagens: [{ papel: "coach", texto: "Aberto.", ferramentas: [] }], pendente: null });
+    });
+    const avisado = vi.fn();
+    window.addEventListener(EVENTO_REGISTRO, avisado);
+    const user = userEvent.setup();
+    renderCoach();
+    const card = await screen.findByRole("region", { name: /treino de hoje/i });
+    await user.click(within(card).getByRole("button", { name: /^aprovar$/i }));
+    await screen.findByText("Aberto.");
+    expect(avisado).toHaveBeenCalled();
+    window.removeEventListener(EVENTO_REGISTRO, avisado);
+  });
+
   it("aprovar um cardápio avisa a aba Cardápio", async () => {
     sessionStorage.setItem(CHAVE_THREAD, "t-c");
     const pendente = {
