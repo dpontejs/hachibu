@@ -19,7 +19,8 @@ export const MENSAGEM_FOTO = "Registra essa refeição";
 /** Mensagem padrão quando o anexo é um PDF (a dieta do nutricionista, em geral). */
 export const MENSAGEM_DOCUMENTO = "Segue a minha dieta";
 const ehPdf = (f: File | null) => f?.type === "application/pdf";
-const LIMITE_TEXTO = 2000;
+// O mesmo limite do servidor: cabe uma dieta inteira colada.
+const LIMITE_TEXTO = 8000;
 const LIMITE_FOTO = 5 * 1024 * 1024;
 const LADO_MAX_FOTO = 1600;
 
@@ -951,6 +952,18 @@ export default function Coach({
             value={texto}
             disabled={bloqueado || decidindo}
             onChange={(e) => setTexto(e.target.value)}
+            onPaste={(e) => {
+              // O navegador corta em silêncio o que passar do limite: avisa, para não sumir metade da dieta.
+              const alvo = e.currentTarget;
+              // A caixa guarda cada quebra de linha como "\n": um "\r\n" copiado do Windows conta como um.
+              const colado = e.clipboardData.getData("text").replace(/\r\n?/g, "\n").length;
+              const fica = alvo.value.length - (alvo.selectionEnd - alvo.selectionStart);
+              if (fica + colado > LIMITE_TEXTO)
+                setErro(
+                  `O texto colado passa de ${LIMITE_TEXTO.toLocaleString("pt-BR")} caracteres e foi cortado. ` +
+                    "Mande o resto numa segunda mensagem ou anexe o PDF.",
+                );
+            }}
             onKeyDown={aoTeclar}
           />
           <button type="submit" className="compositor__enviar" aria-label="Enviar" disabled={!podeEnviar}>

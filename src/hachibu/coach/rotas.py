@@ -30,6 +30,9 @@ from hachibu.coach.foto import TAMANHO_MAXIMO, validar_foto
 from hachibu.db import Db, connect
 from hachibu.diario import hoje
 
+# Cabe uma dieta inteira colada (o mesmo teto da transcrição de documentos).
+LIMITE_MENSAGEM = 8000
+
 router = APIRouter(prefix="/api/coach")
 log = logging.getLogger("hachibu.coach")
 BATIDA_S = 15  # comentário SSE de tempos em tempos: proxies e o iOS não derrubam a conexão parada
@@ -214,10 +217,17 @@ async def conversar(
     request: Request,
     user_id: UserId,
     db: Db,
-    mensagem: Annotated[str, Form(min_length=1, max_length=2000)],
+    # Sem max_length aqui: o navegador manda cada quebra de linha como \r\n, e o limite precisa contar o que o
+    # aluno vê na caixa. A contagem é feita abaixo, depois de normalizar.
+    mensagem: Annotated[str, Form(min_length=1)],
     thread_id: Annotated[str | None, Form(max_length=64)] = None,
     foto: UploadFile | None = None,
 ) -> dict:
+    mensagem = mensagem.replace("\r\n", "\n")
+    if not mensagem.strip():
+        raise HTTPException(422, "Mensagem vazia.")
+    if len(mensagem) > LIMITE_MENSAGEM:
+        raise HTTPException(422, f"Mensagem com mais de {LIMITE_MENSAGEM:,} caracteres.".replace(",", "."))
     _modelo(request)
     nova = True
     if thread_id:
