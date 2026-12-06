@@ -347,17 +347,12 @@ def criar_tools(
         por categoria, com o que o aluno já marcou como comprado. Não muda nada."""
         return rodar(f.ler_lista_compras, agora(), fuso=fuso)
 
-    @tool
-    def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
-        """Propõe o cardápio da semana para o aluno aprovar. Monte 1 a 3 dias-modelo (ex.: A, B, Fim de
-        semana), cada um com as refeições e os alimentos da TACO em gramas, e diga em `semana` qual
-        dia-modelo vale em cada dia (7 nomes, segunda a domingo). Cada dia-modelo precisa fechar a meta de
-        kcal (±10%) e ter pelo menos 90% da proteína; alimento que contraria uma restrição é recusado.
-        versao_base: a versão de ler_cardapio (vazio se ele ainda não tem cardápio). Só grava depois da
-        aprovação."""
+    def _propor_cardapio(
+        ferramenta: str, cardapio: CardapioIn, justificativa: str, versao_base, origem
+    ) -> str:
         db = connect(db_path)
         try:
-            card = f.validar_cardapio(db, user_id, cardapio, versao_base)
+            card = f.validar_cardapio(db, user_id, cardapio, versao_base, origem)
         except f.ErroFerramenta as e:
             return (
                 f"erro: {e} (se o aluno já tinha aprovado esta proposta, nada foi gravado: "
@@ -370,7 +365,7 @@ def criar_tools(
             db.close()
         decisao = interrupt(
             {
-                "ferramenta": "propor_cardapio",
+                "ferramenta": ferramenta,
                 "args": {"justificativa": justificativa, **card},
                 "descricao": (
                     f"Cardápio da semana com {len(card['modelos'])} dia(s)-modelo. Motivo: {justificativa}"
@@ -380,7 +375,29 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_cardapio, cardapio, versao_base)
+        return aplicado(f.aplicar_cardapio, cardapio, versao_base, origem)
+
+    @tool
+    def propor_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
+        """Propõe o cardápio da semana para o aluno aprovar. Monte 1 a 3 dias-modelo (ex.: A, B, Fim de
+        semana), cada um com as refeições e os alimentos da TACO em gramas, e diga em `semana` qual
+        dia-modelo vale em cada dia (7 nomes, segunda a domingo). Cada dia-modelo precisa fechar a meta de
+        kcal (±10%) e ter pelo menos 90% da proteína; alimento que contraria uma restrição é recusado.
+        Exceção: se o cardápio atual é do profissional (origem em ler_cardapio), a mudança que o aluno pedir
+        continua dele, sem essa trava. versao_base: a versão de ler_cardapio (vazio se ele ainda não tem
+        cardápio). Só grava depois da aprovação."""
+        return _propor_cardapio("propor_cardapio", cardapio, justificativa, versao_base, None)
+
+    @tool
+    def importar_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
+        """Transforma em cardápio a dieta que o ALUNO trouxe (de nutricionista ou outro profissional), em
+        texto ou foto. Copie a dieta como está: mesmas refeições, alimentos casados com a TACO
+        (buscar_alimento_taco) e as quantidades em gramas (converta medidas caseiras e diga quais
+        estimou). Substituições ("ou 2 fatias de pão integral") vão em `obs` da refeição; o item é a
+        primeira opção. Dias diferentes viram dias-modelo. Não ajuste nada para a meta: a prescrição
+        vale como está; restrições contrariadas aparecem como aviso no card. versao_base: a de
+        ler_cardapio. Só grava depois da aprovação."""
+        return _propor_cardapio("importar_cardapio", cardapio, justificativa, versao_base, "profissional")
 
     @tool
     def analisar_foto_refeicao() -> str:
@@ -422,6 +439,7 @@ def criar_tools(
         ler_cardapio,
         ler_lista_compras,
         propor_cardapio,
+        importar_cardapio,
         registrar_corrida,
         registrar_cardio,
         registrar_atividade,

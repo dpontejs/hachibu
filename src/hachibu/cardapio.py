@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from hachibu.alimentos import normalizar
 from hachibu.auth import UserId
@@ -35,6 +35,16 @@ class RefeicaoCardapio(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: Nome = Field(description="ex.: Café, Almoço, Lanche, Jantar")
     itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+    obs: str | None = Field(
+        default=None,
+        max_length=300,
+        description="substituições ou orientações (ex.: ou 2 fatias de pão integral)",
+    )
+
+    @field_validator("obs")
+    @classmethod
+    def _obs_limpa(cls, v: str | None) -> str | None:
+        return " ".join(v.split()) or None if v else None
 
 
 class DiaModelo(BaseModel):
@@ -117,6 +127,7 @@ def resumir(db, cardapio: CardapioIn) -> list[dict]:
                 {
                     "nome": r.nome,
                     "itens": [f"{alimentos[i.alimento_id]['nome']} · {_gramas(i.gramas)} g" for i in r.itens],
+                    "obs": r.obs,
                 }
             )
         blocos.append(
@@ -177,7 +188,7 @@ def viola_restricao(nome_alimento: str, restricao: str) -> bool:
 
 
 def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, restricoes: list[str]):
-    """Devolve (resumo, lista de problemas em português). Lista vazia = cardápio dentro das regras."""
+    """Devolve (resumo, problemas de meta, alimentos que contrariam restrições), em português."""
     resumo = resumir(db, cardapio)
     erros = []
     for bloco in resumo:
@@ -190,11 +201,17 @@ def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, 
                 f"({round(meta_proteina)} g)"
             )
     nomes = {a["nome"] for a in _alimentos(db, cardapio).values()}
-    for alimento in sorted(nomes):
-        for r in restricoes:
-            if viola_restricao(alimento, r):
-                erros.append(f"{alimento} contraria a restrição do aluno: {r}")
-    return resumo, erros
+    contrarias = [
+        f"{alimento} contraria a restrição do aluno: {r}"
+        for alimento in sorted(nomes)
+        for r in restricoes
+        if viola_restricao(alimento, r)
+    ]
+    # As substituições também: "ou 100 g de camarão" para quem não come camarão.
+    obs = sorted({r.obs for m in cardapio.modelos for r in m.refeicoes if r.obs})
+    contrarias += [f'substituição "{o}" contraria a restrição do aluno: {r}' for o in obs for r in restricoes
+                   if viola_restricao(o, r)]  # fmt: skip
+    return resumo, erros, contrarias
 
 
 # ---------- versões ----------
@@ -202,16 +219,15 @@ def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, 
 
 def ativo(db, user_id: int) -> tuple[dict, CardapioIn] | None:
     row = db.execute(
-        "SELECT versao, dados, criado_em FROM cardapios WHERE user_id = ? AND ativo = 1", (user_id,)
+        "SELECT versao, dados, criado_em, origem FROM cardapios WHERE user_id = ? AND ativo = 1", (user_id,)
     ).fetchone()
     if row is None:
         return None
-    return {"versao": row["versao"], "criado_em": row["criado_em"]}, CardapioIn.model_validate_json(
-        row["dados"]
-    )
+    meta = {"versao": row["versao"], "criado_em": row["criado_em"], "origem": row["origem"]}
+    return meta, CardapioIn.model_validate_json(row["dados"])
 
 
-def gravar(db, user_id: int, cardapio: CardapioIn, versao_base: int | None) -> int:
+def gravar(db, user_id: int, cardapio: CardapioIn, versao_base: int | None, origem: str = "coach") -> int:
     """Grava uma versão nova e a torna ativa. A versão de partida é conferida dentro da transação: duas
     aprovações ao mesmo tempo sobre a mesma base não gravam as duas (a segunda desfaria a primeira)."""
     db.execute("BEGIN IMMEDIATE")
@@ -227,8 +243,9 @@ def gravar(db, user_id: int, cardapio: CardapioIn, versao_base: int | None) -> i
         versao = (ultima or 0) + 1
         db.execute("UPDATE cardapios SET ativo = 0 WHERE user_id = ?", (user_id,))
         db.execute(
-            "INSERT INTO cardapios (user_id, versao, dados, criado_em, ativo) VALUES (?, ?, ?, ?, 1)",
-            (user_id, versao, cardapio.model_dump_json(), datetime.now(UTC).isoformat()),
+            "INSERT INTO cardapios (user_id, versao, dados, criado_em, ativo, origem) "
+            "VALUES (?, ?, ?, ?, 1, ?)",
+            (user_id, versao, cardapio.model_dump_json(), datetime.now(UTC).isoformat(), origem),
         )
         db.execute("COMMIT")
     except BaseException:

@@ -1,11 +1,46 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
-import { api, type ArgsAjusteMetas, type Metas, type PendenciaCoach } from "../api";
+import {
+  api,
+  type ArgsAjusteMetas,
+  type Metas,
+  type PendenciaCoach,
+} from "../api";
 
-const LINHAS: { campo: keyof Omit<ArgsAjusteMetas, "justificativa">; rotulo: string; nome: string; unidade: string; cor: string }[] = [
-  { campo: "kcal", rotulo: "KCAL", nome: "kcal", unidade: "", cor: "var(--acento)" },
-  { campo: "proteina_g", rotulo: "PROT", nome: "proteína", unidade: "g", cor: "var(--prot)" },
-  { campo: "carbo_g", rotulo: "CARB", nome: "carbo", unidade: "g", cor: "var(--carb)" },
-  { campo: "gordura_g", rotulo: "GORD", nome: "gordura", unidade: "g", cor: "var(--gord)" },
+const LINHAS: {
+  campo: keyof Omit<ArgsAjusteMetas, "justificativa">;
+  rotulo: string;
+  nome: string;
+  unidade: string;
+  cor: string;
+}[] = [
+  {
+    campo: "kcal",
+    rotulo: "KCAL",
+    nome: "kcal",
+    unidade: "",
+    cor: "var(--acento)",
+  },
+  {
+    campo: "proteina_g",
+    rotulo: "PROT",
+    nome: "proteína",
+    unidade: "g",
+    cor: "var(--prot)",
+  },
+  {
+    campo: "carbo_g",
+    rotulo: "CARB",
+    nome: "carbo",
+    unidade: "g",
+    cor: "var(--carb)",
+  },
+  {
+    campo: "gordura_g",
+    rotulo: "GORD",
+    nome: "gordura",
+    unidade: "g",
+    cor: "var(--gord)",
+  },
 ];
 
 interface DiaResumo {
@@ -22,9 +57,15 @@ function Semana({ dias }: { dias: DiaResumo[] }) {
   return (
     <div className="aprovacao__semana">
       {dias.map((d) => (
-        <section key={d.dia} role="group" aria-label={d.dia} className="aprovacao__dia">
+        <section
+          key={d.dia}
+          role="group"
+          aria-label={d.dia}
+          className="aprovacao__dia"
+        >
           <h4>
-            <span className="px">{d.dia.slice(0, 3).toUpperCase()}</span> {d.nome}
+            <span className="px">{d.dia.slice(0, 3).toUpperCase()}</span>{" "}
+            {d.nome}
           </h4>
           {(d.itens.length > 0 || d.corrida || d.cardio || d.atividade) && (
             <ul>
@@ -33,7 +74,9 @@ function Semana({ dias }: { dias: DiaResumo[] }) {
               ))}
               {d.corrida && <li className="aprovacao__corrida">{d.corrida}</li>}
               {d.cardio && <li className="aprovacao__corrida">{d.cardio}</li>}
-              {d.atividade && <li className="aprovacao__corrida">{d.atividade}</li>}
+              {d.atividade && (
+                <li className="aprovacao__corrida">{d.atividade}</li>
+              )}
             </ul>
           )}
         </section>
@@ -47,7 +90,7 @@ interface ModeloResumo {
   dias: string[];
   kcal: number;
   proteina_g: number;
-  refeicoes: { nome: string; itens: string[] }[];
+  refeicoes: { nome: string; itens: string[]; obs?: string | null }[];
 }
 
 const milhar = (n: number) => new Intl.NumberFormat("pt-BR").format(n);
@@ -57,9 +100,15 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
   return (
     <div className="aprovacao__semana">
       {modelos.map((m) => (
-        <section key={m.nome} role="group" aria-label={`dia ${m.nome}`} className="aprovacao__dia">
+        <section
+          key={m.nome}
+          role="group"
+          aria-label={`dia ${m.nome}`}
+          className="aprovacao__dia"
+        >
           <h4>
-            <span className="px">DIA {m.nome.toUpperCase()}</span> {m.dias.map((d) => d.slice(0, 3)).join(", ")}
+            <span className="px">DIA {m.nome.toUpperCase()}</span>{" "}
+            {m.dias.map((d) => d.slice(0, 3)).join(", ")}
           </h4>
           <p className="aprovacao__totais vt">
             {milhar(m.kcal)} kcal · {m.proteina_g} g prot
@@ -68,6 +117,7 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
             {m.refeicoes.map((r, i) => (
               <li key={i}>
                 <strong>{r.nome}:</strong> {r.itens.join(" · ")}
+                {r.obs && <span className="mudo"> ({r.obs})</span>}
               </li>
             ))}
           </ul>
@@ -100,17 +150,29 @@ export default function Aprovacao({
   const [motivo, setMotivo] = useState("");
   const ajuste = pendente.ferramenta === "ajustar_metas";
   const plano = pendente.ferramenta === "propor_plano";
-  const cardapio = pendente.ferramenta === "propor_cardapio";
+  const importado = pendente.ferramenta === "importar_cardapio";
+  const alteraDieta =
+    pendente.ferramenta === "propor_cardapio" &&
+    pendente.args.origem === "profissional";
+  const cardapio = pendente.ferramenta === "propor_cardapio" || importado;
+  const avisos = Array.isArray(pendente.args.avisos)
+    ? pendente.args.avisos.filter((a): a is string => typeof a === "string")
+    : [];
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
   const itensTreino = Array.isArray(pendente.args.itens)
     ? pendente.args.itens.filter((i): i is string => typeof i === "string")
     : [];
-  const modelos = Array.isArray(pendente.args.modelos) ? (pendente.args.modelos as ModeloResumo[]) : [];
-  const metaCardapio = pendente.args.meta as { kcal?: number; proteina_g?: number } | undefined;
+  const modelos = Array.isArray(pendente.args.modelos)
+    ? (pendente.args.modelos as ModeloResumo[])
+    : [];
+  const metaCardapio = pendente.args.meta as
+    { kcal?: number; proteina_g?: number } | undefined;
   const mudancas = Array.isArray(pendente.args.mudancas)
     ? pendente.args.mudancas.filter((m): m is string => typeof m === "string")
     : [];
-  const semana = Array.isArray(pendente.args.semana) ? (pendente.args.semana as DiaResumo[]) : [];
+  const semana = Array.isArray(pendente.args.semana)
+    ? (pendente.args.semana as DiaResumo[])
+    : [];
 
   useEffect(() => {
     if (!ajuste) return;
@@ -127,8 +189,11 @@ export default function Aprovacao({
   }, [ajuste]);
 
   const args = pendente.args;
-  const justificativa = typeof args.justificativa === "string" ? args.justificativa : null;
-  const linhas = ajuste ? LINHAS.filter((l) => numero(args[l.campo]) !== null) : [];
+  const justificativa =
+    typeof args.justificativa === "string" ? args.justificativa : null;
+  const linhas = ajuste
+    ? LINHAS.filter((l) => numero(args[l.campo]) !== null)
+    : [];
 
   return (
     <section className="aprovacao" role="region" aria-labelledby={titulo}>
@@ -139,11 +204,15 @@ export default function Aprovacao({
             ? "PEDIDO DE AJUSTE"
             : plano
               ? "PROPOSTA DE PLANO"
-              : cardapio
-                ? "PROPOSTA DE CARDÁPIO"
-                : treinoDoDia
-                  ? "TREINO DE HOJE"
-                  : "PEDIDO DO COACH"}
+              : importado
+                ? "DIETA DO PROFISSIONAL"
+                : alteraDieta
+                  ? "ALTERAÇÃO NA DIETA DO PROFISSIONAL"
+                  : cardapio
+                    ? "PROPOSTA DE CARDÁPIO"
+                    : treinoDoDia
+                      ? "TREINO DE HOJE"
+                      : "PEDIDO DO COACH"}
         </h3>
       </header>
 
@@ -154,20 +223,34 @@ export default function Aprovacao({
             const atual = metas ? numero(metas[l.campo]) : null;
             const delta = atual !== null ? Math.round(nova - atual) : null;
             return (
-              <div key={l.campo} className="aprovacao__linha" style={{ "--c": l.cor } as CSSProperties}>
+              <div
+                key={l.campo}
+                className="aprovacao__linha"
+                style={{ "--c": l.cor } as CSSProperties}
+              >
                 <dt className="px aprovacao__rotulo">{l.rotulo}</dt>
-                <dd className="vt aprovacao__atual" aria-label={`${l.nome} atual`}>
+                <dd
+                  className="vt aprovacao__atual"
+                  aria-label={`${l.nome} atual`}
+                >
                   {atual !== null ? `${Math.round(atual)}${l.unidade}` : "…"}
                 </dd>
                 <dd className="px aprovacao__seta" aria-hidden="true">
                   &gt;
                 </dd>
-                <dd className="vt aprovacao__nova" aria-label={`${l.nome} proposta`}>
+                <dd
+                  className="vt aprovacao__nova"
+                  aria-label={`${l.nome} proposta`}
+                >
                   {Math.round(nova)}
                   {l.unidade}
                 </dd>
                 <dd className="vt aprovacao__delta" aria-hidden="true">
-                  {delta === null || delta === 0 ? "" : delta > 0 ? `+${delta}` : `−${Math.abs(delta)}`}
+                  {delta === null || delta === 0
+                    ? ""
+                    : delta > 0
+                      ? `+${delta}`
+                      : `−${Math.abs(delta)}`}
                 </dd>
               </div>
             );
@@ -196,7 +279,9 @@ export default function Aprovacao({
             <h4>
               {String(pendente.args.nome ?? "")}{" "}
               {numero(pendente.args.minutos) !== null && (
-                <span className="vt mudo">~{numero(pendente.args.minutos)} min</span>
+                <span className="vt mudo">
+                  ~{numero(pendente.args.minutos)} min
+                </span>
               )}
             </h4>
             <ul>
@@ -206,15 +291,38 @@ export default function Aprovacao({
             </ul>
           </section>
           <p className="mudo aprovacao__meta">
-            Só hoje, no lugar do {String(pendente.args.base ?? "treino da fila")}. O plano não muda.
+            Só hoje, no lugar do{" "}
+            {String(pendente.args.base ?? "treino da fila")}. O plano não muda.
           </p>
         </div>
       ) : cardapio && modelos.length > 0 ? (
         <>
+          {importado && (
+            <p className="mudo aprovacao__meta">
+              Vale como foi prescrita: sem a trava da meta do app.
+            </p>
+          )}
+          {alteraDieta && (
+            <p className="mudo aprovacao__meta">
+              A mudança é sua, sobre a dieta do profissional (sem a trava da
+              meta).
+            </p>
+          )}
           {metaCardapio?.kcal !== undefined && (
             <p className="mudo aprovacao__meta">
-              Meta: {milhar(metaCardapio.kcal)} kcal · {metaCardapio.proteina_g} g de proteína
+              Meta do app: {milhar(metaCardapio.kcal)} kcal ·{" "}
+              {metaCardapio.proteina_g} g de proteína
             </p>
+          )}
+          {avisos.length > 0 && (
+            <div className="treino__alerta" role="note">
+              <p>Atenção às suas restrições:</p>
+              <ul>
+                {avisos.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            </div>
           )}
           <Modelos modelos={modelos} />
         </>
@@ -222,7 +330,9 @@ export default function Aprovacao({
         <p className="aprovacao__descricao">{pendente.descricao}</p>
       )}
 
-      {justificativa && <blockquote className="aprovacao__porque">{justificativa}</blockquote>}
+      {justificativa && (
+        <blockquote className="aprovacao__porque">{justificativa}</blockquote>
+      )}
 
       {recusando ? (
         <div className="aprovacao__recusa">
@@ -240,7 +350,12 @@ export default function Aprovacao({
             />
           </label>
           <div className="aprovacao__botoes">
-            <button type="button" className="botao-fantasma" onClick={() => setRecusando(false)} disabled={decidindo}>
+            <button
+              type="button"
+              className="botao-fantasma"
+              onClick={() => setRecusando(false)}
+              disabled={decidindo}
+            >
               Voltar
             </button>
             <button
@@ -255,10 +370,20 @@ export default function Aprovacao({
         </div>
       ) : (
         <div className="aprovacao__botoes">
-          <button type="button" className="botao-fantasma" onClick={() => setRecusando(true)} disabled={decidindo}>
+          <button
+            type="button"
+            className="botao-fantasma"
+            onClick={() => setRecusando(true)}
+            disabled={decidindo}
+          >
             Recusar
           </button>
-          <button type="button" className="botao" onClick={() => onDecidir(true)} disabled={decidindo}>
+          <button
+            type="button"
+            className="botao"
+            onClick={() => onDecidir(true)}
+            disabled={decidindo}
+          >
             {decidindo ? "Aplicando…" : "Aprovar"}
           </button>
         </div>

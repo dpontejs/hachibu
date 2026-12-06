@@ -71,6 +71,9 @@ export default function Cardapio() {
   return (
     <section className="cardapio" aria-label="Cardápio">
       {titulo}
+      {cardapio.origem === "profissional" && (
+        <p className="mudo cardapio__origem">Dieta do seu nutricionista, como foi prescrita.</p>
+      )}
       {aviso}
       <div className="cardapio__dias" role="group" aria-label="Dia da semana">
         {CURTOS.map((curto, i) => (
@@ -108,6 +111,7 @@ export default function Cardapio() {
                       <li key={j}>{item}</li>
                     ))}
                   </ul>
+                  {r.obs && <p className="mudo cardapio__obs">{r.obs}</p>}
                 </dd>
               </div>
             ))}

@@ -351,13 +351,15 @@ export interface DiaModeloResumo {
   proteina_g: number;
   carbo_g: number;
   gordura_g: number;
-  /** Cada item já em texto: "Arroz, tipo 1, cozido · 150 g". */
-  refeicoes: { nome: string; itens: string[] }[];
+  /** Cada item já em texto: "Arroz, tipo 1, cozido · 150 g". `obs`: substituições ou orientações. */
+  refeicoes: { nome: string; itens: string[]; obs?: string | null }[];
 }
 
 export interface Cardapio {
   versao: number;
   criado_em: string;
+  /** coach: montado pelo coach (dentro da meta); profissional: dieta trazida pelo aluno, como prescrita. */
+  origem?: "coach" | "profissional";
   modelos: DiaModeloResumo[];
   semana: { dia: string; modelo: string }[];
 }
