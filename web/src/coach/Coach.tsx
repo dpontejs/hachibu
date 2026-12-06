@@ -35,6 +35,8 @@ const FRASES: Record<string, string> = {
   registrar_agua: "Registrando a água…",
   ajustar_metas: "Preparando a proposta de meta…",
   analisar_foto_refeicao: "Olhando a foto do prato…",
+  avaliar_pratos: "Comparando os pratos com o seu dia…",
+  ler_documento_anexo: "Lendo o documento…",
   lembrar: "Anotando…",
   esquecer_gosto: "Atualizando suas preferências…",
   "skill:nutricao": "Consultando o guia de nutrição…",
