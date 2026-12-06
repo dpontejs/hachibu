@@ -90,7 +90,12 @@ interface ModeloResumo {
   dias: string[];
   kcal: number;
   proteina_g: number;
-  refeicoes: { nome: string; itens: string[]; obs?: string | null }[];
+  refeicoes: {
+    nome: string;
+    itens: string[];
+    obs?: string | null;
+    opcoes?: { nome: string; itens: string[]; kcal: number; proteina_g: number }[];
+  }[];
 }
 
 const milhar = (n: number) => new Intl.NumberFormat("pt-BR").format(n);
@@ -114,12 +119,25 @@ function Modelos({ modelos }: { modelos: ModeloResumo[] }) {
             {milhar(m.kcal)} kcal · {m.proteina_g} g prot
           </p>
           <ul>
-            {m.refeicoes.map((r, i) => (
-              <li key={i}>
-                <strong>{r.nome}:</strong> {r.itens.join(" · ")}
-                {r.obs && <span className="mudo"> ({r.obs})</span>}
-              </li>
-            ))}
+            {m.refeicoes.map((r, i) =>
+              (r.opcoes?.length ?? 0) > 1 ? (
+                <li key={i}>
+                  <strong>{r.nome}:</strong>
+                  <ul>
+                    {r.opcoes!.map((o, j) => (
+                      <li key={j}>
+                        {o.nome}: {o.itens.join(" · ")}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ) : (
+                <li key={i}>
+                  <strong>{r.nome}:</strong> {r.itens.join(" · ")}
+                  {r.obs && <span className="mudo"> ({r.obs})</span>}
+                </li>
+              ),
+            )}
           </ul>
         </section>
       ))}
@@ -238,6 +256,8 @@ export default function Aprovacao({
     : [];
   const metaCardapio = pendente.args.meta as
     { kcal?: number; proteina_g?: number } | undefined;
+  const metaNova = pendente.args.meta_nova as
+    { kcal: number; proteina_g: number } | null | undefined;
   const mudancas = Array.isArray(pendente.args.mudancas)
     ? pendente.args.mudancas.filter((m): m is string => typeof m === "string")
     : [];
@@ -393,15 +413,21 @@ export default function Aprovacao({
               meta).
             </p>
           )}
-          {metaCardapio?.kcal !== undefined && (
-            <p className="mudo aprovacao__meta">
-              Meta do app: {milhar(metaCardapio.kcal)} kcal ·{" "}
-              {metaCardapio.proteina_g} g de proteína
+          {metaNova ? (
+            <p className="aprovacao__meta">
+              A meta do app passa a ser a da dieta: {milhar(metaNova.kcal)} kcal · {metaNova.proteina_g} g de
+              proteína{metaCardapio?.kcal !== undefined && ` (hoje: ${milhar(metaCardapio.kcal)} kcal)`}.
             </p>
+          ) : (
+            metaCardapio?.kcal !== undefined && (
+              <p className="mudo aprovacao__meta">
+                Meta do app: {milhar(metaCardapio.kcal)} kcal · {metaCardapio.proteina_g} g de proteína
+              </p>
+            )
           )}
           {avisos.length > 0 && (
             <div className="treino__alerta" role="note">
-              <p>Atenção às suas restrições:</p>
+              <p>Confira antes de aprovar:</p>
               <ul>
                 {avisos.map((a, i) => (
                   <li key={i}>{a}</li>

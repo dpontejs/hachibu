@@ -3579,3 +3579,30 @@ input[type="number"] {
   font-size: 8px;
   color: var(--acento);
 }
+
+/* Opções de uma refeição (dieta com Opção 1, 2, 3…). */
+.escolha-opcao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.escolha-opcao__op {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  background: none;
+  color: var(--mudo);
+  font-size: 13px;
+  cursor: pointer;
+}
+.escolha-opcao__op--on {
+  border-color: var(--acento);
+  color: var(--acento);
+  background: var(--acento-fundo);
+}
+.escolha-opcao__op:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}

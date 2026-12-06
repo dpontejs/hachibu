@@ -31,10 +31,42 @@ class ItemCardapio(BaseModel):
     gramas: float = Field(gt=0, le=1500)
 
 
+MACROS = ("kcal", "proteina_g", "carbo_g", "gordura_g")
+# A conta pela TACO pode errar o alimento ou a porção ao transcrever: acima disto, o card avisa.
+DIVERGENCIA_DECLARADO = 0.15
+
+
+class Macros(BaseModel):
+    """Os valores escritos na dieta do profissional para uma opção de refeição: valem no lugar da conta."""
+
+    model_config = ConfigDict(extra="forbid")
+    kcal: float = Field(ge=0, le=5000)
+    proteina_g: float = Field(ge=0, le=500)
+    carbo_g: float = Field(ge=0, le=1000)
+    gordura_g: float = Field(ge=0, le=500)
+
+
+class OpcaoRefeicao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nome: Nome = Field(description="como a dieta chama, ex.: Opção 2 (Mingau)")
+    itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+    declarado: Macros | None = Field(default=None, description="kcal e macros desta opção escritos na dieta")
+
+
 class RefeicaoCardapio(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: Nome = Field(description="ex.: Café, Almoço, Lanche, Jantar")
-    itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+    itens: list[ItemCardapio] = Field(
+        min_length=1,
+        max_length=15,
+        description="a opção padrão (a primeira da dieta): é a que vai para as compras",
+    )
+    declarado: Macros | None = Field(
+        default=None, description="kcal e macros da opção padrão escritos na dieta do profissional, se houver"
+    )
+    alternativas: list[OpcaoRefeicao] = Field(
+        default_factory=list, max_length=6, description="as outras opções da mesma refeição na dieta"
+    )
     obs: str | None = Field(
         default=None,
         max_length=300,
@@ -95,7 +127,14 @@ class AlimentosInexistentes(Exception):
 
 
 def _alimentos(db, cardapio: CardapioIn) -> dict[int, dict]:
-    ids = sorted({i.alimento_id for m in cardapio.modelos for r in m.refeicoes for i in r.itens})
+    ids = sorted(
+        {
+            i.alimento_id
+            for m in cardapio.modelos
+            for r in m.refeicoes
+            for i in [*r.itens, *(x for a in r.alternativas for x in a.itens)]
+        }
+    )
     linhas = db.execute(
         f"SELECT id, nome, categoria, kcal, proteina_g, carbo_g, gordura_g FROM foods "
         f"WHERE id IN ({', '.join('?' for _ in ids)})",
@@ -112,22 +151,55 @@ def _gramas(g: float) -> str:
     return f"{g:g}"
 
 
+def opcoes(r: RefeicaoCardapio) -> list[tuple[str, list[ItemCardapio], Macros | None]]:
+    """A opção padrão (os itens da refeição) e as alternativas, na ordem da dieta."""
+    principal = "Opção 1" if r.alternativas else r.nome
+    return [(principal, r.itens, r.declarado), *((a.nome, a.itens, a.declarado) for a in r.alternativas)]
+
+
+def conta(alimentos: dict[int, dict], itens: list[ItemCardapio]) -> dict[str, float]:
+    return {k: sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in itens) for k in MACROS}
+
+
+def valores(
+    alimentos: dict[int, dict], itens: list[ItemCardapio], declarado: Macros | None
+) -> dict[str, float]:
+    """O que vale para a opção: o número da dieta, se houver; senão, a conta pela TACO."""
+    return declarado.model_dump() if declarado is not None else conta(alimentos, itens)
+
+
 def resumir(db, cardapio: CardapioIn) -> list[dict]:
-    """Um bloco por dia-modelo: dias em que vale, kcal e macros do dia, refeições em texto."""
+    """Um bloco por dia-modelo: dias em que vale, kcal e macros do dia (com as opções padrão), refeições."""
     alimentos = _alimentos(db, cardapio)
     blocos = []
     for m in cardapio.modelos:
-        total = {"kcal": 0.0, "proteina_g": 0.0, "carbo_g": 0.0, "gordura_g": 0.0}
+        total = dict.fromkeys(MACROS, 0.0)
         refeicoes = []
         for r in m.refeicoes:
-            for i in r.itens:
-                for k in total:
-                    total[k] += alimentos[i.alimento_id][k] * i.gramas / 100
+            padrao = valores(alimentos, r.itens, r.declarado)
+            for k in total:
+                total[k] += padrao[k]
             refeicoes.append(
                 {
                     "nome": r.nome,
                     "itens": [f"{alimentos[i.alimento_id]['nome']} · {_gramas(i.gramas)} g" for i in r.itens],
                     "obs": r.obs,
+                    "kcal": round(padrao["kcal"]),
+                    "proteina_g": round(padrao["proteina_g"]),
+                    "opcoes": [
+                        {
+                            "nome": nome,
+                            "itens": [
+                                f"{alimentos[i.alimento_id]['nome']} · {_gramas(i.gramas)} g" for i in itens
+                            ],
+                            **{
+                                k: round(v)
+                                for k, v in valores(alimentos, itens, decl).items()
+                                if k in ("kcal", "proteina_g")
+                            },
+                        }
+                        for nome, itens, decl in opcoes(r)
+                    ],
                 }
             )
         blocos.append(
@@ -139,6 +211,31 @@ def resumir(db, cardapio: CardapioIn) -> list[dict]:
             }
         )
     return blocos
+
+
+def divergencias(db, cardapio: CardapioIn) -> list[str]:
+    """Opções em que a conta pela TACO foge do número escrito na dieta: sinal de alimento ou porção errados
+    na transcrição (ex.: leite em pó no lugar do líquido)."""
+    alimentos = _alimentos(db, cardapio)
+    avisos = []
+    for m in cardapio.modelos:
+        for r in m.refeicoes:
+            for nome, itens, decl in opcoes(r):
+                if decl is None or decl.kcal <= 0:
+                    continue
+                calculado = conta(alimentos, itens)["kcal"]
+                if abs(calculado - decl.kcal) > decl.kcal * DIVERGENCIA_DECLARADO:
+                    rotulo = r.nome if nome == r.nome else f"{r.nome} ({nome})"
+                    avisos.append(
+                        f"{rotulo}: a conta pela TACO dá {round(calculado)} kcal, a dieta diz "
+                        f"{round(decl.kcal)}. Confira os alimentos e as gramas."
+                    )
+    return avisos
+
+
+def media_do_dia(cardapio_resumo: list[dict]) -> dict[str, int]:
+    """Média dos 7 dias da semana (cada dia-modelo pesa pelos dias em que vale)."""
+    return {k: round(sum(b[k] * len(b["dias"]) for b in cardapio_resumo) / 7) for k in MACROS}
 
 
 # ---------- restrições ----------
@@ -284,7 +381,7 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
     cardapio = atual[1]
     semana = date.fromisoformat(dia).weekday()
     modelo = next(m for m in cardapio.modelos if m.nome == cardapio.semana[semana])
-    ids = sorted({i.alimento_id for r in modelo.refeicoes for i in r.itens})
+    ids = sorted({i.alimento_id for r in modelo.refeicoes for _, itens, _ in opcoes(r) for i in itens})
     # Só os alimentos que ainda existem: um id fora da TACO some do item, não derruba o planejado.
     alimentos = {
         r["id"]: dict(r)
@@ -297,27 +394,35 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
         normalizar(r["nome"])
         for r in db.execute("SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, dia))
     )
+
+    def opcao(nome, itens, declarado) -> dict:
+        validos = [i for i in itens if i.alimento_id in alimentos]
+        numeros = (
+            declarado.model_dump()
+            if declarado is not None
+            else {
+                k: sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in validos)
+                for k in ("kcal", "proteina_g")
+            }
+        )
+        return {
+            "nome": nome,
+            "itens": [
+                {"alimento_id": i.alimento_id, "nome": alimentos[i.alimento_id]["nome"], "gramas": i.gramas}
+                for i in validos
+            ],
+            "kcal": round(numeros["kcal"]),
+            "proteina_g": round(numeros["proteina_g"]),
+        }
+
     refeicoes = []
     for r in modelo.refeicoes:
-        validos = [i for i in r.itens if i.alimento_id in alimentos]
-        itens = [
-            {"alimento_id": i.alimento_id, "nome": alimentos[i.alimento_id]["nome"], "gramas": i.gramas}
-            for i in validos
-        ]
+        todas = [opcao(*o) for o in opcoes(r)]
         chave = normalizar(r.nome)
         feita = registradas[chave] > 0
         registradas[chave] -= feita
-        refeicoes.append(
-            {
-                "nome": r.nome,
-                "itens": itens,
-                **{
-                    k: round(sum(alimentos[i.alimento_id][k] * i.gramas / 100 for i in validos))
-                    for k in ("kcal", "proteina_g")
-                },
-                "feita": feita,
-            }
-        )
+        # O topo (itens, kcal) é a opção padrão; `opcoes` traz todas, para o aluno escolher a que comeu.
+        refeicoes.append({**todas[0], "nome": r.nome, "opcoes": todas, "feita": feita})
     return {
         "dia": DIAS[semana],
         "modelo": modelo.nome,

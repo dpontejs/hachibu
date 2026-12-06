@@ -425,12 +425,14 @@ def criar_tools(
     @tool
     def importar_cardapio(cardapio: CardapioIn, justificativa: str, versao_base: int | None = None) -> str:
         """Transforma em cardápio a dieta que o ALUNO trouxe (de nutricionista ou outro profissional), em
-        texto ou foto. Copie a dieta como está: mesmas refeições, alimentos casados com a TACO
-        (buscar_alimento_taco) e as quantidades em gramas (converta medidas caseiras e diga quais
-        estimou). Substituições ("ou 2 fatias de pão integral") vão em `obs` da refeição; o item é a
-        primeira opção. Dias diferentes viram dias-modelo. Não ajuste nada para a meta: a prescrição
-        vale como está; restrições contrariadas aparecem como aviso no card. versao_base: a de
-        ler_cardapio. Só grava depois da aprovação."""
+        texto, PDF ou foto. Copie como está: as mesmas refeições, alimentos casados com a TACO
+        (buscar_alimento_taco) e quantidades em gramas (converta medidas caseiras e diga quais estimou).
+        Refeição com várias opções: `itens` é a primeira (a padrão, que vai para as compras) e as outras vão
+        em `alternativas`. Se a dieta escreve kcal e macros de cada opção, copie em `declarado`: esses números
+        valem no lugar da conta, e o card avisa quando a conta pela TACO foge deles (sinal de alimento
+        errado). Não ajuste nada para a meta: ao aprovar, a meta do app passa a ser a da dieta. Restrições
+        contrariadas aparecem como aviso no card. versao_base: a de ler_cardapio. Só grava depois da
+        aprovação."""
         return _propor_cardapio("importar_cardapio", cardapio, justificativa, versao_base, "profissional")
 
     @tool

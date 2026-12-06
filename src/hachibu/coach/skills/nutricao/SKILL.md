@@ -39,8 +39,10 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 
 ## Dieta trazida pelo aluno
 - Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.
-- Copie como está: as mesmas refeições e quantidades. Medida caseira (colher, fatia, concha) vira gramas: diga ao aluno quais você estimou. Substituições vão em `obs` da refeição; o item é a primeira opção.
-- Se as calorias da dieta forem bem diferentes da meta do app, lembre que ele pode registrar a meta do nutricionista na tela Perfil. Não mude a meta por conta própria.
+- Copie como está: as mesmas refeições e quantidades. Medida caseira (colher, fatia, concha) vira gramas: diga ao aluno quais você estimou.
+- Refeição com várias opções (Opção 1, 2, 3…): a primeira vai em `itens` (é a padrão, a das compras) e as outras em `alternativas`, cada uma com nome e itens. Para trocar a padrão quando o aluno pedir ("meu café padrão é o mingau"), troque a ordem.
+- Se a dieta traz kcal e macros de cada opção, copie em `declarado`: valem no lugar da conta. Se o card avisar que a conta pela TACO foge do número da dieta, é quase sempre alimento errado (leite em pó no lugar do líquido) ou porção: corrija antes de o aluno aprovar.
+- Ao aprovar, a meta do app passa a ser a da dieta (média dos dias, com as opções padrão).
 
 ## Restaurante
 - Quando o aluno mandar as opções de um restaurante (texto ou foto do cardápio: foto de cardápio é documento, leia com `ler_documento_anexo`), decomponha cada prato em alimentos da TACO com porções típicas de restaurante e chame `avaliar_pratos`. Diga que as gramas são estimativas.

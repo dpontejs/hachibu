@@ -148,6 +148,29 @@ describe("Cardápio", () => {
     expect(screen.getByRole("region", { name: /quinta/i })).toHaveTextContent("ou 2 fatias de pão integral");
   });
 
+  it("refeição com opções: alterna entre elas", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 3, 12)); // quinta: dia B
+    const cafe = {
+      nome: "Café",
+      itens: ["Banana, prata, crua · 80 g"],
+      kcal: 353,
+      proteina_g: 31,
+      opcoes: [
+        { nome: "Opção 1", itens: ["Banana, prata, crua · 80 g"], kcal: 353, proteina_g: 31 },
+        { nome: "Opção 2 (Mingau)", itens: ["Aveia, flocos, crua · 40 g"], kcal: 330, proteina_g: 32 },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: { ...CARDAPIO, modelos: [MODELO_A, { ...MODELO_B, refeicoes: [cafe] }] } })));
+    const user = userEvent.setup();
+    abrir();
+    const dia = await screen.findByRole("region", { name: /quinta/i });
+    expect(dia).toHaveTextContent("Banana, prata, crua · 80 g");
+    await user.click(within(dia).getByRole("radio", { name: "Opção 2 (Mingau)" }));
+    expect(dia).toHaveTextContent("Aveia, flocos, crua · 40 g");
+    expect(dia).not.toHaveTextContent("Banana, prata, crua · 80 g");
+  });
+
   it("recarrega quando o coach aprova um cardápio novo", async () => {
     const fetchMock = vi.fn(async () => json({ cardapio: null }));
     vi.stubGlobal("fetch", fetchMock);

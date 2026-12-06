@@ -28,7 +28,7 @@ from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
-from hachibu.perfil import ler_metas
+from hachibu.perfil import gravar_perfil, ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
@@ -50,6 +50,8 @@ from hachibu.treino.validador import minutos_musculacao, validar_plano, volume_c
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
 FUSO_PADRAO = "America/Sao_Paulo"
 DEFICIT_MAXIMO = 0.25
+# Faixa aceita para a meta do nutricionista no perfil (PerfilIn.meta_profissional_kcal).
+META_PROFISSIONAL_KCAL = (1000, 5000)
 # Quanto o gasto medido pode se afastar da fórmula nos limites de segurança da meta.
 DIVERGENCIA_MAXIMA = 0.15
 
@@ -345,12 +347,25 @@ def validar_cardapio(
     # prescrição pode ter motivo; o aluno vê antes de aprovar). Do coach, as duas coisas barram.
     if origem == "coach" and erros + contrarias:
         raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros + contrarias))
-    return {
+    card = {
         "modelos": resumo,
         "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)},
         "origem": origem,
-        "avisos": contrarias if origem == "profissional" else [],
+        "avisos": [],
+        "meta_nova": None,
     }
+    if origem == "profissional":
+        card["avisos"] = contrarias + _cardapio.divergencias(db, cardapio)
+        # A dieta do profissional vira a meta do app (como se o aluno preenchesse "meta do nutricionista").
+        nova = _cardapio.media_do_dia(resumo)
+        if META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
+            card["meta_nova"] = nova
+        else:
+            card["avisos"].append(
+                f"A meta do app não muda: {nova['kcal']} kcal por dia fica fora da faixa aceita "
+                f"({META_PROFISSIONAL_KCAL[0]}–{META_PROFISSIONAL_KCAL[1]} kcal)."
+            )
+    return card
 
 
 def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = FUSO_PADRAO) -> dict:
@@ -409,12 +424,29 @@ def aplicar_cardapio(
     # Meta ou restrições podem ter mudado até aprovar.
     card = validar_cardapio(db, user_id, cardapio, versao_base, origem)
     try:
-        return {"versao": _cardapio.gravar(db, user_id, cardapio, versao_base, card["origem"])}
+        versao = _cardapio.gravar(db, user_id, cardapio, versao_base, card["origem"])
     except _cardapio.VersaoMudou as e:
         raise ErroFerramenta(
             f"o cardápio mudou enquanto esperava a aprovação (agora é a versão {e.ativa}). Nada foi gravado: "
             "leia o cardápio de novo (ler_cardapio) e proponha a partir dele."
         ) from None
+    # Depois do cardápio: se a versão tivesse mudado, a meta não pode ter sido trocada sozinha.
+    if card["meta_nova"] is not None:
+        nova = card["meta_nova"]
+        perfil = _perfil(db, user_id)
+        gravar_perfil(
+            db,
+            user_id,
+            perfil.model_copy(
+                update={
+                    "meta_profissional_kcal": nova["kcal"],
+                    "meta_profissional_proteina_g": min(nova["proteina_g"], 500),
+                    "meta_profissional_carbo_g": min(nova["carbo_g"], 1000),
+                    "meta_profissional_gordura_g": min(nova["gordura_g"], 300),
+                }
+            ),
+        )
+    return {"versao": versao, "meta": card["meta_nova"]}
 
 
 # ---------- treino ----------

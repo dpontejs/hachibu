@@ -1,0 +1,128 @@
+"""Dieta do profissional com opções por refeição: os números dela valem, a TACO confere, a meta é a dela."""
+
+from datetime import UTC, datetime
+
+from hachibu.cardapio import CardapioIn
+from hachibu.coach.agente import responder
+from tests.coach_fake import chamada, roteiro
+
+AGORA = datetime(2026, 12, 1, 18, tzinfo=UTC)  # terça
+
+# Café opção 1 da dieta real: banana 80 g, aveia 20 g, leite desnatado líquido 200 g, whey 30 g = 353 kcal.
+CAFE_1 = [
+    {"alimento_id": 182, "gramas": 80},
+    {"alimento_id": 7, "gramas": 20},
+    {"alimento_id": 10001, "gramas": 200},
+    {"alimento_id": 10003, "gramas": 30},
+]
+CAFE = {
+    "nome": "Café da manhã",
+    "itens": CAFE_1,
+    "declarado": {"kcal": 353, "proteina_g": 30.6, "carbo_g": 47.4, "gordura_g": 5.2},
+    "alternativas": [
+        {
+            "nome": "Opção 3",
+            "itens": [
+                {"alimento_id": 182, "gramas": 160},
+                {"alimento_id": 10003, "gramas": 30},
+                {"alimento_id": 7, "gramas": 20},
+            ],
+            "declarado": {"kcal": 373, "proteina_g": 25.1, "carbo_g": 61.5, "gordura_g": 4.1},
+        }
+    ],
+}
+ALMOCO = {
+    "nome": "Almoço",
+    "itens": [
+        {"alimento_id": 3, "gramas": 100},
+        {"alimento_id": 567, "gramas": 120},
+        {"alimento_id": 410, "gramas": 150},
+        {"alimento_id": 79, "gramas": 50},
+        {"alimento_id": 121, "gramas": 15},
+        {"alimento_id": 164, "gramas": 150},
+    ],
+    "declarado": {"kcal": 561, "proteina_g": 56.2, "carbo_g": 77.4, "gordura_g": 6.4},
+}
+
+
+def dieta(refeicoes=None):
+    return {
+        "modelos": [{"nome": "Padrão", "refeicoes": refeicoes or [CAFE, ALMOCO]}],
+        "semana": ["Padrão"] * 7,
+    }
+
+
+def falar(settings, modelo, mensagem=None, decisao=None):
+    return responder(settings, modelo, 1, "t1", mensagem=mensagem, decisao=decisao, agora=lambda: AGORA)
+
+
+def importar(settings, dados):
+    modelo = roteiro(
+        chamada("importar_cardapio", {"cardapio": dados, "justificativa": "Dieta da Dra. Ana."}), "Ok."
+    )
+    return modelo, falar(settings, modelo, "segue minha dieta")
+
+
+def test_cardapio_antigo_sem_opcoes_continua_valido():
+    CardapioIn.model_validate(
+        {"modelos": [{"nome": "A", "refeicoes": [{"nome": "X", "itens": CAFE_1}]}], "semana": ["A"] * 7}
+    )
+
+
+def test_valem_os_numeros_da_nutricionista_e_o_card_mostra_as_opcoes(settings, aluno):
+    _, r = importar(settings, dieta())
+    (modelo,) = r.pendente.args["modelos"]
+    assert modelo["kcal"] == 353 + 561 and round(modelo["proteina_g"]) == round(30.6 + 56.2)
+    cafe = modelo["refeicoes"][0]
+    assert [o["nome"] for o in cafe["opcoes"]] == ["Opção 1", "Opção 3"]
+    assert cafe["opcoes"][1]["kcal"] == 373
+    # 914 kcal por dia fica abaixo da faixa da meta (1.000–5.000): a meta não muda, e o card diz por quê.
+    assert r.pendente.args["meta_nova"] is None
+    assert any("fora da faixa" in a for a in r.pendente.args["avisos"])
+
+
+def test_conta_pela_taco_muito_diferente_vira_aviso(settings, aluno):
+    # O erro real: leite em pó (456) no lugar do líquido, 200 g = ~720 kcal a mais.
+    errado = {
+        **CAFE,
+        "itens": [*CAFE_1[:2], {"alimento_id": 456, "gramas": 200}, CAFE_1[3]],
+        "alternativas": [],
+    }
+    _, r = importar(settings, dieta([errado, ALMOCO]))
+    assert any("Café da manhã" in a and "353" in a for a in r.pendente.args["avisos"])
+
+
+def test_conta_pela_taco_parecida_nao_avisa(settings, aluno):
+    _, r = importar(settings, dieta())
+    assert not any("TACO" in a for a in r.pendente.args["avisos"])
+
+
+def test_aprovar_faz_da_dieta_a_meta_profissional(settings, aluno):
+    dados = dieta([CAFE, ALMOCO, {**ALMOCO, "nome": "Jantar"}])
+    modelo, r = importar(settings, dados)
+    assert r.pendente.args["meta_nova"] == {"kcal": 1475, "proteina_g": 143, "carbo_g": 202, "gordura_g": 18}
+    falar(settings, modelo, decisao={"aprovar": True})
+    metas = aluno.get("/api/hoje").json()["metas"]
+    assert metas["kcal"] == 353 + 561 + 561 and metas["origem"] == "profissional"
+    perfil = aluno.get("/api/perfil").json()["perfil"]
+    assert perfil["meta_profissional_kcal"] == 1475
+
+
+def test_planejado_hoje_traz_as_opcoes(settings, aluno, app):
+    modelo, _ = importar(settings, dieta())
+    falar(settings, modelo, decisao={"aprovar": True})
+    app.state.agora = lambda: AGORA
+    try:
+        cafe = aluno.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"][0]
+    finally:
+        del app.state.agora
+    assert [o["nome"] for o in cafe["opcoes"]] == ["Opção 1", "Opção 3"]
+    assert cafe["opcoes"][1]["itens"][0]["alimento_id"] == 182 and cafe["kcal"] == 353
+
+
+def test_lista_de_compras_usa_so_a_opcao_padrao(settings, aluno):
+    modelo, _ = importar(settings, dieta())
+    falar(settings, modelo, decisao={"aprovar": True})
+    lista = aluno.get("/api/compras").json()["lista"]
+    banana = next(i for g in lista["grupos"] for i in g["itens"] if i["nome"].startswith("Banana"))
+    assert banana["gramas"] == 80 * 7  # a opção 3 (160 g) não entra
