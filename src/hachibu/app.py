@@ -33,6 +33,7 @@ def create_app(settings: Settings) -> FastAPI:
     conn = connect(settings.db_path)
     migrate(conn)
     alimentos.carregar_taco(conn)
+    alimentos.carregar_extras(conn)
     conn.close()
     app.state.login_limiter = auth.LoginLimiter()
     app.state.signup_limiter = auth.LoginLimiter(max_global=20)

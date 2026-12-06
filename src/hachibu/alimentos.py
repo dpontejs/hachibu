@@ -13,6 +13,8 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 
 TACO_CSV = Path(__file__).parent / "data" / "taco.csv"
+# O que a TACO não tem (leite líquido, whey), com a fonte de cada valor no arquivo. Ids a partir de 10001.
+EXTRAS_CSV = Path(__file__).parent / "data" / "alimentos_extra.csv"
 VALORES = ("kcal", "proteina_g", "carbo_g", "gordura_g", "fibra_g")
 
 
@@ -39,6 +41,24 @@ def carregar_taco(conn: sqlite3.Connection) -> int:
     )
     conn.execute("COMMIT")
     return len(linhas)
+
+
+def carregar_extras(conn: sqlite3.Connection) -> int:
+    """Insere os complementos que faltarem (a cada partida: entram também num banco que já tem a TACO)."""
+    with EXTRAS_CSV.open(encoding="utf-8") as f:
+        linhas = [
+            (int(r["id"]), r["nome"], normalizar(r["nome"]), r["categoria"], *(float(r[v]) for v in VALORES))
+            for r in csv.DictReader(f)
+        ]
+    antes = conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0]
+    conn.execute("BEGIN")
+    conn.executemany(
+        "INSERT OR IGNORE INTO foods (id, nome, nome_busca, categoria, kcal, proteina_g, carbo_g, gordura_g, "
+        "fibra_g) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        linhas,
+    )
+    conn.execute("COMMIT")
+    return conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] - antes
 
 
 def buscar_alimentos(conn: sqlite3.Connection, q: str, limite: int = 20) -> list[dict]:
