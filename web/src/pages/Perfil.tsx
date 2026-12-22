@@ -14,6 +14,7 @@ import {
 import { abrirCoachCom } from "../coach/abrir";
 import Diagnostico from "../components/Diagnostico";
 import Memorias from "../components/Memorias";
+import SuplementosPerfil from "../components/SuplementosPerfil";
 import { litros, rotuloOrigem } from "../formato";
 
 /** Depois do cadastro, o plano nasce da conversa: nível, dias, tempo e onde treina vêm do coach. */
@@ -377,6 +378,7 @@ export default function Perfil() {
       </form>
 
       {!novo && <Memorias />}
+      {!novo && <SuplementosPerfil />}
       {!novo && <Exportar />}
     </div>
   );

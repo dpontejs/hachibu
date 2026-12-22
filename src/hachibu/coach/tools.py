@@ -35,6 +35,9 @@ class Prato(BaseModel):
 
 
 GRAVAM_SEM_APROVACAO = {
+    "salvar_suplemento",
+    "remover_suplemento",
+    "marcar_suplemento_tomado",
     "registrar_teste_ciclismo",
     "registrar_teste_corrida",
     "registrar_refeicao",
@@ -331,6 +334,46 @@ def criar_tools(
         """Zonas de ciclismo Z1–Z5: potência (com FTP), FC (com a FC de repouso no perfil) e sempre o esforço
         1–10 e o teste da fala. Use ao falar de treinos de bicicleta."""
         return rodar(f.ler_zonas_ciclismo)
+
+    @tool
+    def ler_suplementos() -> str:
+        """A rotina de suplementos do aluno (nome, dose, horários e, se conta na dieta, o alimento e gramas) e
+        as doses de hoje com o que já foi tomado. Considere na dieta: o que tem alimento entra no diário ao
+        marcar (ex.: whey conta proteína)."""
+        return rodar(f.ler_suplementos, agora(), fuso=fuso)
+
+    @tool
+    def salvar_suplemento(
+        nome: str,
+        dose: str,
+        horarios: list[str],
+        alimento_id: int | None = None,
+        gramas: float | None = None,
+        suplemento_id: int | None = None,
+    ) -> str:
+        """Cadastra (ou edita, com suplemento_id de ler_suplementos) um suplemento que o aluno CONTOU que
+        toma: nome, dose (ex.: "3 g", "1 scoop"), horarios ["08:00", "21:00"] (o app lembra nesses horários).
+        Se ele conta na dieta (whey, albumina, hipercalórico), passe alimento_id (buscar_alimento_taco) e
+        gramas por dose; creatina, vitaminas e cafeína não levam alimento."""
+        dados = {
+            "nome": nome,
+            "dose": dose,
+            "horarios": horarios,
+            "alimento_id": alimento_id,
+            "gramas": gramas,
+        }
+        return rodar(f.salvar_suplemento, agora(), dados, suplemento_id)
+
+    @tool
+    def remover_suplemento(suplemento_id: int) -> str:
+        """Tira um suplemento da rotina quando o aluno disser que parou (o histórico das doses fica)."""
+        return rodar(f.remover_suplemento, suplemento_id)
+
+    @tool
+    def marcar_suplemento_tomado(suplemento_id: int, horario: str) -> str:
+        """Marca a dose de hoje que o aluno CONTOU que tomou (horario: um dos horários do suplemento). Com
+        alimento, entra no diário."""
+        return rodar(f.marcar_suplemento_tomado, agora(), suplemento_id, horario, fuso=fuso)
 
     @tool
     def registrar_cardio(
@@ -641,6 +684,10 @@ def criar_tools(
         ler_zonas,
         registrar_teste_ciclismo,
         ler_zonas_ciclismo,
+        ler_suplementos,
+        salvar_suplemento,
+        remover_suplemento,
+        marcar_suplemento_tomado,
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,

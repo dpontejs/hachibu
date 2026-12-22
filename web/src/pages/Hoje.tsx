@@ -5,6 +5,7 @@ import { api, ApiError, mensagemDeErro, type Hoje as DadosHoje, type RefeicaoRes
 import { horaMinuto, litros, rotuloDoDia, rotuloOrigem, saudacao } from "../formato";
 import { Barra, Icone } from "../ui";
 import PlanejadoHoje from "./PlanejadoHoje";
+import SuplementosHoje from "../components/SuplementosHoje";
 
 const GOTAS = 12;
 
@@ -320,6 +321,8 @@ export default function Hoje() {
           )}
         </div>
       </section>
+
+      <SuplementosHoje aoMudar={() => void carregar()} />
 
       <PlanejadoHoje registradas={dados.refeicoes.map((r) => r.id).join(",")} aoRegistrar={carregar} />
 

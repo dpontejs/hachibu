@@ -1005,6 +1005,19 @@ input[type="number"] {
   font-size: 10px;
   cursor: pointer;
 }
+/* Suplementos do dia (Hoje). */
+.suplementos__lista {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.suplementos__dose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
 /* Zonas de corrida (aba Corrida). */
 .zonas {
   display: flex;

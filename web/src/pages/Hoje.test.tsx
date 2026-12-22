@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -279,5 +279,50 @@ describe("Hoje", () => {
     agua = 2000; // o coach registrou 500 ml
     window.dispatchEvent(new Event(EVENTO_REGISTRO));
     expect(await screen.findByText("2 / 3 L")).toBeInTheDocument();
+  });
+});
+
+describe("Suplementos no Hoje", () => {
+  it("lista as doses do dia e o check marca e desmarca", async () => {
+    let tomado: number | null = null;
+    const chamadas: { url: string; method: string; body?: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? "GET";
+        chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (u === "/api/suplementos/hoje")
+          return json([
+            { suplemento_id: 3, nome: "Creatina", dose: "3 g", horario: "08:00", tomado_id: tomado },
+          ]);
+        if (u === "/api/suplementos/3/tomado" && method === "POST") {
+          tomado = 11;
+          return json({ id: 11 }, 201);
+        }
+        if (u === "/api/suplementos/tomado/11" && method === "DELETE") {
+          tomado = null;
+          return new Response(null, { status: 204 });
+        }
+        return json(HOJE);
+      }),
+    );
+    const user = userEvent.setup();
+    renderHoje();
+    const sup = await screen.findByRole("region", { name: /suplementos/i });
+    const check = within(sup).getByRole("checkbox", { name: /08:00 · creatina · 3 g/i });
+    expect(check).not.toBeChecked();
+    await user.click(check);
+    await waitFor(() => expect(within(sup).getByRole("checkbox", { name: /creatina/i })).toBeChecked());
+    expect(chamadas.find((c) => c.method === "POST")!.body).toEqual({ horario: "08:00" });
+    await user.click(within(sup).getByRole("checkbox", { name: /creatina/i }));
+    await waitFor(() => expect(within(sup).getByRole("checkbox", { name: /creatina/i })).not.toBeChecked());
+  });
+
+  it("sem suplementos, não aparece nada", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => (String(url) === "/api/suplementos/hoje" ? json([]) : json(HOJE))));
+    renderHoje();
+    await screen.findByText("1640");
+    expect(screen.queryByRole("region", { name: /suplementos/i })).not.toBeInTheDocument();
   });
 });
