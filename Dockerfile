@@ -31,6 +31,7 @@ COPY --from=build /app/.venv /app/.venv
 COPY --from=web /web/dist /app/static
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
+    XDG_CACHE_HOME=/tmp \
     DB_PATH=/data/hachibu.db \
     STATIC_DIR=/app/static
 WORKDIR /app
