@@ -243,6 +243,8 @@ export interface ZonaCorrida {
 export interface ZonasCorrida {
   teste: { data: string; distancia_m: number; tempo_s: number; fc_media: number | null };
   vdot: number;
+  /** VDOT abaixo do que a tabela de Daniels cobre: os ritmos são aproximados. */
+  estimativa?: boolean;
   fc_max: number | null;
   reteste_em: string;
   zonas: ZonaCorrida[];

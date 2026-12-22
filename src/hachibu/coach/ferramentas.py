@@ -743,12 +743,16 @@ LIMITES_REGISTRO = {
     "modalidade": "a modalidade precisa ser bicicleta, eliptico, caminhada, escada ou remo",
     "nome": "o nome da atividade precisa ter de 2 a 30 caracteres (ex.: Jiu-jitsu)",
     "intensidade": "a intensidade precisa ser leve, moderada ou intensa",
+    "distancia_m": "a distância do teste vai em metros, de 600 a 42195 (ex.: 2400)",
+    "tempo_s": "o tempo do teste vai em segundos, de 180 a 21600 (ex.: 12 min = 720)",
 }
 
 
 def _campo_invalido(erro: dict) -> str:
     campo = str(erro["loc"][0]) if erro.get("loc") else ""
-    return LIMITES_REGISTRO.get(campo, f"{campo or 'valor'} inválido")
+    if not campo:  # erro do modelo inteiro (ex.: velocidade impossível): a mensagem já diz o motivo
+        return str(erro.get("msg", "valor inválido")).removeprefix("Value error, ")
+    return LIMITES_REGISTRO.get(campo, f"{campo} inválido")
 
 
 def registrar_corrida(

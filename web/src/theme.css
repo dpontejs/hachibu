@@ -1020,6 +1020,13 @@ input[type="number"] {
   border-bottom: 1px solid var(--linha);
   vertical-align: top;
 }
+.zonas__tabela th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--mudo);
+  padding: 0 4px 4px;
+}
 .zonas__fala {
   display: block;
   font-size: 13px;

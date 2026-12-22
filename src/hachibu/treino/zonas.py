@@ -26,11 +26,16 @@ ZONAS = [
     (1, "Recuperação", 0.50, 0.60, "1-2", "conversa à vontade", 0.50, 0.60),
     (2, "Rodagem", 0.60, 0.75, "3-4", "dá para conversar", 0.60, 0.70),
     (3, "Moderado", 0.75, 0.84, "5-6", "frases curtas", 0.70, 0.80),
-    (4, "Limiar", 0.84, 0.92, "7-8", "poucas palavras", 0.80, 0.90),
-    (5, "Intervalado", 0.92, 1.05, "9-10", "não dá para falar", 0.90, 1.00),
+    # Limiar até 88%: o T de Daniels (83–88%). Acima disso já é ritmo de intervalado.
+    (4, "Limiar", 0.84, 0.88, "7-8", "poucas palavras", 0.80, 0.90),
+    (5, "Intervalado", 0.88, 1.05, "9-10", "não dá para falar", 0.90, 1.00),
 ]
 RETESTE = timedelta(weeks=6)
 VELOCIDADE_MAXIMA = 6.5  # m/s (~2:34/km): acima disso o teste foi digitado errado
+VELOCIDADE_MINIMA = 0.95  # m/s (3,4 km/h, caminhada lenta): abaixo, horas no lugar de minutos (VDOT negativo)
+# As tabelas de Daniels começam no VDOT 30, e o custo de O2 da fórmula é o da corrida: abaixo disso (quem
+# caminhou boa parte do Cooper) as zonas são uma extrapolação, e a tela e o coach dizem isso.
+VDOT_TABELADO = 30
 
 
 def vdot(distancia_m: float, tempo_s: float) -> float:
@@ -80,7 +85,7 @@ def zonas(vdot_: float, fc_max: int | None = None, fc_repouso: int | None = None
 
 class TesteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    distancia_m: int = Field(ge=800, le=42195)
+    distancia_m: int = Field(ge=600, le=42195)
     tempo_s: int = Field(ge=180, le=6 * 3600)
     fc_media: int | None = Field(default=None, ge=40, le=230)
     data: date | None = None
@@ -89,6 +94,8 @@ class TesteIn(BaseModel):
     def _possivel(self):
         if self.distancia_m / self.tempo_s > VELOCIDADE_MAXIMA:
             raise ValueError("tempo curto demais para a distância: confira o que foi digitado")
+        if self.distancia_m / self.tempo_s < VELOCIDADE_MINIMA:
+            raise ValueError("tempo longo demais para a distância: o tempo vai em minutos e segundos")
         return self
 
 
@@ -129,6 +136,7 @@ def zonas_atuais(db, user_id: int) -> dict | None:
     return {
         "teste": dict(teste),
         "vdot": round(v, 1),
+        "estimativa": v < VDOT_TABELADO,
         "zonas": zonas(v, fc_max, fc_repouso),
         "fc_max": fc_max if fc_repouso else None,
         "reteste_em": (date.fromisoformat(teste["data"]) + RETESTE).isoformat(),

@@ -18,22 +18,31 @@ const relogio = (s: number) =>
 export default function ZonasCorrida({ hojeIso }: { hojeIso: string }) {
   const titulo = useId();
   const [zonas, setZonas] = useState<Zonas | null | undefined>(undefined);
+  const [falhou, setFalhou] = useState(false);
   const [refazendo, setRefazendo] = useState(false);
   const carregar = () =>
     api
       .zonasCorrida()
-      .then(setZonas)
-      .catch(() => setZonas(null));
+      .then((z) => {
+        setFalhou(false);
+        setZonas(z);
+      })
+      // Falha de rede não é "sem teste": mostrar o formulário de primeiro teste confundiria quem já tem um.
+      .catch(() => setFalhou(true));
   useEffect(() => {
     void carregar();
   }, []);
-  if (zonas === undefined) return null;
+  if (zonas === undefined && !falhou) return null;
   return (
     <section className="zonas" aria-labelledby={titulo}>
       <h2 id={titulo} className="rotulo px">
         ZONAS DE CORRIDA
       </h2>
-      {zonas && !refazendo ? (
+      {zonas === undefined ? (
+        <p className="mudo">
+          Não deu para carregar as zonas agora. Volte daqui a pouco.
+        </p>
+      ) : zonas && !refazendo ? (
         <>
           <p className="mudo">
             Teste de {data(zonas.teste.data)}: {km(zonas.teste.distancia_m)} km
@@ -46,7 +55,23 @@ export default function ZonasCorrida({ hojeIso }: { hojeIso: string }) {
               `refazer em ${data(zonas.reteste_em)}`
             )}
           </p>
+          {zonas.estimativa && (
+            <p className="treino__alerta" role="note">
+              Ritmos são uma estimativa: o teste ficou abaixo da faixa que a
+              tabela de Daniels cobre (comum quando parte dele foi caminhando).
+              Refaça quando correr mais.
+            </p>
+          )}
           <table className="zonas__tabela">
+            <thead>
+              <tr>
+                <th scope="col">Zona</th>
+                <th scope="col">Nome</th>
+                <th scope="col">Ritmo (min/km)</th>
+                <th scope="col">Esforço</th>
+                {zonas.fc_max !== null && <th scope="col">FC (bpm)</th>}
+              </tr>
+            </thead>
             <tbody>
               {zonas.zonas.map((z) => (
                 <tr key={z.zona}>
@@ -56,7 +81,7 @@ export default function ZonasCorrida({ hojeIso }: { hojeIso: string }) {
                     <span className="mudo zonas__fala"> {z.fala}</span>
                   </td>
                   <td className="vt">{z.pace}</td>
-                  <td className="vt mudo">esforço {z.esforco}</td>
+                  <td className="vt mudo">{z.esforco}</td>
                   {zonas.fc_max !== null && (
                     <td className="vt mudo">{z.fc} bpm</td>
                   )}
@@ -103,7 +128,9 @@ function FormTeste({
   const [fc, setFc] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const metros = Math.round(Number(distancia.replace(",", ".")) * 1000);
+  // O Cooper costuma vir em metros ("2400"): de 100 para cima, é metro; abaixo, km ("2,4").
+  const valor = Number(distancia.replace(",", "."));
+  const metros = Math.round(valor >= 100 ? valor : valor * 1000);
   const segundos = lerTempo(tempo);
   const valido =
     metros > 0 && segundos !== null && (fc === "" || Number(fc) > 0);
@@ -139,11 +166,11 @@ function FormTeste({
       )}
       <div className="grade-2">
         <label className="campo">
-          <span className="campo__rotulo">Distância (km)</span>
+          <span className="campo__rotulo">Distância (km ou metros)</span>
           <input
             type="text"
             inputMode="decimal"
-            placeholder="ex.: 2,4"
+            placeholder="ex.: 2,4 ou 2400"
             value={distancia}
             onChange={(e) => setDistancia(e.target.value)}
           />

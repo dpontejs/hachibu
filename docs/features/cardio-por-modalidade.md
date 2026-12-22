@@ -46,18 +46,19 @@ Em três PRs: **2a** teste e zonas (este), **2b** treinos em blocos por zona, **
 ```python
 # POST /api/corrida/testes  →  201 {"id", "data"}
 class TesteIn(BaseModel):  # src/hachibu/treino/zonas.py
-    distancia_m: int  # 800–42195
-    tempo_s: int      # 180 s–6 h; acima de 6,5 m/s → 422 (digitado errado)
+    distancia_m: int  # 600–42195
+    tempo_s: int      # 180 s–6 h; fora de 0,95–6,5 m/s → 422 (digitado errado)
     fc_media: int | None = None  # 40–230
     data: date | None = None     # vazio = hoje; no futuro → 422
-# GET /api/corrida/zonas  →  {"teste", "vdot", "zonas": [Z1..Z5], "fc_max", "reteste_em"} | 404 sem_teste
+# GET /api/corrida/zonas  →  {"teste", "vdot", "estimativa", "zonas": [Z1..Z5], "fc_max", "reteste_em"} | 404 sem_teste
 ```
 
-- Zonas por % do VDOT (Daniels e Gilbert): Z1 Recuperação 50–60%, Z2 Rodagem 60–75%, Z3 Moderado 75–84%, Z4 Limiar 84–92%, Z5 Intervalado 92–105%; esforço 1-2, 3-4, 5-6, 7-8, 9-10; o teste da fala de cada uma.
+- Zonas por % do VDOT (Daniels e Gilbert): Z1 Recuperação 50–60%, Z2 Rodagem 60–75%, Z3 Moderado 75–84%, Z4 Limiar 84–88% (o T de Daniels), Z5 Intervalado 88–105%; esforço 1-2, 3-4, 5-6, 7-8, 9-10; o teste da fala de cada uma.
 - FC por Karvonen (% da reserva 50/60/70/80/90/100) só com `profiles.fc_repouso`; `fc_max` informada ou Tanaka (208 − 0,7 × idade).
 - Banco: migração `019_testes_corrida.sql` (tabela `testes_corrida`; `profiles.fc_max` e `profiles.fc_repouso`).
 - Coach: `registrar_teste_corrida` (registro do que o aluno contou, sem aprovação, como as corridas) e `ler_zonas`.
 - Reteste: 6 semanas depois do teste (`reteste_em`).
+- `estimativa`: VDOT abaixo de 30 (fora das tabelas de Daniels; comum quando o Cooper foi caminhado): a tela e o coach dizem que os ritmos são aproximados.
 
 ## Critérios de aceite (entrega 1)
 

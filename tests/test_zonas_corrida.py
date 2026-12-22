@@ -64,7 +64,8 @@ def test_zonas_usam_o_teste_mais_recente_e_a_fc_do_perfil(aluno):
     "corpo",
     [
         {"distancia_m": 100, "tempo_s": 720},  # curto demais para estimar
-        {"distancia_m": 2400, "tempo_s": 60},  # 2,4 km em 1 min: impossível
+        {"distancia_m": 2400, "tempo_s": 300},  # 2,4 km em 5 min (8 m/s): rápido demais
+        {"distancia_m": 800, "tempo_s": 6 * 3600},  # horas no lugar de minutos: VDOT negativo
         {"distancia_m": 2400, "tempo_s": 804, "fc_media": 300},
     ],
 )
@@ -105,3 +106,28 @@ def test_coach_registra_o_teste_e_recebe_as_zonas(tools):
 
 def test_coach_teste_invalido_vira_erro_legivel(tools):
     assert tools["registrar_teste_corrida"].invoke({"distancia_m": 2400, "tempo_s": 60}).startswith("erro")
+
+
+def test_cooper_caminhando_devagar_e_aceito(aluno):
+    # 700 m em 12 min (3,5 km/h): um sedentário caminhando ainda tem zonas
+    assert aluno.post("/api/corrida/testes", json={"distancia_m": 700, "tempo_s": 720}).status_code == 201
+
+
+def test_vdot_baixo_avisa_que_e_estimativa(aluno):
+    aluno.post("/api/corrida/testes", json={"distancia_m": 1500, "tempo_s": 720})
+    z = aluno.get("/api/corrida/zonas").json()
+    assert z["estimativa"] is True and all(x["pace_lento_s"] > 0 for x in z["zonas"])
+    aluno.post("/api/corrida/testes", json={"distancia_m": 2400, "tempo_s": 720})
+    assert aluno.get("/api/corrida/zonas").json()["estimativa"] is False
+
+
+def test_limiar_fica_no_limiar_do_daniels():
+    # T do Daniels: 83–88% do VDOT. Z4 vai de 84 a 88%; acima disso já é intervalado.
+    assert [(z[2], z[3]) for z in ZONAS][3:] == [(0.84, 0.88), (0.88, 1.05)]
+
+
+def test_coach_recebe_o_motivo_da_recusa(tools):
+    r = tools["registrar_teste_corrida"].invoke({"distancia_m": 2400, "tempo_s": 300})
+    assert "tempo curto demais" in r
+    r = tools["registrar_teste_corrida"].invoke({"distancia_m": 2_400_000, "tempo_s": 720})
+    assert "metros" in r

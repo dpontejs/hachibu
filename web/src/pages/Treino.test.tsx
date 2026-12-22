@@ -663,7 +663,7 @@ describe("Treino", () => {
       renderTreino("/treino/corrida");
       const zonas = await screen.findByRole("region", { name: /zonas/i });
       expect(within(zonas).getByText(/cooper/i)).toBeInTheDocument();
-      await user.type(within(zonas).getByRole("textbox", { name: /distância/i }), "2,4");
+      await user.type(within(zonas).getByRole("textbox", { name: /distância/i }), "2400"); // Cooper costuma vir em metros
       await user.type(within(zonas).getByRole("textbox", { name: /tempo/i }), "13:24");
       await user.click(within(zonas).getByRole("button", { name: /salvar teste/i }));
       await waitFor(() => expect(chamadas.some((c) => c.url === "/api/corrida/testes")).toBe(true));
@@ -680,6 +680,27 @@ describe("Treino", () => {
       expect(await within(zonas).findByText("Rodagem")).toBeInTheDocument();
       expect(zonas).toHaveTextContent("2,4 km em 13:24");
       expect(zonas).toHaveTextContent(/refazer em 31\/01/i);
+      expect(within(zonas).getByRole("columnheader", { name: /ritmo \(min\/km\)/i })).toBeInTheDocument();
+      expect(zonas).not.toHaveTextContent(/estimativa/i);
+    });
+
+    it("VDOT baixo avisa que os ritmos são estimativa", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      servidor((u) =>
+        u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json({ ...ZONAS, vdot: 20, estimativa: true }) : undefined,
+      );
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText(/estimativa/i)).toBeInTheDocument();
+    });
+
+    it("falha de rede não vira 'sem teste'", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      servidor((u) => (u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json({ detail: "x" }, 500) : undefined));
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText(/não deu para carregar/i)).toBeInTheDocument();
+      expect(within(zonas).queryByRole("button", { name: /salvar teste/i })).not.toBeInTheDocument();
     });
 
     it("teste vencido avisa que é hora de refazer", async () => {
