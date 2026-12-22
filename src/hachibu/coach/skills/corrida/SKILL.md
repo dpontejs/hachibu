@@ -21,6 +21,18 @@ description: plano de corrida, ritmos e zonas, progressão de volume, longão e 
 - Refazer o teste a cada 6 semanas (`reteste_em`): as zonas acompanham a evolução.
 Sem teste, planeje por tempo e esforço percebido.
 
+## Treinos em blocos por zona
+- Fora da progressão de iniciante, monte cada corrida em `blocos`: cada bloco tem tempo (`duracao_min`) OU
+  distância (`distancia_m`), a `zona` (1–5) e, para tiros, `repeticoes` e `recuperacao_min` (sempre em Z1).
+  O plano guarda a zona; o app mostra o ritmo das zonas atuais, então um teste novo atualiza tudo.
+- Modelos:
+  - **Rodagem** (`leve`): 30–45 min em Z2.
+  - **Longão** (`longao`): o maior da semana, em Z2 (por tempo ou distância, ex.: 8 km Z2).
+  - **Tiro** (`intervalado`): 5–10 min Z1/Z2 de aquecimento + N × (tiro em Z4 ou Z5 + recuperação em Z1) +
+    5 min Z1 de desaquecimento (ex.: 6 × (2 min Z4 + 1 min Z1)).
+- Blocos em Z4 ou Z5 só no tipo `intervalado`: o sistema recusa uma corrida "leve" ou "longão" com tiro.
+- Ao conversar, cite os ritmos de `ler_zonas` (ex.: "Z2 é 6:54 a 8:12 por km para você").
+
 ## Começando do zero (iniciante)
 - O sistema tem uma progressão própria de corrida e caminhada em 9 semanas (de 1 min correndo + 2 andando
   até 25 min contínuos), que avança sozinha conforme o aluno registra as corridas. No plano, marque os dias

@@ -4,7 +4,7 @@ Cada sessão tem 5 min de caminhada de aquecimento e blocos de corrida e caminha
 máximo 50% de uma semana para a outra, até 25 min contínuos na semana 9 (depois vêm as corridas leves).
 """
 
-from hachibu.treino.modelos import CorridaPlano
+from hachibu.treino.modelos import CorridaPlano, PassoCorrida
 
 AQUECIMENTO_MIN = 5
 # (corre_min, anda_min, repetições)
@@ -33,4 +33,9 @@ def corrida_da_semana(semana: int) -> CorridaPlano:
         anda_min=anda,
         repeticoes=repeticoes,
         esforco_alvo="3-5",
+        # A mesma semana em blocos: caminhada de aquecimento em Z1, corrida em Z2, caminhada em Z1.
+        blocos=[
+            PassoCorrida(duracao_min=AQUECIMENTO_MIN, zona=1),
+            PassoCorrida(duracao_min=corre, zona=2, repeticoes=repeticoes, recuperacao_min=anda or None),
+        ],
     )

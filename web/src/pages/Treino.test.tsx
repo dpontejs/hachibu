@@ -711,6 +711,32 @@ describe("Treino", () => {
       expect(await within(zonas).findByText(/hora de refazer o teste/i)).toBeInTheDocument();
     });
 
+    it("a corrida do dia mostra os blocos com o ritmo de cada zona", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
+      const tiro = {
+        progressao: false,
+        tipo: "intervalado",
+        duracao_min: 28,
+        corre_min: null,
+        anda_min: null,
+        repeticoes: null,
+        esforco_alvo: "8",
+        blocos: [
+          { duracao_min: 5, distancia_m: null, zona: 1, repeticoes: 1, recuperacao_min: null },
+          { duracao_min: 2, distancia_m: null, zona: 4, repeticoes: 6, recuperacao_min: 1 },
+        ],
+      };
+      const dias = PLANO.dias.map((d) => (d.dia === 0 ? { ...d, corrida: tiro } : d));
+      servidor((u) =>
+        u === "/api/plano"
+          ? json({ ...PLANO, dias, zonas_corrida: ZONAS.zonas.map((z) => ({ zona: z.zona, pace: z.pace })) })
+          : undefined,
+      );
+      renderTreino("/treino/corrida");
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText("5 min Z1 (9:24–8:12) · 6 × (2 min Z4 (6:19–5:53) + 1 min Z1)")).toBeInTheDocument();
+    });
+
     it("na aba Cardio e na Musculação não há zonas de corrida", async () => {
       servidor((u) => (u === "/api/plano" ? json({ ...PLANO, modalidade: "cardio" }) : undefined));
       renderTreino("/treino/cardio");

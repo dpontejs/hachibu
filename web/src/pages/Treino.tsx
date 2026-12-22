@@ -6,6 +6,7 @@ import {
   type AtividadeDia,
   type CardioDia,
   type CorridaDia,
+  type PassoCorrida,
   type CorridaRegistrada,
   type DiaTreino,
   type PlanoTreino,
@@ -93,11 +94,34 @@ function resumo(d: DiaTreino): string {
   return partes.join(" + ");
 }
 
-function Corrida({ c }: { c: CorridaDia }) {
+const decimal = (n: number) => String(n).replace(".", ",");
+
+/** "5 min Z1 (9:24–8:12) · 6 × (2 min Z4 (6:19–5:53) + 1 min Z1)": o mesmo texto do card e do PDF. */
+export function descreverBlocos(blocos: PassoCorrida[], zonas?: { zona: number; pace: string }[] | null): string {
+  const ritmo = new Map((zonas ?? []).map((z) => [z.zona, z.pace]));
+  const zona = (n: number) => (ritmo.has(n) ? `Z${n} (${ritmo.get(n)})` : `Z${n}`);
+  return blocos
+    .map((p) => {
+      const quanto =
+        p.distancia_m !== null
+          ? p.distancia_m >= 1000
+            ? `${decimal(p.distancia_m / 1000)} km`
+            : `${p.distancia_m} m`
+          : `${decimal(p.duracao_min ?? 0)} min`;
+      const esforco = `${quanto} ${zona(p.zona)}`;
+      if (p.repeticoes === 1 && !p.recuperacao_min) return esforco;
+      const rec = p.recuperacao_min ? ` + ${decimal(p.recuperacao_min)} min Z1` : "";
+      return `${p.repeticoes} × (${esforco}${rec})`;
+    })
+    .join(" · ");
+}
+
+function Corrida({ c, zonas }: { c: CorridaDia; zonas?: { zona: number; pace: string }[] | null }) {
   return (
     <div className="treino__corrida">
       <span className="rotulo px">CORRIDA</span>
       <p>{descreverCorrida(c)}</p>
+      {c.blocos && c.blocos.length > 0 && <p className="vt treino__blocos">{descreverBlocos(c.blocos, zonas)}</p>}
       <p className="mudo">
         {c.tipo === "corrida_caminhada" && "5 min de caminhada antes · "}
         esforço {c.esforco_alvo} de 10 · {minutos(c.duracao_min)} no total
@@ -1010,7 +1034,7 @@ export default function Treino() {
         )}
         {naModalidade && hoje.corrida && (
           <>
-            <Corrida c={hoje.corrida} />
+            <Corrida c={hoje.corrida} zonas={plano.zonas_corrida} />
             <RegistroCorrida
               key={`corrida-${hojeIdx}-${registroDeHoje(hojeIdx, "corrida")?.id ?? "novo"}`}
               c={hoje.corrida}
@@ -1074,7 +1098,7 @@ export default function Treino() {
             )}
           </summary>
           {!naModalidade && <Exercicios d={muscAmanha} />}
-          {naModalidade && amanha.corrida && <Corrida c={amanha.corrida} />}
+          {naModalidade && amanha.corrida && <Corrida c={amanha.corrida} zonas={plano.zonas_corrida} />}
           {naModalidade && amanha.cardio && <Cardio c={amanha.cardio} />}
           {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
         </details>
@@ -1158,7 +1182,7 @@ export default function Treino() {
                       )}
                     </span>
                   </summary>
-                  {d.corrida && <Corrida c={d.corrida} />}
+                  {d.corrida && <Corrida c={d.corrida} zonas={plano.zonas_corrida} />}
                   {d.cardio && <Cardio c={d.cardio} />}
                   {d.atividade && <Atividade a={d.atividade} />}
                   <Registros

@@ -217,6 +217,18 @@ def validar_plano(
     for i in range(7):
         if duros[i] and duros[(i + 1) % 7]:
             erros.append(f"{DIAS[i]} e {DIAS[(i + 1) % 7]}: dois treinos duros de corrida em dias seguidos.")
+    # 10. corrida leve ou longão não leva bloco de tiro (Z4–Z5): seria um treino duro com rótulo de leve, e as
+    # regras de espaçamento (depois de perna, dias seguidos) não o veriam
+    for dia in plano.dias:
+        c = dia.corrida
+        if c and c.tipo in ("leve", "longao", "corrida_caminhada"):
+            fortes = sorted({b.zona for b in c.blocos if b.zona >= 4})
+            if fortes:
+                zonas = ", ".join(f"Z{z}" for z in fortes)
+                erros.append(
+                    f"{DIAS[dia.dia]}: {c.tipo.replace('longao', 'longão')} com bloco em {zonas}: "
+                    "use o tipo intervalado"
+                )
     # 9. o mesmo exercício duas vezes no mesmo dia
     for dia in plano.dias:
         ids = [e.exercicio_id for e in dia.exercicios]

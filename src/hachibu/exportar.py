@@ -23,6 +23,7 @@ from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo, semana_corrida
 from hachibu.treino.sessoes import ultima_vez
 from hachibu.treino.validador import DIAS, corrida_efetiva
+from hachibu.treino.zonas import ZONAS, zonas_atuais
 
 router = APIRouter(prefix="/api")
 
@@ -97,6 +98,8 @@ def _plano(db, user_id: int, hoje: date) -> str:
         return "<h2>PLANO DE TREINO</h2><p>Sem plano de treino ainda.</p>"
     _, plano = ativo
     semana = semana_corrida(db, user_id)
+    atuais = zonas_atuais(db, user_id)
+    ritmos = atuais["zonas"] if atuais else None
     partes = ["<h2>PLANO DE TREINO</h2>"]
     divisoes = [d for d in plano.dias if d.exercicios]
     if divisoes:
@@ -124,10 +127,8 @@ def _plano(db, user_id: int, hoje: date) -> str:
     for d in plano.dias:
         itens = []
         if corrida := corrida_efetiva(d.corrida, semana):
-            texto = _corrida_legivel(corrida)
-            if corrida.corre_min and corrida.repeticoes:  # o treino da semana, não só o nome da progressão
-                anda = f" + {_min(corrida.anda_min)} min andando" if corrida.anda_min else ""
-                texto += f" · {_min(corrida.corre_min)} min correndo{anda} × {corrida.repeticoes}"
+            # o treino da semana em blocos, com o ritmo de cada zona se houver teste
+            texto = _corrida_legivel(corrida, ritmos, da_semana=True)
             itens.append(f"{texto} · esforço {corrida.esforco_alvo}")
         if d.cardio:
             itens.append(cardio_legivel(d.cardio))
@@ -136,9 +137,11 @@ def _plano(db, user_id: int, hoje: date) -> str:
         if itens:
             aerobicos.append(f"<tr><td>{DIAS[d.dia]}</td><td>{escape(' + '.join(itens))}</td></tr>")
     if aerobicos:
+        legenda = " · ".join(f"Z{z[0]} {z[1].lower()} (esforço {z[4]})" for z in ZONAS)
         partes.append(
             '<div class="bloco"><h3>Corrida e atividades na semana</h3>'
-            f"<table>{''.join(aerobicos)}</table></div>"
+            f"<table>{''.join(aerobicos)}</table>"
+            f'<p class="mudo">Zonas: {legenda}. Recuperação dos tiros sempre em Z1.</p></div>'
         )
     return "".join(partes)
 
