@@ -143,11 +143,29 @@ describe("Treino", () => {
     const { unmount } = renderTreino();
     let hoje = await screen.findByRole("region", { name: /hoje/i });
     expect(within(hoje).getByText(/descanso da musculação/i)).toBeInTheDocument();
-    expect(within(hoje).queryByText(/longão/i)).not.toBeInTheDocument();
+    expect(within(hoje).queryByRole("button", { name: /registrar corrida/i })).not.toBeInTheDocument();
     unmount();
     renderTreino("/treino/corrida");
     hoje = await screen.findByRole("region", { name: /hoje/i });
     expect(within(hoje).getAllByText(/longão · 40 min/i).length).toBeGreaterThan(0);
+    expect(within(hoje).getByRole("button", { name: /registrar corrida/i })).toBeInTheDocument();
+  });
+
+  it("na aba Musculação, dia com corrida aponta para a aba da corrida", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-04T10:00:00") }); // sexta: só longão
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    renderTreino();
+    const hoje = await screen.findByRole("region", { name: /hoje/i });
+    expect(within(hoje).getByText(/hoje tem longão · 40 min/i)).toBeInTheDocument();
+    expect(within(hoje).getByRole("link", { name: /ver na aba corrida/i })).toHaveAttribute("href", "/treino/corrida");
+  });
+
+  it("plano sem musculação: a aba Musculação explica e oferece o coach", async () => {
+    const dias = PLANO.dias.map((d) => ({ ...d, exercicios: [] }));
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias }) : undefined));
+    renderTreino();
+    expect(await screen.findByText(/nada de musculação no plano/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ajustar com o coach/i })).toBeInTheDocument();
   });
 
   it("plano sem cardio: a aba explica e oferece o coach", async () => {

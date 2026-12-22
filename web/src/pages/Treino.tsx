@@ -985,6 +985,12 @@ export default function Treino() {
               </p>
             )}
             <Exercicios d={muscHoje} />
+            {aerobicoHoje && (
+              <p className="mudo">
+                Hoje tem {resumo({ ...hoje, exercicios: [] })}.{" "}
+                <Link to={`/treino/${nomeModalidade}`}>Ver na aba {nomeModalidade}</Link>
+              </p>
+            )}
           </>
         )}
         {naModalidade && !aerobicoHoje && <h3 className="treino__nome">Nada de {nomeModalidade} hoje</h3>}
@@ -1072,6 +1078,15 @@ export default function Treino() {
           {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
         </details>
       </section>
+
+      {!naModalidade && divisoes.length === 0 && (
+        <section className="treino__vazio">
+          <p>Nada de musculação no plano ainda.</p>
+          <button type="button" className="botao" onClick={() => pedir("Quero incluir musculação no meu plano.")}>
+            AJUSTAR COM O COACH
+          </button>
+        </section>
+      )}
 
       {!naModalidade && divisoes.length > 0 && (
         <section aria-labelledby="treino-divisoes">
