@@ -77,7 +77,7 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "tem_condicoes": condicoes or bool(perfil.condicoes_saude and perfil.condicoes_saude.strip()),
         "fila": dados_da_fila(db, user_id, plano, date.fromisoformat(_hoje(request)), semana),
         # Derivada do perfil até o aluno poder escolher (corrida, ciclismo ou cardio de apoio).
-        "modalidade": "cardio" if perfil.corridas_semana == 0 else "corrida",
+        "modalidade": perfil.modalidade or ("cardio" if perfil.corridas_semana == 0 else "corrida"),
         # Ritmo de cada zona (do teste mais recente), para a tela mostrar o pace dos blocos; None sem teste.
         "zonas_corrida": [{"zona": z["zona"], "pace": z["pace"]} for z in atuais["zonas"]]
         if atuais

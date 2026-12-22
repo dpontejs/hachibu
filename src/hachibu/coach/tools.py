@@ -95,8 +95,63 @@ def criar_tools(
     @tool
     def ler_perfil() -> str:
         """Perfil do aluno: sexo, idade, altura, peso, objetivo, nível, dias e minutos de treino, equipamento,
-        % de gordura, cintura, condições de saúde e meta do nutricionista, se houver."""
+        % de gordura, cintura, condições de saúde e meta do nutricionista, se houver. treino_conversado false:
+        nível, dias, tempo, equipamento e preferências ainda são o padrão, não o que o aluno disse."""
         return rodar(f.ler_perfil)
+
+    @tool
+    def ajustar_perfil_treino(
+        justificativa: str,
+        modalidade: Literal["corrida", "cardio"] | None = None,
+        nivel: Literal["iniciante", "intermediario", "avancado"] | None = None,
+        dias_semana: int | None = None,
+        minutos_sessao: int | None = None,
+        equipamento: Literal["academia", "casa_halteres", "peso_corporal"] | None = None,
+        nivel_corrida: Literal["iniciante", "intermediario", "avancado"] | None = None,
+        corrida_quando: Literal["automatico", "mesmo_dia", "dias_separados"] | None = None,
+        corridas_semana: int | None = None,
+        minutos_corrida: int | None = None,
+        minutos_cardio: int | None = None,
+    ) -> str:
+        """Grava no perfil o que a conversa descobriu sobre o treino (o formulário só pede o essencial):
+        modalidade (corrida ou cardio de apoio), experiência, dias e minutos de musculação, onde treina
+        (academia, casa_halteres, peso_corporal) e as preferências de corrida e cardio. Passe só o que o
+        aluno disse; o resto fica como está. O aluno aprova no card antes de valer; ao aprovar, as metas
+        de kcal são recalculadas com o treino. Depois, monte o plano (rascunho_plano)."""
+        mudancas = {
+            k: v
+            for k, v in {
+                "modalidade": modalidade,
+                "nivel": nivel,
+                "dias_semana": dias_semana,
+                "minutos_sessao": minutos_sessao,
+                "equipamento": equipamento,
+                "nivel_corrida": nivel_corrida,
+                "corrida_quando": corrida_quando,
+                "corridas_semana": corridas_semana,
+                "minutos_corrida": minutos_corrida,
+                "minutos_cardio": minutos_cardio,
+            }.items()
+            if v is not None
+        }
+        db = connect(db_path)
+        try:
+            _, linhas = f.validar_perfil_treino(db, user_id, mudancas)
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        finally:
+            db.close()
+        decisao = interrupt(
+            {
+                "ferramenta": "ajustar_perfil_treino",
+                "args": {"mudancas": linhas, "justificativa": justificativa},
+                "descricao": "Seu perfil de treino: " + " · ".join(linhas),
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.aplicar_perfil_treino, mudancas)
 
     @tool
     def ler_diagnostico() -> str:
@@ -548,6 +603,7 @@ def criar_tools(
         ler_perfil,
         ler_documento_anexo,
         avaliar_pratos,
+        ajustar_perfil_treino,
         ler_diagnostico,
         saldo_do_dia,
         buscar_alimento_taco,

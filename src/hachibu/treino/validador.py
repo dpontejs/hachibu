@@ -5,7 +5,7 @@ Devolve a lista de problemas em português (vazia = plano válido), para o model
 
 from collections import Counter
 
-from hachibu.metas import PerfilIn
+from hachibu.metas import PerfilIn, corridas_pedidas
 from hachibu.treino.exercicios import PERNAS, por_id
 from hachibu.treino.modelos import CardioPlano, CorridaPlano, DiaPlano, PlanoIn
 from hachibu.treino.progressao import corrida_da_semana
@@ -32,8 +32,8 @@ def corrida_efetiva(corrida: CorridaPlano | None, semana_corrida: int) -> Corrid
 
 
 def corridas_permitidas(perfil: PerfilIn) -> int:
-    """Corridas por semana do perfil (vazio = 3; iniciante segue a progressão de 3 por semana)."""
-    pedidas = 3 if perfil.corridas_semana is None else perfil.corridas_semana
+    """Corridas por semana do perfil (iniciante segue a progressão de 3 por semana)."""
+    pedidas = corridas_pedidas(perfil)
     nivel = perfil.nivel_corrida or "iniciante"
     return min(pedidas, 3) if nivel == "iniciante" else pedidas
 
@@ -166,13 +166,13 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: corrida de {corrida.duracao_min} min, "
                 f"acima dos {perfil.minutos_corrida} min de corrida por sessão."
             )
-    # 3a. quem marcou "Não corro" no Perfil não recebe corrida
-    if perfil.corridas_semana == 0:
+    # 3a. quem não corre (0 corridas, ou cardio de apoio sem dizer quantas) não recebe corrida
+    if corridas_pedidas(perfil) == 0:
         for dia in plano.dias:
             if dia.corrida:
                 erros.append(
-                    f"{DIAS[dia.dia]}: o aluno não corre (Perfil: Não corro); tire a corrida. "
-                    "Se ele quiser voltar a correr, ele muda no Perfil."
+                    f"{DIAS[dia.dia]}: o aluno não corre (0 corridas por semana no perfil); tire a corrida. "
+                    "Se ele quiser voltar a correr, ajuste antes com ajustar_perfil_treino."
                 )
     # 3b. iniciante corre pela progressão; sem tempo de corrida no perfil, teto pelo nível
     nivel_corrida = perfil.nivel_corrida or "iniciante"

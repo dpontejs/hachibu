@@ -6,7 +6,7 @@ A musculação cabe nos minutos de musculação e a corrida nos de corrida (um n
 O que não pôde seguir a preferência do aluno vira um ponto para o coach conversar.
 """
 
-from hachibu.metas import PerfilIn
+from hachibu.metas import PerfilIn, corridas_pedidas
 from hachibu.treino.modelos import CardioPlano, CorridaPlano, DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.progressao import DURACAO_MAXIMA, corrida_da_semana
 from hachibu.treino.validador import DIAS as DIAS_NOMES
@@ -230,9 +230,9 @@ def _gerar(perfil: PerfilIn):
     pontos: list[str] = []
     dias_treino = min(perfil.dias_semana, 6)
     nivel_corrida = perfil.nivel_corrida or "iniciante"
-    pedidas = 3 if perfil.corridas_semana is None else perfil.corridas_semana  # 0 = não corre
+    pedidas = corridas_pedidas(perfil)  # 0 = não corre (ou cardio de apoio)
     modo = _modo(perfil, dias_treino)
-    nao_corre = pedidas == 0  # "Não corro" no Perfil: nenhum ponto sobre corrida
+    nao_corre = pedidas == 0  # não corre: nenhum ponto sobre corrida
     limite = perfil.minutos_corrida * TOLERANCIA_DURACAO if perfil.minutos_corrida else None
     minimo = DURACAO_MAXIMA if nivel_corrida == "iniciante" else 15
     if limite is not None and minimo > limite and not nao_corre:

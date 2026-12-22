@@ -2590,6 +2590,12 @@ a.abas__aba {
   flex-direction: column;
   gap: 14px;
 }
+.perfil__proximo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
 .exportar__partes {
   display: flex;
   flex-wrap: wrap;

@@ -239,6 +239,7 @@ export default function Aprovacao({
   const [recusando, setRecusando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const ajuste = pendente.ferramenta === "ajustar_metas";
+  const perfilTreino = pendente.ferramenta === "ajustar_perfil_treino";
   const planoImportado = pendente.ferramenta === "importar_plano";
   const plano = pendente.ferramenta === "propor_plano" || planoImportado;
   const importado = pendente.ferramenta === "importar_cardapio";
@@ -299,6 +300,8 @@ export default function Aprovacao({
         <h3 id={titulo} className="rotulo px">
           {ajuste
             ? "PEDIDO DE AJUSTE"
+            : perfilTreino
+              ? "PERFIL DE TREINO"
             : planoImportado
               ? "PLANO IMPORTADO"
               : plano
@@ -355,6 +358,12 @@ export default function Aprovacao({
             );
           })}
         </dl>
+      ) : perfilTreino && mudancas.length > 0 ? (
+        <ul className="aprovacao__mudancas" aria-label="Mudanças">
+          {mudancas.map((m, i) => (
+            <li key={i}>{m}</li>
+          ))}
+        </ul>
       ) : plano && divisoes !== null && (divisoes.length > 0 || aerobico.length > 0) ? (
         <>
           <PlanoPorDivisao divisoes={divisoes} aerobico={aerobico} />

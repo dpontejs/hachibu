@@ -28,10 +28,11 @@ class PerfilIn(BaseModel):
     altura_cm: float = Field(ge=120, le=230)
     peso_kg: float = Field(ge=30, le=250)
     objetivo: Literal["perder", "manter", "ganhar"]
-    nivel: Literal["iniciante", "intermediario", "avancado"]
-    dias_semana: int = Field(ge=1, le=7)
-    minutos_sessao: int = Field(ge=15, le=180)
-    equipamento: Literal["academia", "casa_halteres", "peso_corporal"]
+    # Do treino: vêm da conversa com o coach (ajustar_perfil_treino). Até lá, um padrão seguro de iniciante.
+    nivel: Literal["iniciante", "intermediario", "avancado"] = "iniciante"
+    dias_semana: int = Field(default=3, ge=1, le=7)
+    minutos_sessao: int = Field(default=60, ge=15, le=180)
+    equipamento: Literal["academia", "casa_halteres", "peso_corporal"] = "academia"
     # Fora do treino: define o fator do dia a dia (o treino é somado à parte).
     atividade_diaria: Literal["sentado", "em_pe", "fisico"]
     # Opcionais. condicoes_saude é dado sensível: nunca vai para logs.
@@ -54,6 +55,10 @@ class PerfilIn(BaseModel):
     # FC para as zonas de corrida (Karvonen). Sem a máxima, estima por Tanaka (208 − 0,7 × idade).
     fc_max: int | None = Field(default=None, ge=120, le=230)
     fc_repouso: int | None = Field(default=None, ge=30, le=110)
+    # Modalidade do cardio escolhida no cadastro; vazio = deduzida (corridas_semana 0 = cardio de apoio).
+    modalidade: Literal["corrida", "cardio"] | None = None
+    # O coach já conversou sobre o treino (nível, dias, tempo, equipamento, preferências)?
+    treino_conversado: bool = False
 
 
 class Metas(BaseModel):
@@ -94,10 +99,18 @@ def _kcal_por_semana(met: float, peso_kg: float, minutos: float) -> float:
     return (met - 1) * peso_kg * minutos / 60
 
 
+def corridas_pedidas(p: PerfilIn) -> int:
+    """Corridas por semana: as que o aluno disse; sem resposta, nenhuma para o cardio de apoio e o padrão
+    (3) para quem escolheu corrida (ou perfil antigo, sem modalidade)."""
+    if p.corridas_semana is not None:
+        return p.corridas_semana
+    return 0 if p.modalidade == "cardio" else CORRIDAS_PADRAO
+
+
 def gasto_treinos(p: PerfilIn) -> float:
     """Gasto médio por dia de musculação, corrida e cardio leve, pelo que o aluno informou no perfil."""
     semana = _kcal_por_semana(MET_MUSCULACAO, p.peso_kg, p.dias_semana * p.minutos_sessao)
-    corridas = CORRIDAS_PADRAO if p.corridas_semana is None else p.corridas_semana
+    corridas = corridas_pedidas(p)
     if corridas:
         met = MET_CORRIDA[p.nivel_corrida or "iniciante"]
         semana += _kcal_por_semana(met, p.peso_kg, corridas * (p.minutos_corrida or MINUTOS_CORRIDA_PADRAO))

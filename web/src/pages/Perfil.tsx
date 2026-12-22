@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   api,
   ApiError,
   mensagemDeErro,
   type AtividadeDiaria,
-  type CorridaQuando,
   type Diagnostico as DadosDiagnostico,
-  type Equipamento,
   type Metas,
-  type Nivel,
   type Objetivo,
   type Perfil as DadosPerfil,
   type Sexo,
 } from "../api";
+import { abrirCoachCom } from "../coach/abrir";
 import Diagnostico from "../components/Diagnostico";
 import Memorias from "../components/Memorias";
 import { litros, rotuloOrigem } from "../formato";
 
-type SimNao = "sim" | "nao" | "";
+/** Depois do cadastro, o plano nasce da conversa: nível, dias, tempo e onde treina vêm do coach. */
+const PEDIDO_PLANO = "Acabei o cadastro. Vamos montar meu plano de treino?";
 
 interface Form {
   sexo: Sexo | "";
@@ -26,20 +25,9 @@ interface Form {
   altura_cm: string;
   peso_kg: string;
   objetivo: Objetivo | "";
-  nivel: Nivel | "";
-  dias_semana: string;
-  minutos_sessao: string;
-  equipamento: Equipamento | "";
   atividade_diaria: AtividadeDiaria | "";
-  /** "Você corre?": separado de corridas_semana, que fica guardado na tela para quem voltar ao "Sim". */
-  corre: SimNao;
-  nivel_corrida: Nivel | "";
-  corrida_quando: CorridaQuando | "";
-  corridas_semana: string;
-  minutos_corrida: string;
-  /** "Faz cardio leve?": o "Não" manda minutos_cardio null, mesmo com minutos digitados antes. */
-  cardio: SimNao;
-  minutos_cardio: string;
+  /** Cardio principal: corrida (evoluir no esporte) ou cardio de apoio à academia. */
+  modalidade: "corrida" | "cardio" | "";
   percentual_gordura: string;
   cintura_cm: string;
   fc_repouso: string;
@@ -57,18 +45,8 @@ const VAZIO: Form = {
   altura_cm: "",
   peso_kg: "",
   objetivo: "",
-  nivel: "",
-  dias_semana: "",
-  minutos_sessao: "",
-  equipamento: "",
   atividade_diaria: "",
-  corre: "",
-  nivel_corrida: "",
-  corrida_quando: "",
-  corridas_semana: "",
-  minutos_corrida: "",
-  cardio: "",
-  minutos_cardio: "",
+  modalidade: "",
   percentual_gordura: "",
   cintura_cm: "",
   fc_repouso: "",
@@ -82,26 +60,15 @@ const VAZIO: Form = {
 
 function deApi(p: DadosPerfil): Form {
   const s = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
-  const corridas = p.corridas_semana ?? null;
   return {
     sexo: p.sexo,
     idade: s(p.idade),
     altura_cm: s(p.altura_cm),
     peso_kg: s(p.peso_kg),
     objetivo: p.objetivo,
-    nivel: p.nivel,
-    dias_semana: s(p.dias_semana),
-    minutos_sessao: s(p.minutos_sessao),
-    equipamento: p.equipamento,
     atividade_diaria: p.atividade_diaria ?? "",
-    // Sem o número de corridas, a pergunta fica sem resposta (nada é presumido).
-    corre: corridas === null ? "" : corridas === 0 ? "nao" : "sim",
-    nivel_corrida: p.nivel_corrida ?? "",
-    corrida_quando: p.corrida_quando ?? "",
-    corridas_semana: corridas ? String(corridas) : "",
-    minutos_corrida: s(p.minutos_corrida),
-    cardio: p.minutos_cardio ? "sim" : "nao",
-    minutos_cardio: s(p.minutos_cardio),
+    // Sem a escolha gravada (perfil antigo), vale a de antes: quem não corria fica com o cardio de apoio.
+    modalidade: p.modalidade ?? (p.corridas_semana === 0 ? "cardio" : "corrida"),
     percentual_gordura: s(p.percentual_gordura),
     cintura_cm: s(p.cintura_cm),
     fc_repouso: s(p.fc_repouso),
@@ -114,26 +81,17 @@ function deApi(p: DadosPerfil): Form {
   };
 }
 
+/** Só o que o formulário pergunta: o servidor mantém o que a conversa com o coach preencheu. */
 function paraApi(f: Form): DadosPerfil {
   const opcional = (v: string) => (v.trim() === "" ? null : Number(v));
-  const corre = f.corre === "sim";
   return {
     sexo: f.sexo as Sexo,
     idade: Number(f.idade),
     altura_cm: Number(f.altura_cm),
     peso_kg: Number(f.peso_kg),
     objetivo: f.objetivo as Objetivo,
-    nivel: f.nivel as Nivel,
-    dias_semana: Number(f.dias_semana),
-    minutos_sessao: Number(f.minutos_sessao),
-    equipamento: f.equipamento as Equipamento,
     atividade_diaria: f.atividade_diaria as AtividadeDiaria,
-    // "Não corro": 0 corridas e nenhuma preferência escondida (o rascunho do plano falaria delas).
-    nivel_corrida: corre ? f.nivel_corrida || null : null,
-    corrida_quando: corre ? f.corrida_quando || null : null,
-    corridas_semana: corre ? Number(f.corridas_semana) : 0,
-    minutos_corrida: corre ? opcional(f.minutos_corrida) : null,
-    minutos_cardio: f.cardio === "sim" ? opcional(f.minutos_cardio) : null,
+    modalidade: f.modalidade as "corrida" | "cardio",
     percentual_gordura: opcional(f.percentual_gordura),
     cintura_cm: opcional(f.cintura_cm),
     fc_repouso: opcional(f.fc_repouso),
@@ -147,19 +105,9 @@ function paraApi(f: Form): DadosPerfil {
   };
 }
 
-/** Escolhas obrigatórias que ainda faltam (as de corrida só para quem corre). */
+/** Escolhas obrigatórias que ainda faltam. */
 function faltando(f: Form): (keyof Form)[] {
-  const campos: (keyof Form)[] = [
-    "sexo",
-    "objetivo",
-    "nivel",
-    "dias_semana",
-    "equipamento",
-    "atividade_diaria",
-    "corre",
-    "cardio",
-  ];
-  if (f.corre === "sim") campos.push("corridas_semana");
+  const campos: (keyof Form)[] = ["sexo", "objetivo", "atividade_diaria", "modalidade"];
   return campos.filter((c) => f[c] === "");
 }
 
@@ -182,25 +130,17 @@ const CAMPOS_NUTRI = [
   "meta_profissional_gordura_g",
 ];
 
-const DIAS: [string, string][] = ["1", "2", "3", "4", "5", "6", "7"].map((d) => [d, d]);
-const SIM_NAO: [string, string][] = [
-  ["sim", "Sim"],
-  ["nao", "Não"],
-];
-const NIVEIS: [string, string][] = [
-  ["iniciante", "Iniciante"],
-  ["intermediario", "Intermediário"],
-  ["avancado", "Avançado"],
-];
-
 export default function Perfil() {
   const [form, setForm] = useState<Form>(VAZIO);
   const [metas, setMetas] = useState<Metas | null>(null);
   const [novo, setNovo] = useState(true);
+  const navegar = useNavigate();
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
+  // Cadastro acabou de ser feito: o próximo passo é montar o plano com o coach.
+  const [recemCadastrado, setRecemCadastrado] = useState(false);
   const [diag, setDiag] = useState<DadosDiagnostico | null>(null);
   // Opcionais recolhidos; abrem sozinhos quando já têm dado, para nada ficar escondido sem você ver.
   const [abertoMedidas, setAbertoMedidas] = useState(false);
@@ -261,6 +201,7 @@ export default function Perfil() {
     try {
       const r = await api.putPerfil(paraApi(form));
       setMetas(r.metas);
+      if (novo) setRecemCadastrado(true);
       setNovo(false);
       setSalvo(true);
       // O diagnóstico é um extra: se falhar, as metas novas já estão na tela.
@@ -325,6 +266,14 @@ export default function Perfil() {
       <div ref={topo} className="perfil__resultado">
         {metas && <PainelMetas metas={metas} destaque={salvo} />}
         {salvo && diag && <Diagnostico dados={diag} />}
+        {recemCadastrado && (
+          <div className="perfil__proximo">
+            <p>Agora o plano: o coach pergunta como você treina e monta com você.</p>
+            <button type="button" className="botao" onClick={() => abrirCoachCom(PEDIDO_PLANO, navegar)}>
+              MONTAR MEU PLANO COM O COACH
+            </button>
+          </div>
+        )}
       </div>
 
       <form ref={formRef} className="formulario perfil__form" onSubmit={enviar} noValidate>
@@ -348,15 +297,7 @@ export default function Perfil() {
           ])}
         </Grupo>
 
-        <Grupo titulo="TREINO">
-          {escolha("nivel", "Experiência com treino", NIVEIS)}
-          {escolha("dias_semana", "Dias de musculação por semana", DIAS, true)}
-          {numero("minutos_sessao", "Minutos por sessão", "min", 15, 180)}
-          {escolha("equipamento", "Onde você treina", [
-            ["academia", "Academia"],
-            ["casa_halteres", "Casa + halteres"],
-            ["peso_corporal", "Peso corporal"],
-          ])}
+        <Grupo titulo="DIA A DIA">
           {escolha("atividade_diaria", "Fora do treino, seu dia é", [
             ["sentado", "Quase todo sentado"],
             ["em_pe", "Em pé ou andando"],
@@ -364,31 +305,14 @@ export default function Perfil() {
           ])}
         </Grupo>
 
-        <Grupo titulo="CORRIDA">
-          {escolha("corre", "Você corre?", SIM_NAO)}
-          {form.corre === "sim" && (
-            <>
-              {escolha("corridas_semana", "Corridas por semana", DIAS, true)}
-              {escolha("nivel_corrida", "Experiência com corrida", NIVEIS)}
-              {escolha("corrida_quando", "Quando correr", [
-                ["automatico", "Tanto faz"],
-                ["mesmo_dia", "Depois da musculação"],
-                ["dias_separados", "Em dias separados"],
-              ])}
-              {numero("minutos_corrida", "Minutos de corrida", "min", 10, 240, false)}
-              <p className="campo__dica">Em branco, o coach pergunta antes de montar o plano.</p>
-            </>
-          )}
-        </Grupo>
-
         <Grupo titulo="CARDIO">
-          {escolha("cardio", "Faz cardio leve?", SIM_NAO)}
-          {form.cardio === "sim" && (
-            <>
-              {numero("minutos_cardio", "Minutos de cardio por dia", "min", 5, 120)}
-              <p className="campo__dica">Bicicleta, elíptico ou caminhada, à parte da corrida.</p>
-            </>
-          )}
+          {escolha("modalidade", "Seu cardio principal", [
+            ["corrida", "Corrida: quero evoluir"],
+            ["cardio", "Cardio de apoio à academia"],
+          ])}
+          <p className="campo__dica">
+            Experiência, dias, tempo de treino e onde você treina, o coach pergunta na conversa.
+          </p>
         </Grupo>
 
         <Recolhivel
