@@ -44,6 +44,40 @@ function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: stri
   return { carga: "", reps: String(e.reps_min) };
 }
 
+/** Rascunho da sessão no aparelho: o que ainda não tem ✓ sobrevive a sair da tela ou ao iPhone descartar o app. */
+const RASCUNHO = "hachibu:sessao:";
+
+function useRascunho<T>(chave: string, inicial: T) {
+  const [valor, setValor] = useState<T>(() => {
+    try {
+      const salvo = localStorage.getItem(chave);
+      return salvo === null ? inicial : (JSON.parse(salvo) as T);
+    } catch {
+      return inicial;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(chave, JSON.stringify(valor));
+    } catch {
+      // aparelho sem espaço ou em modo privado: segue sem rascunho
+    }
+  }, [chave, valor]);
+  return [valor, setValor] as const;
+}
+
+/** Apaga os rascunhos de sessões, menos os da sessão `manter`. */
+function limparRascunhos(manter?: number) {
+  const fica = manter === undefined ? null : `${RASCUNHO}${manter}:`;
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(RASCUNHO) && !(fica && k.startsWith(fica)))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // sem acesso ao armazenamento: nada a limpar
+  }
+}
+
 type Substituto = { id: string; nome: string; tipo: "movimento" | "musculo" };
 
 function Buscar({
@@ -165,6 +199,7 @@ function Buscar({
 
 function Exercicio({
   e,
+  rascunho,
   ocupado,
   somenteLeitura,
   onMarcar,
@@ -173,6 +208,8 @@ function Exercicio({
   naSessao,
 }: {
   e: ExercicioSessao;
+  /** Chave do rascunho deste exercício no aparelho. */
+  rascunho: string;
   naSessao: string[];
   ocupado: boolean;
   somenteLeitura: boolean;
@@ -181,9 +218,9 @@ function Exercicio({
   onTrocar: (exercicioId: string) => void;
 }) {
   const feitasMax = e.feitas.reduce((m, f) => Math.max(m, f.ordem + 1), 0);
-  const [extras, setExtras] = useState(0);
+  const [extras, setExtras] = useRascunho(`${rascunho}:extras`, 0);
   const linhas = Math.max(e.series_planejadas + extras, feitasMax);
-  const [valores, setValores] = useState<Record<number, { carga: string; reps: string }>>({});
+  const [valores, setValores] = useRascunho<Record<number, { carga: string; reps: string }>>(`${rascunho}:valores`, {});
   const [trocando, setTrocando] = useState(false);
   const valor = (ordem: number) => valores[ordem] ?? inicial(e, ordem);
   const mudar = (ordem: number, campo: "carga" | "reps", v: string) =>
@@ -304,7 +341,7 @@ export default function SessaoTreino() {
   const [ocupado, setOcupado] = useState(false);
   const [locais, setLocais] = useState<string[]>([]);
   const [local, setLocal] = useState("");
-  const [descansoFim, setDescansoFim] = useState<number | null>(null);
+  const [descansoFim, setDescansoFim] = useRascunho<number | null>(`${RASCUNHO}${sessaoId}:descanso`, null);
   const [agora, setAgora] = useState(Date.now());
   const [acrescentando, setAcrescentando] = useState(false);
   const [resumo, setResumo] = useState<ResumoSessao | null>(null);
@@ -380,6 +417,7 @@ export default function SessaoTreino() {
     api
       .sessao(sessaoId)
       .then((s) => {
+        limparRascunhos(s.finalizada_em === null ? sessaoId : undefined);
         setSessao(s);
         setLocal(s.local ?? "");
       })
@@ -478,7 +516,9 @@ export default function SessaoTreino() {
     pularDescanso();
     setOcupado(true);
     try {
-      setResumo(await api.finalizarSessao(sessaoId));
+      const r = await api.finalizarSessao(sessaoId);
+      limparRascunhos();
+      setResumo(r);
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -491,6 +531,7 @@ export default function SessaoTreino() {
     pularDescanso();
     try {
       await api.descartarSessao(sessaoId);
+      limparRascunhos();
       navegar("/treino");
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -537,6 +578,7 @@ export default function SessaoTreino() {
         <Exercicio
           key={`${e.ordem}-${e.exercicio_id}`}
           e={e}
+          rascunho={`${RASCUNHO}${sessaoId}:${e.ordem}-${e.exercicio_id}`}
           naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
           ocupado={ocupado}
           somenteLeitura={somenteLeitura}

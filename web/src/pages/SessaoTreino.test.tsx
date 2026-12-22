@@ -67,6 +67,7 @@ function renderSessao() {
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -226,6 +227,49 @@ describe("SessaoTreino", () => {
     expect(resumo).toHaveTextContent("52 min");
     expect(resumo).toHaveTextContent("14 séries");
     expect(resumo).toHaveTextContent("4.320 kg");
+  });
+
+  it("sair e voltar mantém o que foi digitado sem ✓, as linhas extras e o descanso", async () => {
+    servidor((u, method, body) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/sessoes/7/series" && method === "PUT") {
+        const b = body as { ordem: number; carga_kg: number; reps: number };
+        return json({ ...SESSAO, exercicios: [{ ...SUPINO, feitas: [{ ordem: b.ordem, carga_kg: b.carga_kg, reps: b.reps }] }] });
+      }
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderSessao();
+    let ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getAllByRole("button", { name: /marcar série/i })[0]);
+    await screen.findByRole("timer", { name: /descanso/i });
+    await user.click(within(ex).getByRole("button", { name: /\+ série/i }));
+    const carga = within(ex).getAllByRole("textbox", { name: /carga/i })[1];
+    await user.clear(carga);
+    await user.type(carga, "35");
+    unmount();
+
+    renderSessao();
+    ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const cargas = within(ex).getAllByRole("textbox", { name: /carga/i });
+    expect(cargas).toHaveLength(4);
+    expect(cargas[1]).toHaveValue("35");
+    expect(screen.getByRole("timer", { name: /descanso/i })).toBeInTheDocument();
+  });
+
+  it("finalizar apaga o rascunho do aparelho", async () => {
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/sessoes/7/finalizar" && method === "POST") return json({ duracao_min: 52, series: 14, volume_kg: 4320 });
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.type(within(ex).getAllByRole("textbox", { name: /carga/i })[2], "5");
+    expect(localStorage.length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: /finalizar/i }));
+    await screen.findByRole("region", { name: /treino concluído/i });
+    expect(localStorage.length).toBe(0);
   });
 
   it("aceita carga com vírgula", async () => {
