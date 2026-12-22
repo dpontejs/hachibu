@@ -56,7 +56,7 @@ class PerfilIn(BaseModel):
     fc_max: int | None = Field(default=None, ge=120, le=230)
     fc_repouso: int | None = Field(default=None, ge=30, le=110)
     # Modalidade do cardio escolhida no cadastro; vazio = deduzida (corridas_semana 0 = cardio de apoio).
-    modalidade: Literal["corrida", "cardio"] | None = None
+    modalidade: Literal["corrida", "cardio", "ciclismo"] | None = None
     # O coach já conversou sobre o treino (nível, dias, tempo, equipamento, preferências)?
     treino_conversado: bool = False
 
@@ -104,7 +104,7 @@ def corridas_pedidas(p: PerfilIn) -> int:
     (3) para quem escolheu corrida (ou perfil antigo, sem modalidade)."""
     if p.corridas_semana is not None:
         return p.corridas_semana
-    return 0 if p.modalidade == "cardio" else CORRIDAS_PADRAO
+    return 0 if p.modalidade in ("cardio", "ciclismo") else CORRIDAS_PADRAO
 
 
 def gasto_treinos(p: PerfilIn) -> float:

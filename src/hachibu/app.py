@@ -24,6 +24,7 @@ from hachibu.coach import rotas as coach_rotas
 from hachibu.config import Settings
 from hachibu.db import connect, migrate
 from hachibu.treino import aerobico as treino_aerobico
+from hachibu.treino import ciclismo as treino_ciclismo
 from hachibu.treino import rotas as treino_rotas
 from hachibu.treino import sessoes as treino_sessoes
 from hachibu.treino import zonas as treino_zonas
@@ -56,6 +57,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(push.router)
     app.include_router(exportar.router)
     app.include_router(treino_zonas.router)
+    app.include_router(treino_ciclismo.router)
     s = settings
     ligado = s.vapid_private_key and s.vapid_public_key and s.vapid_subject
     app.state.enviar_push = push.criar_envio(s.vapid_private_key, s.vapid_subject) if ligado else None

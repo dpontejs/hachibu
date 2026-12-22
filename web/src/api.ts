@@ -45,7 +45,7 @@ export interface Perfil {
   fc_max?: number | null;
   fc_repouso?: number | null;
   /** Cardio principal escolhido no cadastro; ausente em perfil antigo (vale a dedução por corridas). */
-  modalidade?: "corrida" | "cardio" | null;
+  modalidade?: "corrida" | "cardio" | "ciclismo" | null;
   /** O coach já conversou sobre o treino (nível, dias, tempo, equipamento)? */
   treino_conversado?: boolean;
 }
@@ -254,6 +254,13 @@ export interface ZonaCorrida {
   fc: string | null;
 }
 
+export interface ZonasCiclismo {
+  ftp_w: number | null;
+  teste: { data: string; ftp_w: number } | null;
+  reteste_em: string | null;
+  zonas: { zona: number; nome: string; potencia: string | null; fc: string | null; esforco: string; fala: string }[];
+}
+
 export interface ZonasCorrida {
   teste: { data: string; distancia_m: number; tempo_s: number; fc_media: number | null };
   vdot: number;
@@ -268,7 +275,7 @@ export interface PlanoTreino {
   /** Ritmo de cada zona do teste mais recente; null sem teste. */
   zonas_corrida?: { zona: number; pace: string }[] | null;
   /** Modalidade do cardio, derivada do perfil (ausente em respostas antigas = corrida). */
-  modalidade?: "corrida" | "cardio";
+  modalidade?: "corrida" | "cardio" | "ciclismo";
   versao: number;
   origem: "base" | "coach";
   criado_em: string;
@@ -843,6 +850,9 @@ export const api = {
       throw e;
     }
   },
+  zonasCiclismo: () => request<ZonasCiclismo>("GET", "/ciclismo/zonas"),
+  registrarTesteCiclismo: (corpo: { potencia_20min_w: number } | { ftp_w: number }) =>
+    request<unknown>("POST", "/ciclismo/testes", corpo),
   registrarTesteCorrida: (corpo: { distancia_m: number; tempo_s: number; fc_media: number | null }) =>
     request<{ id: number; data: string }>("POST", "/corrida/testes", corpo),
   registrarCardio: (corpo: {

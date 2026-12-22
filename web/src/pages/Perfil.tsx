@@ -27,7 +27,7 @@ interface Form {
   objetivo: Objetivo | "";
   atividade_diaria: AtividadeDiaria | "";
   /** Cardio principal: corrida (evoluir no esporte) ou cardio de apoio à academia. */
-  modalidade: "corrida" | "cardio" | "";
+  modalidade: "corrida" | "cardio" | "ciclismo" | "";
   percentual_gordura: string;
   cintura_cm: string;
   fc_repouso: string;
@@ -91,7 +91,7 @@ function paraApi(f: Form): DadosPerfil {
     peso_kg: Number(f.peso_kg),
     objetivo: f.objetivo as Objetivo,
     atividade_diaria: f.atividade_diaria as AtividadeDiaria,
-    modalidade: f.modalidade as "corrida" | "cardio",
+    modalidade: f.modalidade as "corrida" | "cardio" | "ciclismo",
     percentual_gordura: opcional(f.percentual_gordura),
     cintura_cm: opcional(f.cintura_cm),
     fc_repouso: opcional(f.fc_repouso),
@@ -308,6 +308,7 @@ export default function Perfil() {
         <Grupo titulo="CARDIO">
           {escolha("modalidade", "Seu cardio principal", [
             ["corrida", "Corrida: quero evoluir"],
+            ["ciclismo", "Ciclismo: quero evoluir"],
             ["cardio", "Cardio de apoio à academia"],
           ])}
           <p className="campo__dica">

@@ -113,6 +113,13 @@ describe("Perfil", () => {
     expect(opcao("Seu cardio principal", "Cardio de apoio à academia")).toBeChecked();
   });
 
+  it("ciclismo é uma das modalidades", async () => {
+    api({ ...PERFIL, modalidade: "ciclismo" });
+    abrir();
+    await screen.findByRole("radio", { name: "Quase todo sentado" });
+    expect(opcao("Seu cardio principal", "Ciclismo: quero evoluir")).toBeChecked();
+  });
+
   it("perfil antigo sem modalidade: quem não corria fica com o cardio de apoio", async () => {
     api({ ...PERFIL, corridas_semana: 0 });
     abrir();

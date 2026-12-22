@@ -33,6 +33,7 @@ from hachibu.metas import PISO_KCAL, Metas, PerfilIn, calcular_metas, diagnostic
 from hachibu.perfil import gravar_perfil, ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
+from hachibu.treino import ciclismo as ciclismo_mod
 from hachibu.treino import zonas as zonas_mod
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
@@ -1037,3 +1038,31 @@ def aplicar_perfil_treino(db, user_id: int, mudancas: dict) -> dict:
     novo, linhas = validar_perfil_treino(db, user_id, mudancas)  # o perfil pode ter mudado até a aprovação
     metas = gravar_perfil(db, user_id, novo)
     return {"mudancas": linhas, "metas": metas.model_dump()}
+
+
+# ---------- ciclismo ----------
+
+
+def registrar_teste_ciclismo(
+    db,
+    user_id: int,
+    agora: datetime,
+    potencia_20min_w: int | None = None,
+    ftp_w: int | None = None,
+    data: str | None = None,
+    fuso: str = FUSO_PADRAO,
+) -> dict:
+    dia = hoje(fuso, agora)
+    try:
+        dados = ciclismo_mod.TesteCiclismoIn(
+            potencia_20min_w=potencia_20min_w, ftp_w=ftp_w, data=data or dia.isoformat()
+        )
+        return ciclismo_mod.registrar_teste(db, user_id, dados, dia)
+    except ValidationError as e:
+        raise ErroFerramenta("teste recusado: " + "; ".join(_campo_invalido(x) for x in e.errors())) from None
+    except ciclismo_mod.DataNoFuturo as e:
+        raise ErroFerramenta(f"teste recusado: {e}") from None
+
+
+def ler_zonas_ciclismo(db, user_id: int) -> dict:
+    return ciclismo_mod.zonas_atuais(db, user_id)

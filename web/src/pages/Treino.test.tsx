@@ -658,6 +658,50 @@ describe("Treino", () => {
     });
   });
 
+  describe("ciclismo", () => {
+    const ZONAS_BIKE = {
+      ftp_w: null,
+      teste: null,
+      reteste_em: null,
+      zonas: [
+        { zona: 1, nome: "Recuperação", potencia: null, fc: null, esforco: "1-2", fala: "conversa à vontade" },
+        { zona: 2, nome: "Rodagem", potencia: null, fc: null, esforco: "3-4", fala: "dá para conversar" },
+        { zona: 3, nome: "Moderado", potencia: null, fc: null, esforco: "5-6", fala: "frases curtas" },
+        { zona: 4, nome: "Limiar", potencia: null, fc: null, esforco: "7-8", fala: "poucas palavras" },
+        { zona: 5, nome: "Intervalado", potencia: null, fc: null, esforco: "9-10", fala: "não dá para falar" },
+      ],
+    };
+
+    it("modalidade ciclismo tem a aba Ciclismo com as zonas, e o FTP registra", async () => {
+      let ftp: number | null = null;
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json({ ...PLANO, modalidade: "ciclismo" });
+        if (u === "/api/ciclismo/zonas")
+          return json(
+            ftp
+              ? { ...ZONAS_BIKE, ftp_w: ftp, zonas: ZONAS_BIKE.zonas.map((z) => ({ ...z, potencia: z.zona === 2 ? "112–150 W" : "x" })) }
+              : ZONAS_BIKE,
+          );
+        if (u === "/api/ciclismo/testes" && init?.method === "POST") {
+          ftp = 200;
+          return json({}, 201);
+        }
+      });
+      const user = userEvent.setup();
+      renderTreino("/treino/ciclismo");
+      expect(await screen.findByRole("link", { name: /^ciclismo$/i })).toHaveAttribute("aria-current", "page");
+      const zonas = await screen.findByRole("region", { name: /zonas de ciclismo/i });
+      expect(await within(zonas).findByText("Rodagem")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: /zonas de corrida/i })).not.toBeInTheDocument();
+      await user.type(within(zonas).getByRole("spinbutton", { name: /teste de 20 min/i }), "210");
+      await user.click(within(zonas).getByRole("button", { name: /salvar ftp/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/ciclismo/testes")).toBe(true));
+      const corpo = JSON.parse(String(chamadas.find((c) => c.url === "/api/ciclismo/testes")!.init!.body));
+      expect(corpo).toEqual({ potencia_20min_w: 210 });
+      expect(await within(zonas).findByText("112–150 W")).toBeInTheDocument();
+    });
+  });
+
   describe("zonas de corrida", () => {
     const ZONAS = {
       teste: { data: "2026-12-20", distancia_m: 2400, tempo_s: 804, fc_media: null },
