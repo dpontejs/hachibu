@@ -46,7 +46,7 @@ from hachibu.treino.sessoes import (
     abrir_sessao,
     registrar_passada,
 )
-from hachibu.treino.validador import minutos_musculacao, validar_plano, volume_corrida
+from hachibu.treino.validador import DIAS, minutos_musculacao, validar_plano, volume_corrida
 
 # Fuso do app (settings.app_tz): o coach e as telas precisam concordar sobre que dia é hoje.
 FUSO_PADRAO = "America/Sao_Paulo"
@@ -534,7 +534,9 @@ def buscar_exercicio(db, user_id: int, termo: str) -> list[dict]:
     ][:15]
 
 
-def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None = None) -> dict:
+def validar_proposta(
+    db, user_id: int, plano: PlanoIn, versao_base: int | None = None, importado: bool = False
+) -> dict:
     """Valida contra o perfil e a versão de partida; devolve o que o card mostra: as mudanças (vazio no
     primeiro plano) e a semana proposta em estrutura.
 
@@ -554,23 +556,63 @@ def validar_proposta(db, user_id: int, plano: PlanoIn, versao_base: int | None =
     # passar de 10% acima do rascunho em código. Sem isso, "sem corrida antes" seria "sem limite agora".
     tinha_corrida = anterior is not None and volume_corrida(anterior, 1) > 0
     referencia = anterior if tinha_corrida else referencia_de_volume(perfil)
-    erros = sorted(
-        {e for s in range(1, 10) for e in validar_plano(plano, perfil, anterior=referencia, semana_corrida=s)}
+
+    def regras(p: PlanoIn) -> set[str]:
+        return {
+            e for s in range(1, 10) for e in validar_plano(p, perfil, anterior=referencia, semana_corrida=s)
+        }
+
+    # Estrutura bloqueia sempre: sem o exercício no catálogo, ou com ele duas vezes no dia, o registro das
+    # séries e a "última vez" se misturam.
+    fora = sorted(
+        {e.exercicio_id for d in plano.dias for e in d.exercicios if por_id(e.exercicio_id) is None}
     )
+    repetidos = [
+        f"{DIAS[d.dia]}: '{i}' repetido no mesmo dia"
+        for d in plano.dias
+        for i in sorted(
+            {
+                e.exercicio_id
+                for e in d.exercicios
+                if [x.exercicio_id for x in d.exercicios].count(e.exercicio_id) > 1
+            }
+        )
+    ]
+    if fora or repetidos:
+        partes = (
+            [f"exercícios fora do catálogo: {', '.join(fora)} (use buscar_exercicio)"] if fora else []
+        ) + repetidos
+        raise ErroFerramenta("o plano não passa: " + " | ".join(partes))
+    erros = regras(plano)
+    if importado:
+        # Plano trazido pelo aluno (de um personal, ou o próprio PDF de volta): a prescrição manda, e o que
+        # foge das regras do perfil vira aviso no card.
+        avisos, erros = sorted(erros), set()
+    else:
+        # Uma mudança pedida não precisa consertar o que o plano ativo já trazia (ex.: um plano importado
+        # fora do perfil): só barra o que ela piora; o resto aparece como aviso.
+        ja_tinha = regras(anterior) & erros if anterior is not None else set()
+        avisos, erros = sorted(ja_tinha), erros - ja_tinha
     if erros:
-        raise ErroFerramenta("a proposta não passa nas regras do plano: " + " | ".join(erros))
+        raise ErroFerramenta("a proposta não passa nas regras do plano: " + " | ".join(sorted(erros)))
     mudancas = diferencas(anterior, plano)
     if anterior is not None and not mudancas:
         raise ErroFerramenta("nada muda em relação ao plano atual. Confira o que o aluno pediu.")
     card = {"mudancas": mudancas, "semana": resumo_semana(plano)}
+    if avisos:
+        card["avisos"] = avisos
     if anterior is not None:
         card |= mudancas_por_divisao(anterior, plano)
     return card
 
 
-def aplicar_plano(db, user_id: int, plano: PlanoIn, versao_base: int | None = None) -> dict:
-    validar_proposta(db, user_id, plano, versao_base)  # perfil ou plano podem ter mudado até a aprovação
-    return {"versao": gravar_plano(db, user_id, plano, "coach")}
+def aplicar_plano(
+    db, user_id: int, plano: PlanoIn, versao_base: int | None = None, importado: bool = False
+) -> dict:
+    # Perfil ou plano podem ter mudado até a aprovação: valida de novo.
+    validar_proposta(db, user_id, plano, versao_base, importado)
+    notas = ["Importado de um documento trazido pelo aluno."] if importado else None
+    return {"versao": gravar_plano(db, user_id, plano, "coach", notas)}
 
 
 def validar_treino_do_dia(

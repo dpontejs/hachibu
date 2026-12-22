@@ -239,7 +239,8 @@ export default function Aprovacao({
   const [recusando, setRecusando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const ajuste = pendente.ferramenta === "ajustar_metas";
-  const plano = pendente.ferramenta === "propor_plano";
+  const planoImportado = pendente.ferramenta === "importar_plano";
+  const plano = pendente.ferramenta === "propor_plano" || planoImportado;
   const importado = pendente.ferramenta === "importar_cardapio";
   const alteraDieta =
     pendente.ferramenta === "propor_cardapio" &&
@@ -298,7 +299,9 @@ export default function Aprovacao({
         <h3 id={titulo} className="rotulo px">
           {ajuste
             ? "PEDIDO DE AJUSTE"
-            : plano
+            : planoImportado
+              ? "PLANO IMPORTADO"
+              : plano
               ? "PROPOSTA DE PLANO"
               : importado
                 ? "DIETA DO PROFISSIONAL"
@@ -440,6 +443,17 @@ export default function Aprovacao({
         </>
       ) : (
         <p className="aprovacao__descricao">{pendente.descricao}</p>
+      )}
+
+      {plano && avisos.length > 0 && (
+        <div className="treino__alerta" role="note">
+          <p>Foge do seu perfil, confira antes de aprovar:</p>
+          <ul>
+            {avisos.map((a, i) => (
+              <li key={i}>{a}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {justificativa && (
