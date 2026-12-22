@@ -35,6 +35,7 @@ class Prato(BaseModel):
 
 
 GRAVAM_SEM_APROVACAO = {
+    "registrar_teste_ciclismo",
     "registrar_teste_corrida",
     "registrar_refeicao",
     "corrigir_refeicao",
@@ -315,6 +316,21 @@ def criar_tools(
         `estimativa` true (VDOT abaixo de 30, típico de quem caminhou o teste): diga que os ritmos são
         aproximados e que vale refazer o teste quando correr mais."""
         return rodar(f.ler_zonas)
+
+    @tool
+    def registrar_teste_ciclismo(
+        potencia_20min_w: int | None = None, ftp_w: int | None = None, data: str | None = None
+    ) -> str:
+        """Registra o FTP de ciclismo que o aluno CONTOU (nunca invente): a potência média do teste de 20 min
+        no máximo (o sistema multiplica por 0,95) OU o FTP já conhecido, um dos dois. Só com medidor de
+        potência. data: AAAA-MM-DD, vazio = hoje. Devolve as zonas Z1–Z5 com a faixa de potência."""
+        return rodar(f.registrar_teste_ciclismo, agora(), potencia_20min_w, ftp_w, data, fuso=fuso)
+
+    @tool
+    def ler_zonas_ciclismo() -> str:
+        """Zonas de ciclismo Z1–Z5: potência (com FTP), FC (com a FC de repouso no perfil) e sempre o esforço
+        1–10 e o teste da fala. Use ao falar de treinos de bicicleta."""
+        return rodar(f.ler_zonas_ciclismo)
 
     @tool
     def registrar_cardio(
@@ -623,6 +639,8 @@ def criar_tools(
         importar_plano,
         registrar_teste_corrida,
         ler_zonas,
+        registrar_teste_ciclismo,
+        ler_zonas_ciclismo,
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,

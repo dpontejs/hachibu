@@ -118,6 +118,17 @@ def registrar_teste(db, user_id: int, dados: TesteIn, hoje: date) -> dict:
     return {"id": cur.lastrowid, "data": data.isoformat()}
 
 
+def fc_do_perfil(db, user_id: int) -> tuple[int | None, int | None]:
+    """(FC máxima, FC de repouso) do perfil; a máxima informada ou a de Tanaka (208 − 0,7 × idade)."""
+    perfil = db.execute(
+        "SELECT idade, fc_max, fc_repouso FROM profiles WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if perfil is None:
+        return None, None
+    fc_max = perfil["fc_max"] or (round(208 - 0.7 * perfil["idade"]) if perfil["idade"] else None)
+    return fc_max, perfil["fc_repouso"]
+
+
 def zonas_atuais(db, user_id: int) -> dict | None:
     """As zonas do teste mais recente, com a FC do perfil se houver; None sem teste."""
     teste = db.execute(
@@ -127,11 +138,7 @@ def zonas_atuais(db, user_id: int) -> dict | None:
     ).fetchone()
     if teste is None:
         return None
-    perfil = db.execute(
-        "SELECT idade, fc_max, fc_repouso FROM profiles WHERE user_id = ?", (user_id,)
-    ).fetchone()
-    fc_repouso = perfil["fc_repouso"] if perfil else None
-    fc_max = (perfil["fc_max"] or round(208 - 0.7 * perfil["idade"])) if perfil and perfil["idade"] else None
+    fc_max, fc_repouso = fc_do_perfil(db, user_id)
     v = vdot(teste["distancia_m"], teste["tempo_s"])
     return {
         "teste": dict(teste),

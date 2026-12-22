@@ -14,11 +14,12 @@ import {
   type SessaoTreino,
 } from "../api";
 import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
+import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
-const ABAS = ["musculacao", "corrida", "cardio"];
+const ABAS = ["musculacao", "corrida", "cardio", "ciclismo"];
 const PEDIDO_AJUSTAR = "Meu plano de treino não cabe mais no meu perfil. Me ajuda a ajustar?";
 
 const DIAS = ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"];
@@ -958,8 +959,8 @@ export default function Treino() {
   const temProgressao = plano.dias.some((d) => d.corrida?.progressao);
   // A aba da modalidade mostra tudo o que não é musculação: corrida, cardio e outras atividades.
   const modalidade = plano.modalidade ?? "corrida";
-  const naModalidade = aba === "corrida" || aba === "cardio";
-  const nomeModalidade = modalidade === "cardio" ? "cardio" : "corrida";
+  const naModalidade = aba === "corrida" || aba === "cardio" || aba === "ciclismo";
+  const nomeModalidade = modalidade;
   const aerobicoHoje = Boolean(hoje.corrida || hoje.cardio || hoje.atividade);
 
   return (
@@ -1124,6 +1125,7 @@ export default function Treino() {
       </section>
 
       {naModalidade && nomeModalidade === "corrida" && <ZonasCorrida hojeIso={hojeIso} />}
+      {naModalidade && nomeModalidade === "ciclismo" && <ZonasCiclismo hojeIso={hojeIso} />}
 
       {!naModalidade && divisoes.length === 0 && (
         <section className="treino__vazio">
