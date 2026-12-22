@@ -1,0 +1,179 @@
+"""PDF com o plano de treino e a dieta, com a identidade do Hachibu: para compartilhar com alguém ou guardar
+de backup (o coach importa a dieta de volta lendo o PDF).
+
+O HTML é montado aqui com f-strings e `html.escape` (duas seções, poucos laços: sem motor de template) e o
+WeasyPrint o converte, com as mesmas fontes do app.
+"""
+
+from datetime import date
+from html import escape
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, Response
+
+from hachibu import cardapio as _cardapio
+from hachibu.auth import UserId
+from hachibu.db import Db
+from hachibu.diario import _hoje as data_de_hoje
+from hachibu.perfil import ler_metas
+from hachibu.treino.diferencas import _corrida_legivel, atividade_legivel, cardio_legivel
+from hachibu.treino.exercicios import por_id
+from hachibu.treino.repositorio import plano_ativo, semana_corrida
+from hachibu.treino.validador import DIAS, corrida_efetiva
+
+router = APIRouter(prefix="/api")
+
+PARTES = {"plano", "dieta"}
+# Fontes do app: em produção vêm com o build do front (static_dir); em dev e nos testes, do código do front.
+FONTES_DEV = Path(__file__).resolve().parents[2] / "web" / "public" / "fonts"
+
+CSS = """
+@page { size: A4; margin: 18mm 16mm; @bottom-right { content: counter(page) "/" counter(pages);
+  font-family: VT323; font-size: 12pt; color: #8a90a2; } }
+@font-face { font-family: "Press Start 2P"; src: url(press-start-2p-latin-400-normal.woff2); }
+@font-face { font-family: VT323; src: url(vt323-latin-400-normal.woff2); }
+@font-face { font-family: Oxanium; src: url(oxanium-latin-400-normal.woff2); }
+@font-face { font-family: Oxanium; font-weight: 600; src: url(oxanium-latin-600-normal.woff2); }
+body { font-family: Oxanium, sans-serif; font-size: 10.5pt; color: #12141a; line-height: 1.4; }
+.capa { background: #12141a; color: #e8e9ee; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; }
+h1, h2 { font-weight: normal; }
+.capa h1 { font-family: "Press Start 2P"; font-size: 16pt; color: #7cf29a; margin: 0 0 6px; }
+.capa p { margin: 0; color: #8a90a2; }
+h2 { font-family: "Press Start 2P"; font-size: 10pt; margin: 22px 0 8px; padding-bottom: 6px;
+  border-bottom: 3px solid #7cf29a; }
+h3 { font-weight: 600; font-size: 11.5pt; margin: 14px 0 4px; }
+.num { font-family: VT323; font-size: 13pt; }
+.mudo { color: #5c6275; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 3px 6px; border-bottom: 1px solid #e3e5ec; vertical-align: top; }
+td.num { text-align: right; white-space: nowrap; }
+.bloco { break-inside: avoid; }
+ul { margin: 2px 0 6px; padding-left: 16px; }
+.opcao { margin-left: 12px; }
+"""
+
+
+def _min(valor: float) -> str:
+    return f"{valor:g}".replace(".", ",")
+
+
+def _plano(db, user_id: int) -> str:
+    ativo = plano_ativo(db, user_id)
+    if ativo is None:
+        return "<h2>PLANO DE TREINO</h2><p>Sem plano de treino ainda.</p>"
+    _, plano = ativo
+    semana = semana_corrida(db, user_id)
+    partes = ["<h2>PLANO DE TREINO</h2>"]
+    divisoes = [d for d in plano.dias if d.exercicios]
+    if divisoes:
+        partes.append('<p class="mudo">Musculação em rodízio: faltou um dia, segue o próximo da lista.</p>')
+    for d in divisoes:
+        linhas = "".join(
+            f"<tr><td>{escape(ex.nome if (ex := por_id(e.exercicio_id)) else e.exercicio_id)}</td>"
+            f'<td class="num">{e.series} × {e.reps_min}–{e.reps_max}</td>'
+            f'<td class="num">{e.descanso_s} s</td></tr>'
+            for e in d.exercicios
+        )
+        partes.append(f'<div class="bloco"><h3>{escape(d.nome)}</h3><table>{linhas}</table></div>')
+    aerobicos = []
+    for d in plano.dias:
+        itens = []
+        if corrida := corrida_efetiva(d.corrida, semana):
+            texto = _corrida_legivel(corrida)
+            if corrida.corre_min and corrida.repeticoes:  # o treino da semana, não só o nome da progressão
+                anda = f" + {_min(corrida.anda_min)} min andando" if corrida.anda_min else ""
+                texto += f" · {_min(corrida.corre_min)} min correndo{anda} × {corrida.repeticoes}"
+            itens.append(texto)
+        if d.cardio:
+            itens.append(cardio_legivel(d.cardio))
+        if d.atividade:
+            itens.append(atividade_legivel(d.atividade))
+        if itens:
+            aerobicos.append(f"<tr><td>{DIAS[d.dia]}</td><td>{escape(' + '.join(itens))}</td></tr>")
+    if aerobicos:
+        partes.append(
+            '<div class="bloco"><h3>Corrida e atividades na semana</h3>'
+            f"<table>{''.join(aerobicos)}</table></div>"
+        )
+    return "".join(partes)
+
+
+def _itens(itens: list[str]) -> str:
+    return "<ul>" + "".join(f"<li>{escape(i)}</li>" for i in itens) + "</ul>"
+
+
+def _dieta(db, user_id: int) -> str:
+    partes = ["<h2>DIETA</h2>"]
+    if metas := ler_metas(db, user_id):
+        partes.append(
+            f'<p>Meta do dia: <span class="num">{metas.kcal}</span> kcal · '
+            f'<span class="num">{metas.proteina_g}</span> g de proteína · '
+            f'<span class="num">{metas.carbo_g}</span> g de carboidrato · '
+            f'<span class="num">{metas.gordura_g}</span> g de gordura</p>'
+        )
+    ativo = _cardapio.ativo(db, user_id)
+    if ativo is None:
+        partes.append("<p>Sem dieta ainda.</p>")
+        return "".join(partes)
+    for bloco in _cardapio.resumir(db, ativo[1]):
+        partes.append(
+            f"<h3>Dia {escape(bloco['nome'])} · {escape(', '.join(bloco['dias']))}</h3>"
+            f'<p class="mudo"><span class="num">{bloco["kcal"]}</span> kcal · '
+            f'<span class="num">{bloco["proteina_g"]}</span> g de proteína</p>'
+        )
+        for r in bloco["refeicoes"]:
+            html = (
+                f'<div class="bloco"><strong>{escape(r["nome"])}</strong> '
+                f'<span class="mudo num">{r["kcal"]} kcal</span>'
+            )
+            html += _itens(r["itens"])
+            for o in r["opcoes"][1:]:  # a primeira é a padrão, já listada acima
+                html += (
+                    f'<div class="opcao"><em>ou {escape(o["nome"])}</em> '
+                    f'<span class="mudo num">{o["kcal"]} kcal</span>'
+                )
+                html += _itens(o["itens"]) + "</div>"
+            if r.get("obs"):
+                html += f'<p class="mudo">{escape(r["obs"])}</p>'
+            partes.append(html + "</div>")
+    return "".join(partes)
+
+
+def montar_html(db, user_id: int, partes: set[str], hoje: date) -> str | None:
+    """HTML do PDF, ou None quando nenhuma das partes pedidas existe (nada para exportar)."""
+    tem_plano = "plano" in partes and plano_ativo(db, user_id) is not None
+    tem_dieta = "dieta" in partes and _cardapio.ativo(db, user_id) is not None
+    if not (tem_plano or tem_dieta):
+        return None
+    corpo = (_plano(db, user_id) if "plano" in partes else "") + (
+        _dieta(db, user_id) if "dieta" in partes else ""
+    )
+    return (
+        f'<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>{CSS}</style></head><body>'
+        f'<div class="capa"><h1>HACHIBU</h1><p>Exportado em {hoje.strftime("%d/%m/%Y")}</p></div>'
+        f"{corpo}</body></html>"
+    )
+
+
+def gerar_pdf(html: str, fontes: Path) -> bytes:
+    from weasyprint import HTML  # importa só quando usa: carrega o Pango, pesado para o resto do app
+
+    return HTML(string=html, base_url=str(fontes) + "/").write_pdf()
+
+
+@router.get("/exportar.pdf")
+def exportar(request: Request, user_id: UserId, db: Db, partes: str = "") -> Response:
+    pedidas = {p.strip() for p in partes.split(",") if p.strip()} or PARTES
+    if pedidas - PARTES:
+        raise HTTPException(422, "parte_desconhecida")
+    dia = data_de_hoje(request)
+    html = montar_html(db, user_id, pedidas, date.fromisoformat(dia))
+    if html is None:
+        raise HTTPException(404, "nada_para_exportar")
+    static = request.app.state.settings.static_dir
+    fontes = Path(static) / "fonts" if static and (Path(static) / "fonts").is_dir() else FONTES_DEV
+    return Response(
+        gerar_pdf(html, fontes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="hachibu-{dia}.pdf"'},
+    )

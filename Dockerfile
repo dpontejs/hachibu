@@ -23,6 +23,9 @@ RUN uv sync --frozen --no-dev --no-editable
 # ---- runtime
 FROM python:3.12-slim
 LABEL org.opencontainers.image.source="https://github.com/dpontejs/hachibu"
+# Pango: o WeasyPrint precisa dele para gerar o PDF exportado (plano e dieta).
+RUN apt-get update && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home app && mkdir /data && chown app:app /data
 COPY --from=build /app/.venv /app/.venv
 COPY --from=web /web/dist /app/static
