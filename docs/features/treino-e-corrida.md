@@ -56,6 +56,7 @@ Ordem nova dos PRs: (1) plano base, validador e tela da semana **sem botão de g
   - Se o coach substituir uma corrida da progressão por uma corrida fixa, aquele dia sai da progressão (`progressao=false`).
 - **Perfil mudou e o plano ficou inválido** *(decisão do builder)*: a aba TREINO roda o validador contra o perfil atual e mostra o aviso "o plano não cabe no seu perfil atual", com "AJUSTAR COM O COACH".
 - **O coach altera o plano propondo a semana inteira**: `propor_plano(plano: PlanoIn, justificativa)`. O código valida, calcula a diferença item a item para a versão atual e pausa com `interrupt()`. O card mostra só as mudanças. Ao aprovar, grava a versão nova com `origem="coach"`.
+- **Plano trazido pelo aluno** (do personal, ou o PDF exportado pelo Hachibu; texto, PDF ou foto): `importar_plano(plano, justificativa)` copia como está. Só a estrutura barra (exercício fora do catálogo ou repetido no dia); as regras do perfil e de corrida viram aviso no card. A versão é gravada com a nota "Importado de um documento trazido pelo aluno." Depois, um `propor_plano` só é barrado pelo que a mudança piora: o que o plano já trazia aparece como aviso (PR #58).
 
 ## Regras do validador (`validar_plano(plano, perfil, anterior) -> list[str]`)
 

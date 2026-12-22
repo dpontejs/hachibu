@@ -51,7 +51,7 @@ Onboarding em duas etapas:
 
 Limites em código, válidos para qualquer fonte que não seja "profissional": nunca abaixo do piso (1200 F / 1500 M) e déficit máximo de 25% do gasto diário. O LLM **propõe e explica**; o número final vem de uma fonte rastreável.
 
-O plano gerado é verificável em Python: dias, minutos, equipamento disponível, exercícios evitados ausentes, volume por grupo muscular, e as **regras de corrida**: volume semanal sobe no máximo 10%, nada de intervalado ou longão no dia seguinte a treino pesado de pernas, pelo menos 1 dia de descanso.
+O plano gerado é verificável em Python: dias, minutos, equipamento disponível, exercícios evitados ausentes, volume por grupo muscular, e as **regras de corrida**: volume semanal sobe no máximo 10%, nada de intervalado ou longão no dia seguinte a treino pesado de pernas, pelo menos 1 dia de descanso. Essas regras barram o plano que o coach monta; num plano **trazido pelo aluno** (do personal, ou o PDF exportado pelo Hachibu, via `importar_plano`) a prescrição manda e elas viram aviso no card, como na dieta do profissional. Só a estrutura barra sempre: exercício fora do catálogo ou repetido no mesmo dia. Uma mudança pedida depois só é barrada pelo que ela piora; o que o plano já trazia aparece como aviso.
 
 **Cardápio semanal:** o coach monta o cardápio a partir das metas, restrições e preferências, fechando kcal e macros com a TACO; grava só após aprovação. A **lista de compras** sai do cardápio por cálculo, sem LLM (soma gramas por alimento na semana, agrupa por categoria). O "Hoje" compara o planejado com o consumido. O cardápio é verificável em Python: kcal de cada dia dentro de ±10% da meta, proteína ≥ 90% da meta, restrições respeitadas.
 

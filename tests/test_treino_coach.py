@@ -459,7 +459,7 @@ def _de_personal():
     """Plano de personal que foge do perfil BASE: 12 exercícios no sábado, fora dos dias do aluno."""
     plano = base().model_dump()
     plano["dias"][5]["nome"] = "Full body (sábado)"
-    plano["dias"][5]["exercicios"] = plano["dias"][0]["exercicios"] * 2
+    plano["dias"][5]["exercicios"] = plano["dias"][0]["exercicios"] + plano["dias"][1]["exercicios"]
     return plano
 
 
@@ -490,3 +490,41 @@ def test_importar_plano_com_exercicio_fora_do_catalogo_nao_chega_ao_aluno(settin
     modelo = roteiro(chamada("importar_plano", {"plano": plano, "justificativa": "x"}), "Corrigi.")
     r = falar(settings, modelo, "importa")
     assert r.pendente is None and ativo(settings) is None
+
+
+def test_importar_plano_com_exercicio_repetido_no_dia_nao_chega_ao_aluno(settings, aluno):
+    plano = base().model_dump()
+    plano["dias"][0]["exercicios"].append(plano["dias"][0]["exercicios"][0])
+    modelo = roteiro(chamada("importar_plano", {"plano": plano, "justificativa": "x"}), "Corrigi.")
+    r = falar(settings, modelo, "importa")
+    assert r.pendente is None and ativo(settings) is None
+
+
+def test_depois_de_importar_o_coach_edita_sem_corrigir_o_resto(settings, aluno):
+    modelo = roteiro(chamada("importar_plano", {"plano": _de_personal(), "justificativa": "x"}), "Ok!")
+    falar(settings, modelo, "importa o treino do meu personal")
+    falar(settings, modelo, decisao={"aprovar": True})
+    versao = ativo(settings)[0]["versao"]
+    trocado = _de_personal()
+    trocado["dias"][0]["exercicios"][0]["exercicio_id"] = "supino_halteres"  # o pedido: trocar um exercício
+    modelo = roteiro(
+        chamada("propor_plano", {"plano": trocado, "justificativa": "troca", "versao_base": versao}), "Ok!"
+    )
+    r = falar(settings, modelo, "troca o supino por halteres")
+    # O que o plano já trazia fora do perfil não barra a troca: aparece como aviso.
+    assert r.pendente is not None and r.pendente.ferramenta == "propor_plano"
+    assert r.pendente.args["avisos"]
+
+
+def test_propor_plano_ainda_barra_o_que_a_mudanca_piora(settings, aluno):
+    modelo = roteiro(chamada("importar_plano", {"plano": base().model_dump(), "justificativa": "x"}), "Ok!")
+    falar(settings, modelo, "importa")
+    falar(settings, modelo, decisao={"aprovar": True})
+    versao = ativo(settings)[0]["versao"]
+    pior = base().model_dump()
+    pior["dias"][0]["exercicios"][0]["exercicio_id"] = "voo_do_dragao"
+    modelo = roteiro(
+        chamada("propor_plano", {"plano": pior, "justificativa": "x", "versao_base": versao}), "Ok."
+    )
+    r = falar(settings, modelo, "troca")
+    assert r.pendente is None
