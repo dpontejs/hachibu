@@ -740,6 +740,7 @@ LIMITES_REGISTRO = {
     "esforco": "o esforço precisa ser de 1 a 10",
     "duracao_min": "a duração precisa ser de 1 a 300 minutos",
     "distancia_km": "a distância precisa ser maior que 0 e no máximo 100 km",
+    "fc_media": "a FC média precisa ser de 40 a 230 bpm",
     "modalidade": "a modalidade precisa ser bicicleta, eliptico, caminhada, escada ou remo",
     "nome": "o nome da atividade precisa ter de 2 a 30 caracteres (ex.: Jiu-jitsu)",
     "intensidade": "a intensidade precisa ser leve, moderada ou intensa",
@@ -764,6 +765,7 @@ def registrar_corrida(
     distancia_km: float | None = None,
     data: str | None = None,
     fuso: str = FUSO_PADRAO,
+    fc_media: int | None = None,
 ) -> dict:
     return _registro(
         aerobico.registrar_corrida,
@@ -776,6 +778,7 @@ def registrar_corrida(
         duracao_min=duracao_min,
         esforco=esforco,
         distancia_km=distancia_km,
+        fc_media=fc_media,
     )
 
 

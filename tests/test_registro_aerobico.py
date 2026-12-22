@@ -246,3 +246,25 @@ def test_apagar_com_o_banco_ocupado_responde_503(settings, iniciante):
     finally:
         trava.execute("ROLLBACK")
         trava.close()
+
+
+def test_corrida_guarda_a_fc_media(iniciante):
+    r = iniciante.post("/api/corridas", json={"duracao_min": 30, "esforco": 4, "fc_media": 148})
+    assert r.status_code == 201 and r.json()["sessao"]["fc_media"] == 148
+    assert (
+        iniciante.post("/api/corridas", json={"duracao_min": 30, "esforco": 4, "fc_media": 300}).status_code
+        == 422
+    )
+
+
+def test_coach_registra_a_fc_media_da_corrida(settings, iniciante):
+    import json
+    from datetime import UTC, datetime
+
+    from hachibu.coach.tools import criar_tools
+
+    tools = {
+        t.name: t for t in criar_tools(settings.db_path, 1, lambda: datetime(2026, 12, 22, 15, tzinfo=UTC))
+    }
+    r = json.loads(tools["registrar_corrida"].invoke({"duracao_min": 30, "esforco": 4, "fc_media": 150}))
+    assert r["sessao"]["fc_media"] == 150

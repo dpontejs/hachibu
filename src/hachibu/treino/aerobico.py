@@ -45,6 +45,7 @@ class CorridaIn(BaseModel):
     duracao_min: float = Field(ge=1, le=300)
     esforco: int = Field(ge=1, le=10)
     distancia_km: float | None = Field(default=None, gt=0, le=100)
+    fc_media: int | None = Field(default=None, ge=40, le=230)  # de relógio, opcional
     plano_dia: int | None = Field(default=None, ge=0, le=6)
     data: date | None = None
 
@@ -103,6 +104,7 @@ def registro(row) -> dict:
         "duracao_min",
         "distancia_km",
         "esforco",
+        "fc_media",
         "modalidade",
         "intensidade",
         "iniciada_em",
@@ -165,6 +167,7 @@ def registrar_corrida(db, user_id: int, hoje: date, dados: CorridaIn) -> dict:
             duracao_min=dados.duracao_min,
             distancia_km=dados.distancia_km,
             esforco=dados.esforco,
+            fc_media=dados.fc_media,
             semana_progressao=semana_progressao,
         )
         if conta:

@@ -435,6 +435,31 @@ describe("Treino", () => {
       await waitFor(() => expect(chamadas.filter((c) => c.url === "/api/plano").length).toBe(2));
     });
 
+    it("a FC média do relógio vai junto, e aparece no registro", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
+      // A recarga dos feitos devolve a corrida registrada (como o servidor faria depois do POST).
+      let registrada = false;
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json(registrada ? [{ ...CORRIDA_FEITA, fc_media: 148 }] : []);
+        if (u === "/api/corridas" && init?.method === "POST") {
+          registrada = true;
+          return json({ sessao: { ...CORRIDA_FEITA, fc_media: 148 }, progressao: null });
+        }
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino("/treino/corrida");
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
+      await user.type(within(hoje).getByLabelText(/fc média/i), "148");
+      await user.click(within(hoje).getByRole("radio", { name: "5" }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar corrida/i }));
+      const post = chamadas.find((c) => c.url === "/api/corridas")!;
+      expect(JSON.parse(String(post.init!.body))).toMatchObject({ fc_media: 148 });
+      expect(await within(hoje).findByText(/fc 148/i)).toBeInTheDocument();
+    });
+
     it("sem esforço escolhido não salva", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       comRegistro({});

@@ -24,6 +24,7 @@ MIGRACOES = [
     "017_sem_detalhes.sql",
     "018_origem_cardapio.sql",
     "019_testes_corrida.sql",
+    "020_fc_media_corrida.sql",
 ]
 
 CONVITE = "convite-teste"

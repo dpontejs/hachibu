@@ -155,6 +155,7 @@ const numero = (texto: string) => Number(texto.trim().replace(",", "."));
 function detalheCorrida(f: SessaoFeita): string {
   const partes = [minutos(f.duracao_min ?? 0), `esforço ${f.esforco}`];
   if (f.distancia_km) partes.push(`${String(f.distancia_km).replace(".", ",")} km`);
+  if (f.fc_media) partes.push(`FC ${f.fc_media}`);
   return partes.join(" · ");
 }
 
@@ -170,6 +171,7 @@ function RegistroCorrida(props: {
   const [aberto, setAberto] = useState(false);
   const [duracao, setDuracao] = useState(String(c.duracao_min));
   const [distancia, setDistancia] = useState("");
+  const [fc, setFc] = useState("");
   const [esforco, setEsforco] = useState<number | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -194,6 +196,8 @@ function RegistroCorrida(props: {
   const minutosOk = numero(duracao) >= 1 && numero(duracao) <= 300;
   const km = distancia.trim() ? numero(distancia) : undefined;
   const distanciaOk = km === undefined || (km > 0 && km <= 100);
+  const bpm = fc.trim() ? Number(fc) : undefined;
+  const fcOk = bpm === undefined || (Number.isInteger(bpm) && bpm >= 40 && bpm <= 230);
 
   async function salvar() {
     if (esforco === null) return;
@@ -205,6 +209,7 @@ function RegistroCorrida(props: {
           duracao_min: numero(duracao),
           esforco,
           ...(km !== undefined && { distancia_km: km }),
+          ...(bpm !== undefined && { fc_media: bpm }),
           plano_dia: dia,
           data: isoLocal(new Date()),
         }),
@@ -245,6 +250,16 @@ function RegistroCorrida(props: {
             aria-invalid={!distanciaOk}
           />
         </label>
+        <label className="campo campo--num">
+          <span className="campo__rotulo">FC média (bpm, opcional)</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={fc}
+            onChange={(e) => setFc(e.target.value)}
+            aria-invalid={!fcOk}
+          />
+        </label>
       </div>
       <fieldset className="treino__esforco">
         <legend className="campo__rotulo">Esforço (1 = muito leve · 10 = máximo)</legend>
@@ -259,7 +274,7 @@ function RegistroCorrida(props: {
         <button
           type="submit"
           className="botao"
-          disabled={salvando || esforco === null || !minutosOk || !distanciaOk}
+          disabled={salvando || esforco === null || !minutosOk || !distanciaOk || !fcOk}
           aria-label="Salvar corrida"
         >
           {salvando ? "SALVANDO…" : "SALVAR"}
