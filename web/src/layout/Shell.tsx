@@ -88,7 +88,7 @@ export default function Shell() {
         </Link>
         <nav className="lateral__nav">
           {TELAS.map((t) => (
-            <NavLink key={t.para} to={t.para} end className="lateral__item">
+            <NavLink key={t.para} to={t.para} end={t.para === "/"} className="lateral__item">
               <Icone nome={t.icone} />
               <span>{t.nome}</span>
             </NavLink>
@@ -125,7 +125,7 @@ export default function Shell() {
 
       <nav className="inferior px" aria-label="Navegação principal">
         {TELAS.map((t) => (
-          <NavLink key={t.para} to={t.para} end className="inferior__item">
+          <NavLink key={t.para} to={t.para} end={t.para === "/"} className="inferior__item">
             <Icone nome={t.icone} tamanho={18} />
             <span>{t.curto}</span>
           </NavLink>

@@ -34,7 +34,7 @@ function App() {
           <Route index element={<Hoje />} />
           <Route path="perfil" element={<Perfil />} />
           <Route path="comida" element={<Comida />} />
-          <Route path="treino" element={<Treino />} />
+          <Route path="treino/:aba?" element={<Treino />} />
           <Route path="treino/sessao/:id" element={<SessaoTreino />} />
           <Route path="progresso" element={<Progresso />} />
           <Route path="coach" element={<TelaCoach />} />

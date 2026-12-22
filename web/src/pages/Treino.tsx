@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import {
   api,
   mensagemDeErro,
@@ -15,6 +15,8 @@ import {
 import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
+/** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
+const ABAS = ["musculacao", "corrida", "cardio"];
 const PEDIDO_AJUSTAR = "Meu plano de treino não cabe mais no meu perfil. Me ajuda a ajustar?";
 
 const DIAS = ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"];
@@ -618,6 +620,7 @@ export default function Treino() {
   const [plano, setPlano] = useState<PlanoTreino | null | undefined>(undefined);
   const [erro, setErro] = useState<string | null>(null);
   const navegar = useNavigate();
+  const { aba } = useParams();
   const pedir = (texto: string) => abrirCoachCom(texto, navegar);
   const [apagando, setApagando] = useState(false);
   const [aberta, setAberta] = useState<SessaoTreino | null>(null);
@@ -832,6 +835,7 @@ export default function Treino() {
     return () => document.removeEventListener("visibilitychange", atualizar);
   }, [carregar]);
 
+  if (aba !== undefined && !ABAS.includes(aba)) return <Navigate to="/treino/musculacao" replace />;
   if (plano === undefined && !erro) return <p className="carregando px">CARREGANDO</p>;
 
   if (plano === null)
@@ -908,12 +912,17 @@ export default function Treino() {
     (d) => d.corrida || d.cardio || d.atividade || feitas.some((f) => f.plano_dia === d.dia && f.tipo !== "musculacao"),
   );
   const temProgressao = plano.dias.some((d) => d.corrida?.progressao);
+  // A aba da modalidade mostra tudo o que não é musculação: corrida, cardio e outras atividades.
+  const modalidade = plano.modalidade ?? "corrida";
+  const naModalidade = aba === "corrida" || aba === "cardio";
+  const nomeModalidade = modalidade === "cardio" ? "cardio" : "corrida";
+  const aerobicoHoje = Boolean(hoje.corrida || hoje.cardio || hoje.atividade);
 
   return (
     <div className="treino">
       <header className="treino__topo">
         <h1 className="rotulo px">TREINO</h1>
-        {temProgressao && (
+        {naModalidade && temProgressao && (
           <span className="treino__semana mudo">
             {plano.progressao?.concluida
               ? "Corrida: progressão concluída"
@@ -921,6 +930,23 @@ export default function Treino() {
           </span>
         )}
       </header>
+
+      <nav className="abas" aria-label="Abas do treino">
+        <Link
+          to="/treino/musculacao"
+          className={`abas__aba px${naModalidade ? "" : " abas__aba--on"}`}
+          aria-current={naModalidade ? undefined : "page"}
+        >
+          MUSCULAÇÃO
+        </Link>
+        <Link
+          to={`/treino/${nomeModalidade}`}
+          className={`abas__aba px${naModalidade ? " abas__aba--on" : ""}`}
+          aria-current={naModalidade ? "page" : undefined}
+        >
+          {nomeModalidade.toUpperCase()}
+        </Link>
+      </nav>
 
       {plano.avisos.length > 0 && (
         <section className="aviso treino__avisos" role="status">
@@ -946,18 +972,23 @@ export default function Treino() {
         <h2 id="treino-hoje" className="rotulo px">
           HOJE · {DIAS[hojeIdx]}
         </h2>
-        <h3 className="treino__nome">{muscHoje.exercicios.length ? muscHoje.nome : hoje.nome}</h3>
-        {!muscHoje.exercicios.length && !hoje.corrida && !hoje.cardio && !hoje.atividade && (
-          <p className="mudo">Dia de descanso. Recuperar também é treino.</p>
+        {!naModalidade && (
+          <>
+            <h3 className="treino__nome">{muscHoje.exercicios.length ? muscHoje.nome : "Descanso da musculação"}</h3>
+            {!muscHoje.exercicios.length && !aerobicoHoje && (
+              <p className="mudo">Dia de descanso. Recuperar também é treino.</p>
+            )}
+            {feitoHoje && muscHoje.exercicios.length > 0 && <p className="treino__feito px">✓ FEITO</p>}
+            {fila?.alerta && !feitoHoje && (
+              <p className="treino__alerta" role="note">
+                {fila.alerta}
+              </p>
+            )}
+            <Exercicios d={muscHoje} />
+          </>
         )}
-        {feitoHoje && muscHoje.exercicios.length > 0 && <p className="treino__feito px">✓ FEITO</p>}
-        {fila?.alerta && !feitoHoje && (
-          <p className="treino__alerta" role="note">
-            {fila.alerta}
-          </p>
-        )}
-        <Exercicios d={muscHoje} />
-        {hoje.atividade && (
+        {naModalidade && !aerobicoHoje && <h3 className="treino__nome">Nada de {nomeModalidade} hoje</h3>}
+        {naModalidade && hoje.atividade && (
           <>
             <Atividade a={hoje.atividade} />
             <RegistroAtividade
@@ -970,7 +1001,7 @@ export default function Treino() {
             />
           </>
         )}
-        {hoje.corrida && (
+        {naModalidade && hoje.corrida && (
           <>
             <Corrida c={hoje.corrida} />
             <RegistroCorrida
@@ -983,12 +1014,12 @@ export default function Treino() {
             />
           </>
         )}
-        {avisoCorrida && (
+        {naModalidade && avisoCorrida && (
           <p className="treino__progresso" role="status">
             {avisoCorrida}
           </p>
         )}
-        {hoje.cardio && (
+        {naModalidade && hoje.cardio && (
           <>
             <Cardio c={hoje.cardio} />
             <RegistroCardio
@@ -1001,8 +1032,8 @@ export default function Treino() {
             />
           </>
         )}
-        {blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
-        {fila && feitoHoje && !aberta && (
+        {!naModalidade && blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
+        {!naModalidade && fila && feitoHoje && !aberta && (
           <button
             type="button"
             className="treino__livre"
@@ -1020,21 +1051,29 @@ export default function Treino() {
         </h2>
         <details>
           <summary>
-            <span className="treino__nome">
-              {muscAmanha.exercicios.length ? muscAmanha.nome : amanha.corrida || amanha.cardio || amanha.atividade ? amanha.nome : "Descanso"}
-            </span>
-            {resumo({ ...amanha, exercicios: muscAmanha.exercicios }) && (
-              <span className="mudo"> · {resumo({ ...amanha, exercicios: muscAmanha.exercicios })}</span>
+            {naModalidade ? (
+              <span className="treino__nome">
+                {resumo({ ...amanha, exercicios: [] }) || `Nada de ${nomeModalidade}`}
+              </span>
+            ) : (
+              <>
+                <span className="treino__nome">
+                  {muscAmanha.exercicios.length ? muscAmanha.nome : "Descanso da musculação"}
+                </span>
+                {muscAmanha.exercicios.length > 0 && (
+                  <span className="mudo"> · {resumo({ ...muscAmanha, corrida: null, cardio: null, atividade: null })}</span>
+                )}
+              </>
             )}
           </summary>
-          <Exercicios d={muscAmanha} />
-          {amanha.corrida && <Corrida c={amanha.corrida} />}
-          {amanha.cardio && <Cardio c={amanha.cardio} />}
-          {amanha.atividade && <Atividade a={amanha.atividade} />}
+          {!naModalidade && <Exercicios d={muscAmanha} />}
+          {naModalidade && amanha.corrida && <Corrida c={amanha.corrida} />}
+          {naModalidade && amanha.cardio && <Cardio c={amanha.cardio} />}
+          {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
         </details>
       </section>
 
-      {divisoes.length > 0 && (
+      {!naModalidade && divisoes.length > 0 && (
         <section aria-labelledby="treino-divisoes">
           <h2 id="treino-divisoes" className="rotulo px">
             DIVISÕES
@@ -1070,7 +1109,16 @@ export default function Treino() {
         </section>
       )}
 
-      {aerobicos.length > 0 && (
+      {naModalidade && aerobicos.length === 0 && (
+        <section className="treino__vazio">
+          <p>Nada de {nomeModalidade} no plano ainda.</p>
+          <button type="button" className="botao" onClick={() => pedir(`Quero incluir ${nomeModalidade} no meu plano.`)}>
+            AJUSTAR COM O COACH
+          </button>
+        </section>
+      )}
+
+      {naModalidade && aerobicos.length > 0 && (
         <section aria-labelledby="treino-semana">
           <h2 id="treino-semana" className="rotulo px">
             CORRIDA E ATIVIDADES NA SEMANA
