@@ -86,6 +86,18 @@ describe("Perfil", () => {
     expect(within(grupo("Sexo").parentElement!).queryByText("Escolha uma opção.")).toBeNull();
   });
 
+  it("a FC das zonas de corrida volta no salvar e pode ser editada", async () => {
+    const corpos = api({ ...PERFIL, fc_max: 188, fc_repouso: 58 });
+    const user = abrir();
+    const repouso = await screen.findByRole("spinbutton", { name: /fc de repouso/i });
+    expect(repouso).toHaveValue(58);
+    await user.clear(repouso);
+    await user.type(repouso, "55");
+    await user.click(salvar());
+    await waitFor(() => expect(corpos).toHaveLength(1));
+    expect(corpos[0]).toMatchObject({ fc_max: 188, fc_repouso: 55 });
+  });
+
   it("manda a atividade do dia a dia e as preferências de corrida", async () => {
     const corpos = api();
     const user = abrir();

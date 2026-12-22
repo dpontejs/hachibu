@@ -42,6 +42,8 @@ interface Form {
   minutos_cardio: string;
   percentual_gordura: string;
   cintura_cm: string;
+  fc_repouso: string;
+  fc_max: string;
   condicoes_saude: string;
   meta_profissional_kcal: string;
   meta_profissional_proteina_g: string;
@@ -69,6 +71,8 @@ const VAZIO: Form = {
   minutos_cardio: "",
   percentual_gordura: "",
   cintura_cm: "",
+  fc_repouso: "",
+  fc_max: "",
   condicoes_saude: "",
   meta_profissional_kcal: "",
   meta_profissional_proteina_g: "",
@@ -100,6 +104,8 @@ function deApi(p: DadosPerfil): Form {
     minutos_cardio: s(p.minutos_cardio),
     percentual_gordura: s(p.percentual_gordura),
     cintura_cm: s(p.cintura_cm),
+    fc_repouso: s(p.fc_repouso),
+    fc_max: s(p.fc_max),
     condicoes_saude: p.condicoes_saude ?? "",
     meta_profissional_kcal: s(p.meta_profissional_kcal),
     meta_profissional_proteina_g: s(p.meta_profissional_proteina_g),
@@ -130,6 +136,8 @@ function paraApi(f: Form): DadosPerfil {
     minutos_cardio: f.cardio === "sim" ? opcional(f.minutos_cardio) : null,
     percentual_gordura: opcional(f.percentual_gordura),
     cintura_cm: opcional(f.cintura_cm),
+    fc_repouso: opcional(f.fc_repouso),
+    fc_max: opcional(f.fc_max),
     condicoes_saude: f.condicoes_saude.trim() || null,
     // Campo vazio manda null: apagar a meta profissional volta para a fórmula.
     meta_profissional_kcal: opcional(f.meta_profissional_kcal),
@@ -159,13 +167,14 @@ function resumoMedidas(f: Form): string {
   const partes = [
     f.percentual_gordura && `${f.percentual_gordura}% de gordura`,
     f.cintura_cm && `cintura ${f.cintura_cm} cm`,
+    f.fc_repouso && `FC de repouso ${f.fc_repouso}`,
     f.condicoes_saude.trim() && "condições de saúde",
   ].filter(Boolean);
   return partes.length ? partes.join(" · ") : "não informado";
 }
 
 // Campos de cada seção recolhida: com erro em algum deles, a seção abre para o erro aparecer.
-const CAMPOS_MEDIDAS = ["percentual_gordura", "cintura_cm", "condicoes_saude"];
+const CAMPOS_MEDIDAS = ["percentual_gordura", "cintura_cm", "fc_repouso", "fc_max", "condicoes_saude"];
 const CAMPOS_NUTRI = [
   "meta_profissional_kcal",
   "meta_profissional_proteina_g",
@@ -391,6 +400,11 @@ export default function Perfil() {
           <div className="grade-2">
             {numero("percentual_gordura", "Gordura", "%", 3, 60, false)}
             {numero("cintura_cm", "Cintura", "cm", 40, 200, false)}
+          </div>
+          {/* Para as zonas de corrida por FC (relógio): sem a de repouso, as zonas ficam só com ritmo. */}
+          <div className="grade-2">
+            {numero("fc_repouso", "FC de repouso", "bpm", 30, 110, false)}
+            {numero("fc_max", "FC máxima (se souber)", "bpm", 120, 230, false)}
           </div>
           <label className="campo">
             <span className="campo__rotulo">Condições de saúde</span>

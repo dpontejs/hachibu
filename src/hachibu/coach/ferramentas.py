@@ -7,6 +7,7 @@ o modelo nunca escolhe o usuário. Erro de uso vira ErroFerramenta com mensagem 
 import logging
 from datetime import UTC, date, datetime, timedelta
 
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from hachibu import cardapio as _cardapio
@@ -32,6 +33,7 @@ from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_d
 from hachibu.perfil import gravar_perfil, ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
+from hachibu.treino import zonas as zonas_mod
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
@@ -911,3 +913,41 @@ def treinos_da_semana(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO
         if aerobico.tem_progressao(db, user_id)
         else None,
     }
+
+
+# ---------- teste de corrida e zonas ----------
+
+
+def registrar_teste_corrida(
+    db,
+    user_id: int,
+    agora: datetime,
+    distancia_m: int,
+    tempo_s: int,
+    fc_media: int | None = None,
+    data: str | None = None,
+    fuso: str = FUSO_PADRAO,
+) -> dict:
+    """Teste que o aluno CONTOU que fez. Devolve as zonas novas."""
+    dia = hoje(fuso, agora)
+    try:
+        dados = zonas_mod.TesteIn(
+            distancia_m=distancia_m, tempo_s=tempo_s, fc_media=fc_media, data=data or dia.isoformat()
+        )
+        zonas_mod.registrar_teste(db, user_id, dados, dia)
+    except ValidationError as e:
+        raise ErroFerramenta("teste recusado: " + "; ".join(_campo_invalido(x) for x in e.errors())) from None
+    except HTTPException as e:
+        raise ErroFerramenta(f"teste recusado: {e.detail}") from None
+    return zonas_mod.zonas_atuais(db, user_id)
+
+
+def ler_zonas(db, user_id: int) -> dict:
+    atuais = zonas_mod.zonas_atuais(db, user_id)
+    if atuais is None:
+        raise ErroFerramenta(
+            "o aluno ainda não fez o teste. Proponha o de Cooper (o mais longe possível em 12 min, pode "
+            "alternar caminhada e corrida; serve a qualquer nível) ou 2,4 km no melhor ritmo, e registre com "
+            "registrar_teste_corrida."
+        )
+    return atuais
