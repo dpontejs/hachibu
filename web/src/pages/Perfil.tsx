@@ -438,7 +438,49 @@ export default function Perfil() {
       </form>
 
       {!novo && <Memorias />}
+      {!novo && <Exportar />}
     </div>
+  );
+}
+
+/** PDF com o plano e a dieta, para compartilhar ou guardar de backup. O link abre o arquivo direto: no
+ * celular, o visualizador do sistema já tem o compartilhar. */
+function Exportar() {
+  const [partes, setPartes] = useState({ plano: true, dieta: true });
+  const marcadas = (Object.keys(partes) as (keyof typeof partes)[]).filter((p) => partes[p]);
+  return (
+    <section className="memorias" aria-labelledby="exportar-titulo">
+      <h2 id="exportar-titulo" className="rotulo px">
+        EXPORTAR
+      </h2>
+      <p className="mudo memorias__nota">
+        Um PDF para compartilhar com seu personal ou nutricionista, ou guardar de backup.
+      </p>
+      <div className="exportar__partes">
+        {(
+          [
+            ["plano", "Plano de treino"],
+            ["dieta", "Dieta"],
+          ] as const
+        ).map(([chave, rotulo]) => (
+          <label key={chave} className="exportar__parte">
+            <input
+              type="checkbox"
+              checked={partes[chave]}
+              onChange={(e) => setPartes((atual) => ({ ...atual, [chave]: e.target.checked }))}
+            />
+            {rotulo}
+          </label>
+        ))}
+      </div>
+      {marcadas.length > 0 ? (
+        <a className="botao" href={`/api/exportar.pdf?partes=${marcadas.join(",")}`} download>
+          BAIXAR PDF
+        </a>
+      ) : (
+        <p className="mudo memorias__nota">Marque o que vai no PDF.</p>
+      )}
+    </section>
   );
 }
 

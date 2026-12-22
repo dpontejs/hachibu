@@ -179,4 +179,16 @@ describe("Perfil", () => {
     expect(medidas).not.toHaveAttribute("open");
     expect(medidas).toHaveTextContent(/não informado/i);
   });
+
+  it("o link de exportar monta as partes marcadas", async () => {
+    api();
+    const user = abrir();
+    const exportar = await screen.findByRole("region", { name: /exportar/i });
+    const link = () => within(exportar).queryByRole("link", { name: /baixar pdf/i });
+    expect(link()).toHaveAttribute("href", "/api/exportar.pdf?partes=plano,dieta");
+    await user.click(within(exportar).getByRole("checkbox", { name: /dieta/i }));
+    expect(link()).toHaveAttribute("href", "/api/exportar.pdf?partes=plano");
+    await user.click(within(exportar).getByRole("checkbox", { name: /plano de treino/i }));
+    expect(link()).not.toBeInTheDocument();
+  });
 });

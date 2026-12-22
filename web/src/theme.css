@@ -2552,6 +2552,16 @@ a.abas__aba {
   flex-direction: column;
   gap: 14px;
 }
+.exportar__partes {
+  display: flex;
+  gap: 18px;
+}
+.exportar__parte {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
 .memorias__nota {
   margin: 0;
 }
