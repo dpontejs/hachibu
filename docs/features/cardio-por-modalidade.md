@@ -1,7 +1,7 @@
 # Cardio por modalidade
 
 - **Data:** 2026-12-22
-- **Status:** aprovada
+- **Status:** entregue (PRs #54, #60–#65; pendente: gasto e teto do pedal pelo plano)
 - **ADRs:** —
 
 ## Objetivo
