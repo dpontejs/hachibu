@@ -139,6 +139,13 @@ def test_rota_do_plano_traz_a_fila(settings, com_plano):
     assert com_plano.get("/api/plano").json()["fila"]["proximo"] == 1
 
 
+def test_rota_do_plano_traz_a_modalidade_pelo_perfil(com_plano):
+    assert com_plano.get("/api/plano").json()["modalidade"] == "corrida"  # perfil BASE: corridas padrão
+    perfil = com_plano.get("/api/perfil").json()["perfil"]
+    assert com_plano.put("/api/perfil", json={**perfil, "corridas_semana": 0}).status_code == 200
+    assert com_plano.get("/api/plano").json()["modalidade"] == "cardio"
+
+
 def test_sessao_sem_series_ou_aberta_nao_anda_a_fila(settings, com_plano):
     _sessao(settings, 0, "2026-11-30")
     _sessao(settings, 1, "2026-12-01", series=0)
