@@ -5,12 +5,12 @@ O HTML é montado aqui com f-strings e `html.escape` (duas seções, poucos laç
 WeasyPrint o converte, com as mesmas fontes do app.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from hachibu import cardapio as _cardapio
 from hachibu.auth import UserId
@@ -26,7 +26,8 @@ from hachibu.treino.validador import DIAS, corrida_efetiva
 
 router = APIRouter(prefix="/api")
 
-PARTES = {"plano", "dieta"}
+PARTES = {"plano", "dieta", "historico"}
+PADRAO = {"plano", "dieta"}  # sem `partes`: o que o PDF trazia antes do histórico
 # Fontes do app: em produção vêm com o build do front (static_dir); em dev e nos testes, do código do front.
 FONTES_DEV = Path(__file__).resolve().parents[2] / "web" / "public" / "fonts"
 
@@ -185,14 +186,69 @@ def _dieta(db, user_id: int) -> str:
     return "".join(partes)
 
 
-def montar_html(db, user_id: int, partes: set[str], hoje: date) -> str | None:
-    """HTML do PDF, ou None quando nenhuma das partes pedidas existe (nada para exportar)."""
+def _series(series: list) -> str:
+    return ", ".join(_carga(s["carga_kg"], s["reps"]) for s in series)
+
+
+def _aerobico(row) -> str:
+    partes = [f"{_min(row['duracao_min'])} min"] if row["duracao_min"] else []
+    if row["distancia_km"]:
+        partes.append(f"{_min(row['distancia_km'])} km")
+    if row["modalidade"]:
+        partes.insert(0, row["modalidade"])
+    if row["intensidade"]:
+        partes.append(row["intensidade"])
+    if row["esforco"]:
+        partes.append(f"esforço {row['esforco']}")
+    return " · ".join(partes)
+
+
+def _historico(db, user_id: int, hoje: date, semanas: int) -> str:
+    """Os treinos finalizados no período, o mais recente primeiro: a musculação com as séries de cada
+    exercício; corrida, cardio e atividades com tempo, distância e esforço."""
+    titulo = f'<h2>HISTÓRICO</h2><p class="mudo">Treinos registrados nas últimas {semanas} semanas.</p>'
+    sessoes = db.execute(
+        "SELECT * FROM sessoes WHERE user_id = ? AND finalizada_em IS NOT NULL AND data > ? AND data <= ? "
+        "ORDER BY data DESC, finalizada_em DESC",
+        (user_id, (hoje - timedelta(weeks=semanas)).isoformat(), hoje.isoformat()),
+    ).fetchall()
+    if not sessoes:
+        return f"<h2>HISTÓRICO</h2><p>Sem treinos registrados nas últimas {semanas} semanas.</p>"
+    blocos = []
+    for s in sessoes:
+        quando = date.fromisoformat(s["data"]).strftime("%d/%m")
+        cabeca = f'<h3><span class="num">{quando}</span> · {escape(s["nome"])}</h3>'
+        if s["tipo"] != "musculacao":
+            blocos.append(f'<div class="bloco">{cabeca}<p>{escape(_aerobico(s))}</p></div>')
+            continue
+        por_ex: dict[str, list] = {}
+        for x in db.execute(
+            "SELECT exercicio_id, carga_kg, reps FROM series WHERE sessao_id = ? "
+            "ORDER BY ordem_exercicio, ordem",
+            (s["id"],),
+        ):
+            por_ex.setdefault(x["exercicio_id"], []).append(x)
+        linhas = "".join(
+            f"<tr><td>{escape(ex.nome if (ex := por_id(i)) else i)}</td>"
+            f'<td class="num">{_series(series)}</td></tr>'
+            for i, series in por_ex.items()
+        )
+        corpo = f"<table>{linhas}</table>" if linhas else '<p class="mudo">Registrado sem as cargas.</p>'
+        blocos.append(f'<div class="bloco">{cabeca}{corpo}</div>')
+    return titulo + "".join(blocos)
+
+
+def montar_html(db, user_id: int, partes: set[str], hoje: date, semanas: int = 4) -> str | None:
+    """HTML do PDF, ou None quando nenhuma das partes pedidas existe (nada para exportar). O histórico
+    sempre existe: sem treinos no período, diz isso."""
     tem_plano = "plano" in partes and plano_ativo(db, user_id) is not None
     tem_dieta = "dieta" in partes and _cardapio.ativo(db, user_id) is not None
-    if not (tem_plano or tem_dieta):
+    if not (tem_plano or tem_dieta or "historico" in partes):
         return None
-    corpo = (_plano(db, user_id, hoje) if "plano" in partes else "") + (
-        _dieta(db, user_id) if "dieta" in partes else ""
+    corpo = (
+        (_plano(db, user_id, hoje) if "plano" in partes else "")
+        + (_dieta(db, user_id) if "dieta" in partes else "")
+        + (_historico(db, user_id, hoje, semanas) if "historico" in partes else "")
     )
     return (
         f'<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>{CSS}</style></head><body>'
@@ -225,12 +281,14 @@ def gerar_pdf(html: str, fontes: Path) -> bytes:
 
 
 @router.get("/exportar.pdf")
-def exportar(request: Request, user_id: UserId, db: Db, partes: str = "") -> Response:
-    pedidas = {p.strip() for p in partes.split(",") if p.strip()} or PARTES
+def exportar(
+    request: Request, user_id: UserId, db: Db, partes: str = "", semanas: int = Query(4, ge=1, le=52)
+) -> Response:
+    pedidas = {p.strip() for p in partes.split(",") if p.strip()} or PADRAO
     if pedidas - PARTES:
         raise HTTPException(422, "parte_desconhecida")
     dia = data_de_hoje(request)
-    html = montar_html(db, user_id, pedidas, date.fromisoformat(dia))
+    html = montar_html(db, user_id, pedidas, date.fromisoformat(dia), semanas)
     if html is None:
         raise HTTPException(404, "nada_para_exportar")
     static = request.app.state.settings.static_dir
