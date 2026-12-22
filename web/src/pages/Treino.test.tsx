@@ -168,11 +168,18 @@ describe("Treino", () => {
     expect(screen.getByRole("button", { name: /ajustar com o coach/i })).toBeInTheDocument();
   });
 
+  it("com modalidade cardio, a semana se chama Cardio e atividades", async () => {
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, modalidade: "cardio" }) : undefined));
+    renderTreino("/treino/cardio");
+    expect(await screen.findByRole("heading", { name: /cardio e atividades na semana/i })).toBeInTheDocument();
+  });
+
   it("plano sem cardio: a aba explica e oferece o coach", async () => {
     const dias = PLANO.dias.map((d) => ({ ...d, corrida: null }));
     servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias, modalidade: "cardio" }) : undefined));
     renderTreino("/treino/cardio");
     expect(await screen.findByText(/nada de cardio no plano/i)).toBeInTheDocument();
+    expect(screen.queryByText(/corrida e atividades/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /ajustar com o coach/i })).toBeInTheDocument();
   });
 
