@@ -52,7 +52,7 @@ def test_html_traz_o_plano_e_a_dieta(settings, aluno):
     assert "Supino reto com barra" in html and "3 × 8–12" in html
     assert "Café" in html and "Almoço" in html and "Jantar" in html
     assert "2692" in html.replace(".", "")  # meta de kcal do perfil BASE
-    assert "7 × (1 min Z2 + 2 min Z1)" in html  # semana 1 da progressão em blocos, não só o nome
+    assert "1 min correndo + 2 min andando × 7" in html  # semana 1 da progressão, não só o nome
     assert "Z2 rodagem (esforço 3-4)" in html  # a legenda das zonas
     assert "esforço 3-5" in html
 

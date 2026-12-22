@@ -13,7 +13,7 @@ from tests.test_metas import BASE
 
 TIRO = {
     "tipo": "intervalado",
-    "duracao_min": 23,
+    "duracao_min": 28,
     "esforco_alvo": "8",
     "blocos": [
         {"duracao_min": 5, "zona": 1},
@@ -28,9 +28,17 @@ ZONAS = [
 ]
 
 
-def test_duracao_sai_dos_blocos():
-    c = CorridaPlano(**TIRO | {"duracao_min": 99})
-    assert c.duracao_min == 28  # 5 + 6 × (2 + 1) + 5
+def test_duracao_precisa_bater_com_os_blocos():
+    assert CorridaPlano(**TIRO | {"duracao_min": 28}).duracao_min == 28  # 5 + 6 × (2 + 1) + 5
+    with pytest.raises(ValidationError, match="soma dos blocos"):  # nada é trocado em silêncio
+        CorridaPlano(**TIRO | {"duracao_min": 99})
+    with pytest.raises(ValidationError):  # a soma não passa do teto
+        CorridaPlano(
+            tipo="longao",
+            duracao_min=240,
+            esforco_alvo="3",
+            blocos=[{"duracao_min": 125, "zona": 2, "repeticoes": 2}],
+        )
 
 
 def test_bloco_precisa_de_tempo_ou_distancia_e_nao_dos_dois():
@@ -39,8 +47,8 @@ def test_bloco_precisa_de_tempo_ou_distancia_e_nao_dos_dois():
     with pytest.raises(ValidationError):
         PassoCorrida(zona=2, duracao_min=10, distancia_m=2000)
     # O conversor do Gemini manda todos os campos: zero é "não usado".
-    p = PassoCorrida(zona=2, duracao_min=10, distancia_m=0, recuperacao_min=0)
-    assert p.distancia_m is None and p.recuperacao_min is None
+    p = PassoCorrida(zona=2, duracao_min=10, distancia_m=0, recuperacao_min=0, repeticoes=0)
+    assert p.distancia_m is None and p.recuperacao_min is None and p.repeticoes == 1
 
 
 def test_descricao_com_e_sem_ritmo():
@@ -54,6 +62,16 @@ def test_descricao_com_e_sem_ritmo():
     )
     assert descrever_blocos(longao.blocos) == "8 km Z2"
     assert longao.duracao_min == 60  # com distância, a duração é a estimada pelo coach
+
+
+def test_card_de_corre_anda_mostra_a_mudanca_dos_blocos():
+    from hachibu.treino.diferencas import _corrida
+
+    a = CorridaPlano(
+        tipo="corrida_caminhada", duracao_min=26, esforco_alvo="4", corre_min=1, anda_min=2, repeticoes=7
+    )
+    b = a.model_copy(update={"blocos": [PassoCorrida(duracao_min=26, zona=2)]})
+    assert _corrida(a) != _corrida(b)
 
 
 def test_progressao_do_iniciante_vira_blocos():

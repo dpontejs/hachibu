@@ -64,6 +64,7 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
     perfil = _perfil(db, user_id)
     semana = semana_corrida(db, user_id)
     condicoes = any(m.tipo == "condicao" for m in listar_memorias(db, user_id))
+    atuais = zonas_atuais(db, user_id)
     return {
         "versao": meta["versao"],
         "origem": meta["origem"],
@@ -79,7 +80,7 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "modalidade": "cardio" if perfil.corridas_semana == 0 else "corrida",
         # Ritmo de cada zona (do teste mais recente), para a tela mostrar o pace dos blocos; None sem teste.
         "zonas_corrida": [{"zona": z["zona"], "pace": z["pace"]} for z in atuais["zonas"]]
-        if (atuais := zonas_atuais(db, user_id))
+        if atuais
         else None,
     }
 

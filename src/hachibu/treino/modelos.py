@@ -34,9 +34,9 @@ class PassoCorrida(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _zero_e_nao_usado(cls, dados):
-        # O conversor de schema do Gemini manda todos os campos: zero é "não usado".
+        # O conversor de schema do Gemini manda todos os campos: zero é "não usado" (e vale o padrão).
         if isinstance(dados, dict):
-            dados = {k: (None if v == 0 and k != "zona" else v) for k, v in dados.items()}
+            dados = {k: v for k, v in dados.items() if not (v == 0 and k != "zona")}
         return dados
 
     @model_validator(mode="after")
@@ -71,10 +71,17 @@ class CorridaPlano(BaseModel):
         # (ou zerados) são enchimento e viram None, para não virar diferença falsa nem plano estranho.
         if self.tipo != "corrida_caminhada" or not self.corre_min:
             self.corre_min = self.anda_min = self.repeticoes = None
-        # Blocos só por tempo: a duração é a soma deles (a do coach podia não bater).
+        # Blocos só por tempo: a duração precisa bater com a soma deles (nada é trocado em silêncio, e a soma
+        # não escapa do teto de 240 min).
         minutos = [b.minutos() for b in self.blocos]
         if minutos and None not in minutos:
-            self.duracao_min = max(5, round(sum(minutos)))
+            soma = sum(minutos)
+            if soma > 240:
+                raise ValueError(f"a soma dos blocos ({soma:g} min) passa de 240 min")
+            if abs(soma - self.duracao_min) > max(2, 0.1 * soma):
+                raise ValueError(
+                    f"a duração ({self.duracao_min} min) não bate com a soma dos blocos ({soma:g} min)"
+                )
         return self
 
 

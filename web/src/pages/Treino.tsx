@@ -94,7 +94,8 @@ function resumo(d: DiaTreino): string {
   return partes.join(" + ");
 }
 
-const decimal = (n: number) => String(n).replace(".", ",");
+// Até 6 algarismos, como o `:g` do Python: a tela e o PDF escrevem o mesmo número.
+const decimal = (n: number) => String(Number(n.toPrecision(6))).replace(".", ",");
 
 /** "5 min Z1 (9:24–8:12) · 6 × (2 min Z4 (6:19–5:53) + 1 min Z1)": o mesmo texto do card e do PDF. */
 export function descreverBlocos(blocos: PassoCorrida[], zonas?: { zona: number; pace: string }[] | null): string {
@@ -121,7 +122,10 @@ function Corrida({ c, zonas }: { c: CorridaDia; zonas?: { zona: number; pace: st
     <div className="treino__corrida">
       <span className="rotulo px">CORRIDA</span>
       <p>{descreverCorrida(c)}</p>
-      {c.blocos && c.blocos.length > 0 && <p className="vt treino__blocos">{descreverBlocos(c.blocos, zonas)}</p>}
+      {/* Corre/anda já está em palavras acima: a caminhada não ganha ritmo de corrida. */}
+      {c.tipo !== "corrida_caminhada" && c.blocos && c.blocos.length > 0 && (
+        <p className="vt treino__blocos">{descreverBlocos(c.blocos, zonas)}</p>
+      )}
       <p className="mudo">
         {c.tipo === "corrida_caminhada" && "5 min de caminhada antes · "}
         esforço {c.esforco_alvo} de 10 · {minutos(c.duracao_min)} no total

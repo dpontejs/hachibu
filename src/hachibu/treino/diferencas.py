@@ -27,12 +27,12 @@ def _corrida(c: CorridaPlano | None) -> str:
         return "sem corrida"
     if c.progressao:
         return "corrida e caminhada (progressão de iniciante)"
-    if c.tipo == "corrida_caminhada":
-        return (
-            f"corrida e caminhada {c.duracao_min} min ({c.corre_min:g} correndo + {c.anda_min:g} andando "
-            f"× {c.repeticoes}) · esforço {c.esforco_alvo}"
-        )
     blocos = f" ({descrever_blocos(c.blocos)})" if c.blocos else ""
+    if c.tipo == "corrida_caminhada" and c.corre_min:
+        return (
+            f"corrida e caminhada {c.duracao_min} min ({c.corre_min:g} correndo + "
+            f"{c.anda_min or 0:g} andando × {c.repeticoes}){blocos} · esforço {c.esforco_alvo}"
+        )
     return f"{c.tipo.replace('longao', 'longão')} {c.duracao_min} min{blocos} · esforço {c.esforco_alvo}"
 
 
@@ -48,6 +48,11 @@ def _corrida_legivel(c: CorridaPlano, zonas: list[dict] | None = None, da_semana
         "corrida_caminhada": "Corrida e caminhada",
     }
     texto = f"{nomes[c.tipo]} · {c.duracao_min} min"
+    if c.tipo == "corrida_caminhada" and c.corre_min:
+        # Corre/anda em palavras: a caminhada não tem ritmo de corrida; só o trecho correndo leva o da Z2.
+        ritmo = next((f" ({z['pace']})" for z in zonas or [] if z["zona"] == 2), "")
+        anda = f" + {c.anda_min:g} min andando".replace(".", ",") if c.anda_min else ""
+        return texto + f" · {c.corre_min:g} min correndo{ritmo}{anda} × {c.repeticoes}".replace(".", ",")
     if c.blocos:
         texto += f" · {descrever_blocos(c.blocos, zonas)}"
     return texto
