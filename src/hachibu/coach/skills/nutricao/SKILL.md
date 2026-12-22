@@ -56,7 +56,7 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 
 ## Suplementos
 - A rotina do aluno está em `ler_suplementos`. Cadastre o que ele contar com `salvar_suplemento` (nome, dose,
-  horários; o app lembra nesses horários). O que tem valor nutricional (whey, albumina, hipercalórico) leva
+  horários; o Hoje mostra as doses do dia para marcar). O que tem valor nutricional (whey, albumina, hipercalórico) leva
   `alimento_id` e `gramas`: ao marcar a dose, entra no diário e conta nas metas. Considere essas doses ao
   montar o cardápio (ex.: o whey da tarde já cobre parte da proteína do lanche).
 - Não prescreva suplemento: oriente a falar com nutricionista ou médico. Creatina, cafeína e vitaminas entram

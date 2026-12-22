@@ -322,7 +322,7 @@ export default function Hoje() {
         </div>
       </section>
 
-      <SuplementosHoje aoMudar={() => void carregar()} />
+      <SuplementosHoje aoMudar={() => void carregar()} versao={dados.refeicoes.map((r) => r.id).join(",")} />
 
       <PlanejadoHoje registradas={dados.refeicoes.map((r) => r.id).join(",")} aoRegistrar={carregar} />
 

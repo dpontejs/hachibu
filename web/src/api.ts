@@ -961,6 +961,9 @@ export function mensagemDeErro(e: unknown): string | null {
       return "Responda o pedido acima (aprovar ou recusar) antes de mandar outra mensagem.";
     if (e.detail === "sessao_aberta") return "Você já tem um treino em andamento. Continue ou finalize ele.";
     if (e.detail === "sessao_finalizada") return "Esse treino já foi finalizado.";
+    if (e.detail === "suplemento_inexistente") return "Esse suplemento não está mais na sua rotina.";
+    if (e.detail === "dose_inexistente") return "Essa dose já foi desmarcada.";
+    if (e.detail === "horario_fora_da_lista") return "Esse horário saiu da rotina do suplemento.";
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";

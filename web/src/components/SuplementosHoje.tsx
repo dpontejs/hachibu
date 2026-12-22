@@ -3,7 +3,13 @@ import { api, mensagemDeErro, type DoseSuplemento } from "../api";
 
 /** As doses de suplemento do dia com o check. O que conta na dieta (whey) entra no diário ao marcar: o Hoje
  * recarrega (`aoMudar`). Sem suplementos na rotina, não aparece nada. */
-export default function SuplementosHoje({ aoMudar }: { aoMudar: () => void }) {
+export default function SuplementosHoje({
+  aoMudar,
+  versao,
+}: {
+  aoMudar: () => void;
+  versao: string;
+}) {
   const titulo = useId();
   const [doses, setDoses] = useState<DoseSuplemento[]>([]);
   const [ocupado, setOcupado] = useState(false);
@@ -16,9 +22,10 @@ export default function SuplementosHoje({ aoMudar }: { aoMudar: () => void }) {
         .catch(() => {}),
     [],
   );
+  // `versao` muda quando o diário do dia muda (ex.: a refeição do whey apagada): o check acompanha.
   useEffect(() => {
     void carregar();
-  }, [carregar]);
+  }, [carregar, versao]);
   if (!doses.length) return null;
 
   async function alternar(d: DoseSuplemento) {
@@ -32,6 +39,7 @@ export default function SuplementosHoje({ aoMudar }: { aoMudar: () => void }) {
       aoMudar();
     } catch (e) {
       setErro(mensagemDeErro(e));
+      void carregar(); // a lista pode ter ficado velha (ex.: o coach mudou o horário)
     } finally {
       setOcupado(false);
     }

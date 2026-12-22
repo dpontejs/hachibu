@@ -98,3 +98,52 @@ def test_coach_salva_le_e_marca(tools):
     )
     assert marcado["id"]
     assert tools["salvar_suplemento"].invoke(CREATINA | {"horarios": ["99:00"]}).startswith("erro")
+
+
+def test_dois_marcar_ao_mesmo_tempo_gravam_uma_refeicao_so(settings, aluno):
+    import threading
+
+    from hachibu import suplementos
+    from hachibu.db import connect
+
+    sid = aluno.post("/api/suplementos", json=WHEY).json()["id"]
+    resultados, erros = [], []
+    largada = threading.Barrier(2)
+
+    def marcar():
+        db = connect(settings.db_path)
+        try:
+            largada.wait()
+            resultados.append(suplementos.marcar_tomado(db, 1, sid, "16:00", "2026-12-22", "x")["id"])
+        except Exception as e:  # noqa: BLE001 — o teste quer ver qualquer erro
+            erros.append(e)
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=marcar) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    db = connect(settings.db_path)
+    try:
+        refeicoes = db.execute("SELECT COUNT(*) FROM meals WHERE nome = 'Whey (suplemento)'").fetchone()[0]
+    finally:
+        db.close()
+    assert not erros and len(set(resultados)) == 1 and refeicoes == 1
+
+
+def test_dose_tomada_que_saiu_da_rotina_continua_no_dia_e_desmarca(aluno):
+    sid = aluno.post("/api/suplementos", json=WHEY).json()["id"]
+    tomado = aluno.post(f"/api/suplementos/{sid}/tomado", json={"horario": "16:00"}).json()
+    aluno.put(f"/api/suplementos/{sid}", json=WHEY | {"horarios": ["17:00"]})  # o coach mudou o horário
+    doses = aluno.get("/api/suplementos/hoje").json()
+    assert [(d["horario"], d["tomado_id"]) for d in doses] == [("16:00", tomado["id"]), ("17:00", None)]
+    assert aluno.delete(f"/api/suplementos/tomado/{tomado['id']}").status_code == 204
+    assert not any(r["nome"] == "Whey (suplemento)" for r in aluno.get("/api/hoje").json()["refeicoes"])
+
+
+def test_outro_usuario_nao_desmarca_a_dose(aluno, make_user):
+    sid = aluno.post("/api/suplementos", json=CREATINA).json()["id"]
+    tomado = aluno.post(f"/api/suplementos/{sid}/tomado", json={"horario": "08:00"}).json()
+    assert make_user("b@x.com").delete(f"/api/suplementos/tomado/{tomado['id']}").status_code == 404

@@ -135,6 +135,24 @@ def doses_do_dia(db, user_id: int, dia: str) -> list[dict]:
         for s in listar(db, user_id)
         for h in s["horarios"]
     ]
+    # Tomadas hoje e que saíram da rotina (horário trocado, suplemento removido): continuam no dia, para
+    # desmarcar (senão a refeição ficaria no diário sem check, e marcar o horário novo contaria em dobro).
+    na_rotina = {(d["suplemento_id"], d["horario"]) for d in doses}
+    for t in db.execute(
+        "SELECT t.id, t.suplemento_id, t.horario, s.nome, s.dose FROM suplementos_tomados t "
+        "JOIN suplementos s ON s.id = t.suplemento_id WHERE t.user_id = ? AND t.data = ?",
+        (user_id, dia),
+    ):
+        if (t["suplemento_id"], t["horario"]) not in na_rotina:
+            doses.append(
+                {
+                    "suplemento_id": t["suplemento_id"],
+                    "nome": t["nome"],
+                    "dose": t["dose"],
+                    "horario": t["horario"],
+                    "tomado_id": t["id"],
+                }
+            )
     return sorted(doses, key=lambda d: (d["horario"], d["nome"]))
 
 
@@ -147,28 +165,35 @@ def marcar_tomado(db, user_id: int, id_: int, horario: str, dia: str, criado_em:
         raise ErroSuplemento(404, "suplemento_inexistente")
     if horario not in json.loads(row["horarios"]):
         raise ErroSuplemento(422, "horario_fora_da_lista")
-    existente = db.execute(
-        "SELECT id FROM suplementos_tomados WHERE suplemento_id = ? AND data = ? AND horario = ?",
-        (id_, dia, horario),
+    # Reserva a dose primeiro: com dois "marcar" ao mesmo tempo (duas abas, o coach e o aluno), só quem
+    # reservou grava a refeição; o outro recebe a mesma dose (o UNIQUE do banco decide).
+    reservada = db.execute(
+        "INSERT INTO suplementos_tomados (suplemento_id, user_id, data, horario, criado_em) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (suplemento_id, data, horario) DO NOTHING RETURNING id",
+        (id_, user_id, dia, horario, criado_em),
     ).fetchone()
-    if existente:
-        return {"id": existente["id"]}
+    if reservada is None:
+        existente = db.execute(
+            "SELECT id, meal_id FROM suplementos_tomados "
+            "WHERE suplemento_id = ? AND data = ? AND horario = ?",
+            (id_, dia, horario),
+        ).fetchone()
+        return {"id": existente["id"], "meal_id": existente["meal_id"]}
     meal_id = None
     if row["alimento_id"] is not None:
         try:
             itens = itens_da_taco(db, [(row["alimento_id"], row["gramas"])])
-        except AlimentoInexistente:
-            raise ErroSuplemento(422, "alimento_inexistente") from None
-        totais = {m: sum(i[m] for i in itens) for m in MACROS}
-        meal_id = gravar_refeicao(
-            db, user_id, dia, criado_em, f"{row['nome']} (suplemento)", itens, totais, "taco"
-        )
-    cur = db.execute(
-        "INSERT INTO suplementos_tomados (suplemento_id, user_id, data, horario, meal_id, criado_em) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (id_, user_id, dia, horario, meal_id, criado_em),
-    )
-    return {"id": cur.lastrowid, "meal_id": meal_id}
+            totais = {m: sum(i[m] for i in itens) for m in MACROS}
+            meal_id = gravar_refeicao(
+                db, user_id, dia, criado_em, f"{row['nome']} (suplemento)", itens, totais, "taco"
+            )
+        except BaseException as e:
+            db.execute("DELETE FROM suplementos_tomados WHERE id = ?", (reservada["id"],))  # desfaz a reserva
+            if isinstance(e, AlimentoInexistente):
+                raise ErroSuplemento(422, "alimento_inexistente") from None
+            raise
+        db.execute("UPDATE suplementos_tomados SET meal_id = ? WHERE id = ?", (meal_id, reservada["id"]))
+    return {"id": reservada["id"], "meal_id": meal_id}
 
 
 def desmarcar(db, user_id: int, tomado_id: int) -> None:

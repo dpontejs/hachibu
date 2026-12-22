@@ -3,9 +3,13 @@ import { api, mensagemDeErro, type Suplemento } from "../api";
 
 /** "8:00, 21:30" → ["08:00", "21:30"]; algum horário inválido → null. */
 export function lerHorarios(texto: string): string[] | null {
-  const partes = texto.split(/[,;\s]+/).filter(Boolean);
+  // Só vírgula ou ponto e vírgula separam: "8 30" não vira 08:00 e 00:30 sem avisar.
+  const partes = texto
+    .split(/[,;]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
   const horas = partes.map((p) => {
-    const m = /^(\d{1,2})(?:[:h](\d{2}))?$/.exec(p);
+    const m = /^(\d{1,2})(?:[:h](\d{2})?)?$/.exec(p);
     if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return null;
     return `${m[1].padStart(2, "0")}:${m[2] ?? "00"}`;
   });
@@ -24,6 +28,7 @@ export default function SuplementosPerfil() {
   const [horarios, setHorarios] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [removendo, setRemovendo] = useState<number | null>(null);
   const carregar = () =>
     api
       .suplementos()
@@ -60,11 +65,14 @@ export default function SuplementosPerfil() {
 
   async function remover(s: Suplemento) {
     setErro(null);
+    setRemovendo(s.id);
     try {
       await api.removerSuplemento(s.id);
-      await carregar();
     } catch (er) {
       setErro(mensagemDeErro(er));
+    } finally {
+      setRemovendo(null);
+      await carregar();
     }
   }
 
@@ -89,6 +97,7 @@ export default function SuplementosPerfil() {
                 type="button"
                 className="treino__livre"
                 onClick={() => void remover(s)}
+                disabled={removendo === s.id}
                 aria-label={`Remover ${s.nome}`}
               >
                 remover

@@ -352,7 +352,7 @@ def criar_tools(
         suplemento_id: int | None = None,
     ) -> str:
         """Cadastra (ou edita, com suplemento_id de ler_suplementos) um suplemento que o aluno CONTOU que
-        toma: nome, dose (ex.: "3 g", "1 scoop"), horarios ["08:00", "21:00"] (o app lembra nesses horários).
+        toma: nome, dose (ex.: "3 g", "1 scoop"), horarios ["08:00", "21:00"] (as doses aparecem no Hoje).
         Se ele conta na dieta (whey, albumina, hipercalórico), passe alimento_id (buscar_alimento_taco) e
         gramas por dose; creatina, vitaminas e cafeína não levam alimento."""
         dados = {
