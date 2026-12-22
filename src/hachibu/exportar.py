@@ -127,7 +127,7 @@ def _plano(db, user_id: int, hoje: date) -> str:
             if corrida.corre_min and corrida.repeticoes:  # o treino da semana, não só o nome da progressão
                 anda = f" + {_min(corrida.anda_min)} min andando" if corrida.anda_min else ""
                 texto += f" · {_min(corrida.corre_min)} min correndo{anda} × {corrida.repeticoes}"
-            itens.append(texto)
+            itens.append(f"{texto} · esforço {corrida.esforco_alvo}")
         if d.cardio:
             itens.append(cardio_legivel(d.cardio))
         if d.atividade:
@@ -170,6 +170,8 @@ def _dieta(db, user_id: int) -> str:
                 f'<div class="bloco"><strong>{escape(r["nome"])}</strong> '
                 f'<span class="mudo num">{r["kcal"]} kcal</span>'
             )
+            if len(r["opcoes"]) > 1:  # com alternativas, a padrão também leva o nome (ex.: Opção 1)
+                html += f'<div class="opcao"><em>{escape(r["opcoes"][0]["nome"])}</em></div>'
             html += _itens(r["itens"])
             for o in r["opcoes"][1:]:  # a primeira é a padrão, já listada acima
                 html += (

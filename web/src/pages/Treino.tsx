@@ -1136,7 +1136,7 @@ export default function Treino() {
       {naModalidade && aerobicos.length > 0 && (
         <section aria-labelledby="treino-semana">
           <h2 id="treino-semana" className="rotulo px">
-            CORRIDA E ATIVIDADES NA SEMANA
+            {nomeModalidade.toUpperCase()} E ATIVIDADES NA SEMANA
           </h2>
           <ul className="treino__dias" aria-label="Semana">
             {aerobicos.map((d) => (

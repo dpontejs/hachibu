@@ -53,6 +53,7 @@ def test_html_traz_o_plano_e_a_dieta(settings, aluno):
     assert "Café" in html and "Almoço" in html and "Jantar" in html
     assert "2692" in html.replace(".", "")  # meta de kcal do perfil BASE
     assert "1 min correndo + 2 min andando × 7" in html  # semana 1 da progressão, não só o nome
+    assert "esforço 3-5" in html
 
 
 def test_html_lista_as_opcoes_da_refeicao(settings, aluno):
@@ -61,7 +62,9 @@ def test_html_lista_as_opcoes_da_refeicao(settings, aluno):
         {"nome": "A", "refeicoes": [{**cardapio()["modelos"][0]["refeicoes"][0], "alternativas": [opcao]}]}
     ]
     _gravar(settings, plano=False, modelos=modelos, semana=["A"] * 7)
-    assert "Opção 2 (Ovos)" in _html(settings, {"dieta"})
+    html = _html(settings, {"dieta"})
+    assert "Opção 2 (Ovos)" in html
+    assert "Opção 1" in html  # a padrão também leva o nome, para ler e para o coach reimportar
 
 
 def test_so_a_dieta_quando_pede_so_a_dieta(settings, aluno):
