@@ -19,6 +19,7 @@ from hachibu import (
     peso,
     progresso,
     push,
+    suplementos,
 )
 from hachibu.coach import rotas as coach_rotas
 from hachibu.config import Settings
@@ -58,6 +59,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(exportar.router)
     app.include_router(treino_zonas.router)
     app.include_router(treino_ciclismo.router)
+    app.include_router(suplementos.router)
     s = settings
     ligado = s.vapid_private_key and s.vapid_public_key and s.vapid_subject
     app.state.enviar_push = push.criar_envio(s.vapid_private_key, s.vapid_subject) if ligado else None

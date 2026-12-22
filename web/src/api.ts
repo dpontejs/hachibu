@@ -263,6 +263,29 @@ export interface ZonaCorrida {
   fc: string | null;
 }
 
+export interface SuplementoIn {
+  nome: string;
+  dose: string;
+  /** "HH:MM", um por dose do dia. */
+  horarios: string[];
+  /** Conta na dieta (whey): o alimento da base e os gramas por dose. */
+  alimento_id?: number | null;
+  gramas?: number | null;
+}
+
+export interface Suplemento extends SuplementoIn {
+  id: number;
+  alimento: string | null;
+}
+
+export interface DoseSuplemento {
+  suplemento_id: number;
+  nome: string;
+  dose: string;
+  horario: string;
+  tomado_id: number | null;
+}
+
 export interface ZonasCiclismo {
   ftp_w: number | null;
   teste: { data: string; ftp_w: number } | null;
@@ -861,6 +884,12 @@ export const api = {
       throw e;
     }
   },
+  suplementos: () => request<Suplemento[]>("GET", "/suplementos"),
+  salvarSuplemento: (corpo: SuplementoIn) => request<Suplemento>("POST", "/suplementos", corpo),
+  removerSuplemento: (id: number) => request<void>("DELETE", `/suplementos/${id}`),
+  dosesHoje: () => request<DoseSuplemento[]>("GET", "/suplementos/hoje"),
+  marcarDose: (id: number, horario: string) => request<{ id: number }>("POST", `/suplementos/${id}/tomado`, { horario }),
+  desmarcarDose: (tomadoId: number) => request<void>("DELETE", `/suplementos/tomado/${tomadoId}`),
   zonasCiclismo: () => request<ZonasCiclismo>("GET", "/ciclismo/zonas"),
   registrarTesteCiclismo: (corpo: { potencia_20min_w: number } | { ftp_w: number }) =>
     request<unknown>("POST", "/ciclismo/testes", corpo),
@@ -932,6 +961,9 @@ export function mensagemDeErro(e: unknown): string | null {
       return "Responda o pedido acima (aprovar ou recusar) antes de mandar outra mensagem.";
     if (e.detail === "sessao_aberta") return "Você já tem um treino em andamento. Continue ou finalize ele.";
     if (e.detail === "sessao_finalizada") return "Esse treino já foi finalizado.";
+    if (e.detail === "suplemento_inexistente") return "Esse suplemento não está mais na sua rotina.";
+    if (e.detail === "dose_inexistente") return "Essa dose já foi desmarcada.";
+    if (e.detail === "horario_fora_da_lista") return "Esse horário saiu da rotina do suplemento.";
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";

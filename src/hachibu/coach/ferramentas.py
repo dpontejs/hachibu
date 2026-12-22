@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from hachibu import cardapio as _cardapio
 from hachibu import compras, gasto_real, memorias, peso
+from hachibu import suplementos as suplementos_mod
 from hachibu.alimentos import buscar_alimentos
 from hachibu.diario import (
     MACROS,
@@ -1070,3 +1071,41 @@ def registrar_teste_ciclismo(
 
 def ler_zonas_ciclismo(db, user_id: int) -> dict:
     return ciclismo_mod.zonas_atuais(db, user_id)
+
+
+# ---------- suplementos ----------
+
+
+def _suplemento(funcao, *args):
+    try:
+        return funcao(*args)
+    except suplementos_mod.ErroSuplemento as e:
+        raise ErroFerramenta(f"suplemento recusado: {e.mensagem}") from None
+
+
+def ler_suplementos(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
+    return {
+        "suplementos": suplementos_mod.listar(db, user_id),
+        "hoje": suplementos_mod.doses_do_dia(db, user_id, hoje(fuso, agora).isoformat()),
+    }
+
+
+def salvar_suplemento(db, user_id: int, agora: datetime, dados: dict, id_: int | None = None) -> dict:
+    try:
+        entrada = suplementos_mod.SuplementoIn(**dados)
+    except ValidationError as e:
+        motivos = "; ".join(str(x.get("msg", "")).removeprefix("Value error, ") for x in e.errors())
+        raise ErroFerramenta(f"suplemento recusado: {motivos}") from None
+    return _suplemento(suplementos_mod.salvar, db, user_id, entrada, agora.isoformat(), id_)
+
+
+def remover_suplemento(db, user_id: int, id_: int) -> dict:
+    _suplemento(suplementos_mod.remover, db, user_id, id_)
+    return {"removido": id_}
+
+
+def marcar_suplemento_tomado(
+    db, user_id: int, agora: datetime, id_: int, horario: str, fuso: str = FUSO_PADRAO
+) -> dict:
+    dia = hoje(fuso, agora).isoformat()
+    return _suplemento(suplementos_mod.marcar_tomado, db, user_id, id_, horario, dia, agora.isoformat())

@@ -25,6 +25,8 @@ const PERFIL = {
 const METAS = { kcal: 2692, proteina_g: 144, carbo_g: 385, gordura_g: 64, agua_ml: 2800, origem: "formula" };
 
 /** Simula a API: `perfil` null = ainda não preenchido (404). Devolve os corpos dos PUT. */
+const suplementos: Record<string, unknown>[] = [];
+
 function api(perfil: Record<string, unknown> | null = PERFIL, tem = { plano: true, dieta: true }) {
   const corpos: Record<string, unknown>[] = [];
   vi.stubGlobal(
@@ -37,6 +39,16 @@ function api(perfil: Record<string, unknown> | null = PERFIL, tem = { plano: tru
       }
       if (u === "/api/perfil") return perfil ? json({ perfil, metas: METAS }) : json({ detail: "perfil_inexistente" }, 404);
       if (u === "/api/memorias") return json({ memorias: [] });
+      if (u === "/api/suplementos" && init?.method === "POST") {
+        const corpo = JSON.parse(String(init.body));
+        suplementos.push({ id: 7, alimento: null, ...corpo });
+        return json(suplementos.at(-1), 201);
+      }
+      if (u === "/api/suplementos/7" && init?.method === "DELETE") {
+        suplementos.splice(0);
+        return new Response(null, { status: 204 });
+      }
+      if (u === "/api/suplementos") return json(suplementos);
       if (u === "/api/plano") return tem.plano ? json({ dias: [] }) : json({ detail: "plano_inexistente" }, 404);
       if (u === "/api/cardapio") return json({ cardapio: tem.dieta ? { modelos: [] } : null });
       return json({ detail: "Not Found" }, 404);
@@ -240,5 +252,19 @@ describe("Perfil", () => {
       "href",
       "/api/exportar.pdf?partes=plano,dieta,historico&semanas=8",
     );
+  });
+
+  it("suplementos: cadastra com os horários e remove", async () => {
+    suplementos.splice(0);
+    api();
+    const user = abrir();
+    const sec = await screen.findByRole("region", { name: /^suplementos$/i });
+    await user.type(within(sec).getByRole("textbox", { name: /^nome$/i }), "Creatina");
+    await user.type(within(sec).getByRole("textbox", { name: /dose/i }), "3 g");
+    await user.type(within(sec).getByRole("textbox", { name: /horários/i }), "8:00, 21:30");
+    await user.click(within(sec).getByRole("button", { name: /adicionar/i }));
+    expect(await within(sec).findByText(/creatina · 3 g · 08:00, 21:30/i)).toBeInTheDocument();
+    await user.click(within(sec).getByRole("button", { name: /remover creatina/i }));
+    await waitFor(() => expect(within(sec).queryByText(/creatina · 3 g/i)).not.toBeInTheDocument());
   });
 });
