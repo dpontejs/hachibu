@@ -17,9 +17,11 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje as data_de_hoje
 from hachibu.perfil import ler_metas
+from hachibu.progresso import SEMANAS, e1rm, forca
 from hachibu.treino.diferencas import _corrida_legivel, atividade_legivel, cardio_legivel
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo, semana_corrida
+from hachibu.treino.sessoes import ultima_vez
 from hachibu.treino.validador import DIAS, corrida_efetiva
 
 router = APIRouter(prefix="/api")
@@ -58,7 +60,37 @@ def _min(valor: float) -> str:
     return f"{valor:g}".replace(".", ",")
 
 
-def _plano(db, user_id: int) -> str:
+def _carga(carga: float | None, reps: int) -> str:
+    return f"{_min(carga)} kg × {reps}" if carga else f"corpo × {reps}"
+
+
+def _ultima(db, user_id: int, exercicio_id: str) -> str | None:
+    """A melhor série (1RM estimada; reps no peso do corpo) da última sessão com o exercício."""
+    ultima = ultima_vez(db, user_id, exercicio_id, None)
+    if not ultima or not ultima["series"]:
+        return None
+    melhor = max(
+        ultima["series"], key=lambda x: e1rm(x["carga_kg"], x["reps"]) if x["carga_kg"] else x["reps"]
+    )
+    return _carga(melhor["carga_kg"], melhor["reps"])
+
+
+def _evolucao(db, user_id: int, hoje: date) -> str:
+    linhas = "".join(
+        f'<tr><td>{escape(f["nome"])}</td><td class="num">{_min(f["inicio"])} → {_min(f["atual"])} '
+        f"{f['unidade']} ({'+' if f['variacao'] >= 0 else ''}{_min(f['variacao'])})</td></tr>"
+        for f in forca(db, user_id, hoje)
+    )
+    if not linhas:
+        return ""
+    return (
+        '<div class="bloco"><h3>Evolução de força</h3>'
+        f'<p class="mudo">1RM estimada (Epley) da melhor série de cada semana, nas últimas {SEMANAS} '
+        f"semanas: a primeira → a mais recente.</p><table>{linhas}</table></div>"
+    )
+
+
+def _plano(db, user_id: int, hoje: date) -> str:
     ativo = plano_ativo(db, user_id)
     if ativo is None:
         return "<h2>PLANO DE TREINO</h2><p>Sem plano de treino ainda.</p>"
@@ -68,14 +100,25 @@ def _plano(db, user_id: int) -> str:
     divisoes = [d for d in plano.dias if d.exercicios]
     if divisoes:
         partes.append('<p class="mudo">Musculação em rodízio: faltou um dia, segue o próximo da lista.</p>')
+    ultimas = {e.exercicio_id: _ultima(db, user_id, e.exercicio_id) for d in divisoes for e in d.exercicios}
+    com_historico = any(ultimas.values())
+    cabecalho = (
+        '<tr class="mudo"><td></td><td class="num">plano</td><td class="num">descanso</td>'
+        '<td class="num">Última vez</td></tr>'
+        if com_historico
+        else ""
+    )
     for d in divisoes:
         linhas = "".join(
             f"<tr><td>{escape(ex.nome if (ex := por_id(e.exercicio_id)) else e.exercicio_id)}</td>"
             f'<td class="num">{e.series} × {e.reps_min}–{e.reps_max}</td>'
-            f'<td class="num">{e.descanso_s} s</td></tr>'
+            f'<td class="num">{e.descanso_s} s</td>'
+            + (f'<td class="num">{ultimas[e.exercicio_id] or "—"}</td>' if com_historico else "")
+            + "</tr>"
             for e in d.exercicios
         )
-        partes.append(f'<div class="bloco"><h3>{escape(d.nome)}</h3><table>{linhas}</table></div>')
+        partes.append(f'<div class="bloco"><h3>{escape(d.nome)}</h3><table>{cabecalho}{linhas}</table></div>')
+    partes.append(_evolucao(db, user_id, hoje))
     aerobicos = []
     for d in plano.dias:
         itens = []
@@ -146,7 +189,7 @@ def montar_html(db, user_id: int, partes: set[str], hoje: date) -> str | None:
     tem_dieta = "dieta" in partes and _cardapio.ativo(db, user_id) is not None
     if not (tem_plano or tem_dieta):
         return None
-    corpo = (_plano(db, user_id) if "plano" in partes else "") + (
+    corpo = (_plano(db, user_id, hoje) if "plano" in partes else "") + (
         _dieta(db, user_id) if "dieta" in partes else ""
     )
     return (

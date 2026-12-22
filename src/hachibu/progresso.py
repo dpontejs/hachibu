@@ -118,9 +118,8 @@ def resumo_corrida(db, user_id: int, hoje: date) -> dict:
     }
 
 
-@router.get("/progresso/treino")
-def get_progresso_treino(request: Request, user_id: UserId, db: Db) -> dict:
-    hoje = date.fromisoformat(data_de_hoje(request))
+def forca(db, user_id: int, hoje: date) -> list[dict]:
+    """Evolução de força das últimas SEMANAS: a da aba Progresso e a do PDF exportado (a mesma conta)."""
     series = [
         dict(r)
         for r in db.execute(
@@ -130,4 +129,10 @@ def get_progresso_treino(request: Request, user_id: UserId, db: Db) -> dict:
             (user_id, (_segunda(hoje) - timedelta(weeks=SEMANAS - 1)).isoformat(), hoje.isoformat()),
         )
     ]
-    return {"forca": resumo_forca(series), "corrida": resumo_corrida(db, user_id, hoje)}
+    return resumo_forca(series)
+
+
+@router.get("/progresso/treino")
+def get_progresso_treino(request: Request, user_id: UserId, db: Db) -> dict:
+    hoje = date.fromisoformat(data_de_hoje(request))
+    return {"forca": forca(db, user_id, hoje), "corrida": resumo_corrida(db, user_id, hoje)}
