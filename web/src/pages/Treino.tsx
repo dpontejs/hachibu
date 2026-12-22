@@ -13,6 +13,7 @@ import {
   type SessaoTreino,
 } from "../api";
 import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
+import ZonasCorrida from "../components/ZonasCorrida";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
@@ -1078,6 +1079,8 @@ export default function Treino() {
           {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
         </details>
       </section>
+
+      {naModalidade && nomeModalidade === "corrida" && <ZonasCorrida hojeIso={hojeIso} />}
 
       {!naModalidade && divisoes.length === 0 && (
         <section className="treino__vazio">

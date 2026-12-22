@@ -1005,6 +1005,44 @@ input[type="number"] {
   font-size: 10px;
   cursor: pointer;
 }
+/* Zonas de corrida (aba Corrida). */
+.zonas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.zonas__tabela {
+  width: 100%;
+  border-collapse: collapse;
+}
+.zonas__tabela td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--linha);
+  vertical-align: top;
+}
+.zonas__tabela th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--mudo);
+  padding: 0 4px 4px;
+}
+.zonas__fala {
+  display: block;
+  font-size: 13px;
+}
+.zonas__reteste {
+  color: var(--streak);
+}
+.zonas__nota {
+  font-size: 13px;
+}
+.zonas__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* Abas por rota (Treino): links com a mesma cara dos botões. */
 a.abas__aba {
   display: grid;

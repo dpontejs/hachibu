@@ -41,6 +41,9 @@ export interface Perfil {
   minutos_corrida?: number | null;
   /** Minutos de cardio de baixa intensidade por dia (bicicleta, elíptico…), separados da corrida. */
   minutos_cardio?: number | null;
+  /** Para as zonas de corrida por FC (Karvonen); sem a máxima, estimada pela idade. */
+  fc_max?: number | null;
+  fc_repouso?: number | null;
 }
 
 export type CorridaQuando = "automatico" | "mesmo_dia" | "dias_separados";
@@ -226,6 +229,25 @@ export interface AtividadeDia {
   nome: string;
   duracao_min: number;
   intensidade: "leve" | "moderada" | "intensa";
+}
+
+export interface ZonaCorrida {
+  zona: number;
+  nome: string;
+  pace: string;
+  esforco: string;
+  fala: string;
+  fc: string | null;
+}
+
+export interface ZonasCorrida {
+  teste: { data: string; distancia_m: number; tempo_s: number; fc_media: number | null };
+  vdot: number;
+  /** VDOT abaixo do que a tabela de Daniels cobre: os ritmos são aproximados. */
+  estimativa?: boolean;
+  fc_max: number | null;
+  reteste_em: string;
+  zonas: ZonaCorrida[];
 }
 
 export interface PlanoTreino {
@@ -794,6 +816,17 @@ export const api = {
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),
   descartarSessao: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   registrarCorrida: (corpo: CorridaIn) => request<CorridaRegistrada>("POST", "/corridas", corpo),
+  /** Zonas Z1–Z5 do teste de corrida mais recente; null sem teste. */
+  async zonasCorrida(): Promise<ZonasCorrida | null> {
+    try {
+      return await request<ZonasCorrida>("GET", "/corrida/zonas");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  registrarTesteCorrida: (corpo: { distancia_m: number; tempo_s: number; fc_media: number | null }) =>
+    request<{ id: number; data: string }>("POST", "/corrida/testes", corpo),
   registrarCardio: (corpo: {
     modalidade: CardioDia["modalidade"];
     duracao_min: number;

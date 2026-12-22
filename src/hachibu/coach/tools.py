@@ -35,6 +35,7 @@ class Prato(BaseModel):
 
 
 GRAVAM_SEM_APROVACAO = {
+    "registrar_teste_corrida",
     "registrar_refeicao",
     "corrigir_refeicao",
     "apagar_refeicao",
@@ -226,6 +227,25 @@ def criar_tools(
         distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás). Devolve a progressão da
         corrida iniciante: evento "avancou", "repetiu" ou "concluiu" e quantas corridas faltam."""
         return rodar(f.registrar_corrida, agora(), duracao_min, esforco, distancia_km, data, fuso=fuso)
+
+    @tool
+    def registrar_teste_corrida(
+        distancia_m: int, tempo_s: int, fc_media: int | None = None, data: str | None = None
+    ) -> str:
+        """Registra o teste de corrida que o aluno CONTOU que fez (nunca invente valores), e só esforço
+        máximo (teste ou prova), nunca um treino comum: ele muda todas as zonas. O de Cooper
+        (distancia_m percorrida em tempo_s = 720), 2,4 km (distancia_m = 2400 e o tempo) ou uma prova recente.
+        fc_media: opcional, se ele tiver relógio. data: AAAA-MM-DD, vazio = hoje. Devolve as zonas Z1–Z5
+        novas (ritmo, esforço, teste da fala e FC, se o perfil tiver a FC de repouso)."""
+        return rodar(f.registrar_teste_corrida, agora(), distancia_m, tempo_s, fc_media, data, fuso=fuso)
+
+    @tool
+    def ler_zonas() -> str:
+        """Zonas de corrida Z1–Z5 do aluno, do teste mais recente: ritmo (min/km), esforço 1–10, teste da
+        fala e FC (se houver), e quando refazer o teste. Use os ritmos ao falar de treinos de corrida.
+        `estimativa` true (VDOT abaixo de 30, típico de quem caminhou o teste): diga que os ritmos são
+        aproximados e que vale refazer o teste quando correr mais."""
+        return rodar(f.ler_zonas)
 
     @tool
     def registrar_cardio(
@@ -531,6 +551,8 @@ def criar_tools(
         buscar_exercicio,
         propor_plano,
         importar_plano,
+        registrar_teste_corrida,
+        ler_zonas,
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,

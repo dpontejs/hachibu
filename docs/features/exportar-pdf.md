@@ -1,7 +1,7 @@
 # Exportar em PDF
 
 - **Data:** 2026-12-22
-- **Status:** aprovada
+- **Status:** entregue (PRs #55, #56, #57, #58, #59)
 - **ADRs:** —
 
 ## Objetivo

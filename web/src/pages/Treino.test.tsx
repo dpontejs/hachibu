@@ -633,6 +633,92 @@ describe("Treino", () => {
     });
   });
 
+  describe("zonas de corrida", () => {
+    const ZONAS = {
+      teste: { data: "2026-12-20", distancia_m: 2400, tempo_s: 804, fc_media: null },
+      vdot: 32,
+      fc_max: null,
+      reteste_em: "2027-01-31",
+      zonas: [
+        { zona: 1, nome: "Recuperação", pace: "9:24–8:12", esforco: "1-2", fala: "conversa à vontade", fc: null },
+        { zona: 2, nome: "Rodagem", pace: "8:12–6:54", esforco: "3-4", fala: "dá para conversar", fc: null },
+        { zona: 3, nome: "Moderado", pace: "6:54–6:19", esforco: "5-6", fala: "frases curtas", fc: null },
+        { zona: 4, nome: "Limiar", pace: "6:19–5:53", esforco: "7-8", fala: "poucas palavras", fc: null },
+        { zona: 5, nome: "Intervalado", pace: "5:53–5:18", esforco: "9-10", fala: "não dá para falar", fc: null },
+      ],
+    };
+
+    it("sem teste, explica o de Cooper e registra o teste", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      let feito = false;
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(PLANO);
+        if (u === "/api/corrida/zonas") return feito ? json(ZONAS) : json({ detail: "sem_teste" }, 404);
+        if (u === "/api/corrida/testes" && init?.method === "POST") {
+          feito = true;
+          return json({ id: 1, data: "2026-12-22" }, 201);
+        }
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(within(zonas).getByText(/cooper/i)).toBeInTheDocument();
+      await user.type(within(zonas).getByRole("textbox", { name: /distância/i }), "2400"); // Cooper costuma vir em metros
+      await user.type(within(zonas).getByRole("textbox", { name: /tempo/i }), "13:24");
+      await user.click(within(zonas).getByRole("button", { name: /salvar teste/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/corrida/testes")).toBe(true));
+      const corpo = JSON.parse(String(chamadas.find((c) => c.url === "/api/corrida/testes")!.init!.body));
+      expect(corpo).toEqual({ distancia_m: 2400, tempo_s: 804, fc_media: null });
+      expect(await within(zonas).findByText("8:12–6:54")).toBeInTheDocument();
+    });
+
+    it("com teste, mostra as zonas e quando refazer", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      servidor((u) => (u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json(ZONAS) : undefined));
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText("Rodagem")).toBeInTheDocument();
+      expect(zonas).toHaveTextContent("2,4 km em 13:24");
+      expect(zonas).toHaveTextContent(/refazer em 31\/01/i);
+      expect(within(zonas).getByRole("columnheader", { name: /ritmo \(min\/km\)/i })).toBeInTheDocument();
+      expect(zonas).not.toHaveTextContent(/estimativa/i);
+    });
+
+    it("VDOT baixo avisa que os ritmos são estimativa", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      servidor((u) =>
+        u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json({ ...ZONAS, vdot: 20, estimativa: true }) : undefined,
+      );
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText(/estimativa/i)).toBeInTheDocument();
+    });
+
+    it("falha de rede não vira 'sem teste'", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-22T10:00:00") });
+      servidor((u) => (u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json({ detail: "x" }, 500) : undefined));
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText(/não deu para carregar/i)).toBeInTheDocument();
+      expect(within(zonas).queryByRole("button", { name: /salvar teste/i })).not.toBeInTheDocument();
+    });
+
+    it("teste vencido avisa que é hora de refazer", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2027-02-05T10:00:00") });
+      servidor((u) => (u === "/api/plano" ? json(PLANO) : u === "/api/corrida/zonas" ? json(ZONAS) : undefined));
+      renderTreino("/treino/corrida");
+      const zonas = await screen.findByRole("region", { name: /zonas/i });
+      expect(await within(zonas).findByText(/hora de refazer o teste/i)).toBeInTheDocument();
+    });
+
+    it("na aba Cardio e na Musculação não há zonas de corrida", async () => {
+      servidor((u) => (u === "/api/plano" ? json({ ...PLANO, modalidade: "cardio" }) : undefined));
+      renderTreino("/treino/cardio");
+      await screen.findByRole("region", { name: /hoje/i });
+      expect(screen.queryByRole("region", { name: /zonas/i })).not.toBeInTheDocument();
+    });
+  });
+
   describe("fila da musculação", () => {
     const EXERCICIO = { exercicio_id: "remada", nome: "Remada curvada", grupo: "costas", series: 3, reps_min: 8, reps_max: 12, descanso_s: 90 };
     // Musculação na segunda (A) e na quarta (B); sexta tem longão.

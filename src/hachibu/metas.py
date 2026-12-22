@@ -51,6 +51,9 @@ class PerfilIn(BaseModel):
     minutos_corrida: int | None = Field(default=None, ge=10, le=240)
     # Cardio de baixa intensidade (bicicleta, elíptico…), separado da corrida e da musculação.
     minutos_cardio: int | None = Field(default=None, ge=5, le=120)
+    # FC para as zonas de corrida (Karvonen). Sem a máxima, estima por Tanaka (208 − 0,7 × idade).
+    fc_max: int | None = Field(default=None, ge=120, le=230)
+    fc_repouso: int | None = Field(default=None, ge=30, le=110)
 
 
 class Metas(BaseModel):

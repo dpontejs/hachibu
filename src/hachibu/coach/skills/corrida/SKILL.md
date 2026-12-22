@@ -9,7 +9,17 @@ description: plano de corrida, ritmos e zonas, progressão de volume, longão e 
 - **Leve (3 a 4):** dá para conversar em frases completas. A maior parte do volume semanal (cerca de 80%) deve ser leve.
 - **Limiar (6 a 7):** confortavelmente difícil; frases curtas.
 - **Intervalado (8 a 9):** tiros curtos com recuperação; não dá para conversar.
-Sem teste de 5 km, planeje por tempo e esforço percebido. Com o teste, os ritmos-alvo saem do cálculo do sistema.
+## Teste e zonas Z1–Z5
+- Para ter ritmos, o aluno faz um teste e você registra com `registrar_teste_corrida`: o **de Cooper** (o mais
+  longe possível em 12 min, pode alternar caminhada e corrida: serve ao iniciante) ou **2,4 km** no melhor
+  ritmo, ou uma prova recente. Ofereça o teste a quem ainda não fez; o iniciante pode fazê-lo caminhando.
+- As zonas saem do sistema (VDOT de Daniels), nunca da sua conta: leia com `ler_zonas` e use os ritmos de lá.
+  Z1 recuperação (1-2), Z2 rodagem (3-4, dá para conversar), Z3 moderado (5-6), Z4 limiar (7-8), Z5
+  intervalado (9-10). A maior parte do volume (cerca de 80%) fica em Z1–Z2.
+- Com a FC de repouso no perfil, as zonas também trazem a faixa de FC (Karvonen); sem relógio, valem o esforço
+  e o teste da fala.
+- Refazer o teste a cada 6 semanas (`reteste_em`): as zonas acompanham a evolução.
+Sem teste, planeje por tempo e esforço percebido.
 
 ## Começando do zero (iniciante)
 - O sistema tem uma progressão própria de corrida e caminhada em 9 semanas (de 1 min correndo + 2 andando
