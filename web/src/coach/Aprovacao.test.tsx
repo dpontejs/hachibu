@@ -168,6 +168,30 @@ describe("Proposta de plano por divisão", () => {
   });
 });
 
+describe("Plano importado", () => {
+  it("mostra a semana e o que foge do perfil para conferir", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "importar_plano",
+          descricao: "Plano de treino importado.",
+          args: {
+            justificativa: "Treino do seu personal.",
+            mudancas: [],
+            avisos: ["sábado: a musculação passa do tempo da sessão (95 min; o perfil diz 60)."],
+            semana: [{ dia: "segunda", nome: "Superior A", itens: ["Supino reto com barra · 3 × 8–12"], corrida: null }],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /plano/i });
+    expect(within(card).getByRole("note")).toHaveTextContent(/passa do tempo da sessão/i);
+    expect(card).toHaveTextContent("Supino reto com barra · 3 × 8–12");
+  });
+});
+
 describe("Proposta de plano: casos de borda", () => {
   it("divisão só renomeada e mudança que o card por divisão não cobre (volta à lista)", () => {
     const { unmount } = render(

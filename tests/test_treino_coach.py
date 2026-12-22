@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from hachibu.coach.agente import responder
+from hachibu.coach.ferramentas import ErroFerramenta, validar_proposta
 from hachibu.coach.tools import criar_tools
 from hachibu.db import connect
 from hachibu.metas import PerfilIn
@@ -449,3 +450,43 @@ def test_recusa_com_modelo_fora_do_ar_confirma_a_recusa(settings, aluno):
     falar(settings, modelo, "monta")
     r = falar(settings, modelo, decisao={"aprovar": False})
     assert "recusa" in r.mensagens[-1].texto
+
+
+# ---------- plano trazido pelo aluno (PDF, foto, texto) ----------
+
+
+def _de_personal():
+    """Plano de personal que foge do perfil BASE: 12 exercícios no sábado, fora dos dias do aluno."""
+    plano = base().model_dump()
+    plano["dias"][5]["nome"] = "Full body (sábado)"
+    plano["dias"][5]["exercicios"] = plano["dias"][0]["exercicios"] * 2
+    return plano
+
+
+def test_importar_plano_mostra_o_que_foge_do_perfil_como_aviso(settings, aluno):
+    db = connect(settings.db_path)
+    try:  # o mesmo plano pelo propor_plano é recusado pelas regras do perfil
+        with pytest.raises(ErroFerramenta):
+            validar_proposta(db, 1, PlanoIn.model_validate(_de_personal()), None)
+    finally:
+        db.close()
+    modelo = roteiro(
+        chamada("importar_plano", {"plano": _de_personal(), "justificativa": "Treino do seu personal."}),
+        "Ok!",
+    )
+    r = falar(settings, modelo, "importa o treino do meu personal")
+    assert r.pendente is not None and r.pendente.ferramenta == "importar_plano"
+    assert r.pendente.args["avisos"]  # o que não cabe no perfil aparece para conferir, sem bloquear
+    assert ativo(settings) is None
+    falar(settings, modelo, decisao={"aprovar": True})
+    meta, gravado = ativo(settings)
+    assert gravado == PlanoIn.model_validate(_de_personal())  # copiado como está
+    assert any("importado" in n.lower() for n in meta["notas"])
+
+
+def test_importar_plano_com_exercicio_fora_do_catalogo_nao_chega_ao_aluno(settings, aluno):
+    plano = base().model_dump()
+    plano["dias"][0]["exercicios"][0]["exercicio_id"] = "voo_do_dragao"
+    modelo = roteiro(chamada("importar_plano", {"plano": plano, "justificativa": "x"}), "Corrigi.")
+    r = falar(settings, modelo, "importa")
+    assert r.pendente is None and ativo(settings) is None

@@ -288,18 +288,14 @@ def criar_tools(
         finally:
             db.close()
 
-    @tool
-    def propor_plano(plano: PlanoIn, justificativa: str, versao_base: int | None = None) -> str:
-        """Propõe a semana INTEIRA de treino (7 dias, 0 = segunda; cada dia com exercícios, corrida e cardio)
-        para o aluno aprovar. Mantenha igual o que ele não pediu para mudar. versao_base: a versão
-        do plano de que você partiu (versao em ler_plano ou versao_atual em rascunho_plano; vazio se
-        ele ainda não tem plano). O sistema valida as regras e mostra ao aluno só o que muda. Só
-        grava depois da aprovação."""
+    def _propor_plano(
+        ferramenta: str, plano: PlanoIn, justificativa: str, versao_base, importado: bool
+    ) -> str:
         db = connect(db_path)
         try:
             # Valida antes de pedir aprovação: proposta inválida nunca chega ao aluno. (Na retomada esta
             # validação roda de novo: se o perfil ou o plano mudou, nada é gravado e o modelo sabe por quê.)
-            card = f.validar_proposta(db, user_id, plano, versao_base)
+            card = f.validar_proposta(db, user_id, plano, versao_base, importado)
         except f.ErroFerramenta as e:
             return (
                 f"erro: {e} (se o aluno já tinha aprovado esta proposta, nada foi gravado: "
@@ -310,21 +306,43 @@ def criar_tools(
             return "erro: não consegui validar a proposta agora. Tente de novo."
         finally:
             db.close()
+        if importado:
+            descricao = f"Plano de treino importado. Motivo: {justificativa}"
+        elif card["mudancas"]:
+            descricao = f"Plano de treino: {len(card['mudancas'])} mudança(s). Motivo: {justificativa}"
+        else:
+            descricao = f"Primeiro plano de treino. Motivo: {justificativa}"
         decisao = interrupt(
             {
-                "ferramenta": "propor_plano",
+                "ferramenta": ferramenta,
                 "args": {"justificativa": justificativa, **card},
-                "descricao": (
-                    f"Plano de treino: {len(card['mudancas'])} mudança(s). Motivo: {justificativa}"
-                    if card["mudancas"]
-                    else f"Primeiro plano de treino. Motivo: {justificativa}"
-                ),
+                "descricao": descricao,
             }
         )
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_plano, plano, versao_base)
+        return aplicado(f.aplicar_plano, plano, versao_base, importado)
+
+    @tool
+    def propor_plano(plano: PlanoIn, justificativa: str, versao_base: int | None = None) -> str:
+        """Propõe a semana INTEIRA de treino (7 dias, 0 = segunda; cada dia com exercícios, corrida e cardio)
+        para o aluno aprovar. Mantenha igual o que ele não pediu para mudar. versao_base: a versão
+        do plano de que você partiu (versao em ler_plano ou versao_atual em rascunho_plano; vazio se
+        ele ainda não tem plano). O sistema valida as regras e mostra ao aluno só o que muda. Só
+        grava depois da aprovação."""
+        return _propor_plano("propor_plano", plano, justificativa, versao_base, False)
+
+    @tool
+    def importar_plano(plano: PlanoIn, justificativa: str, versao_base: int | None = None) -> str:
+        """Transforma em plano o treino que o ALUNO trouxe (de um personal, ou o PDF exportado pelo próprio
+        Hachibu), em texto, PDF ou foto (leia com ler_documento_anexo). Copie como está: as mesmas
+        divisões, nos dias da semana (0 = segunda), com os exercícios casados com o catálogo
+        (buscar_exercicio; se nenhum bater, use o mais próximo e diga qual trocou), séries, reps e
+        descanso; corrida, cardio e atividades nos dias em que aparecem. Não ajuste nada ao perfil: o que
+        foge dele aparece como aviso no card para o aluno conferir. versao_base: a de ler_plano (vazio se
+        ele não tem plano). Só grava depois da aprovação."""
+        return _propor_plano("importar_plano", plano, justificativa, versao_base, True)
 
     @tool
     def registrar_musculacao_feita(
@@ -510,6 +528,7 @@ def criar_tools(
         ler_plano,
         buscar_exercicio,
         propor_plano,
+        importar_plano,
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,

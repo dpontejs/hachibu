@@ -47,6 +47,7 @@ const FRASES: Record<string, string> = {
   ler_plano: "Lendo seu plano de treino…",
   buscar_exercicio: "Procurando exercícios…",
   propor_plano: "Preparando a proposta do plano…",
+  importar_plano: "Transcrevendo o treino que você trouxe…",
   registrar_corrida: "Registrando a corrida…",
   registrar_cardio: "Registrando o cardio…",
   registrar_atividade: "Registrando a atividade…",
@@ -611,7 +612,7 @@ export default function Coach({
     ultimoSinal.current = Date.now();
     const controle = new AbortController();
     abortar.current = controle;
-    const eraPlano = pendente?.ferramenta === "propor_plano";
+    const eraPlano = pendente?.ferramenta === "propor_plano" || pendente?.ferramenta === "importar_plano";
     const eraCardapio = pendente?.ferramenta === "propor_cardapio" || pendente?.ferramenta === "importar_cardapio";
     const eraTreinoDoDia = pendente?.ferramenta === "propor_treino_do_dia";
     const avisarPlano = () => {
