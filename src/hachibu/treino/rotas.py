@@ -18,6 +18,7 @@ from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import PlanoIn
 from hachibu.treino.repositorio import desativar_plano, plano_ativo, semana_corrida
 from hachibu.treino.validador import corrida_efetiva, validar_plano
+from hachibu.treino.zonas import zonas_atuais
 
 router = APIRouter(prefix="/api")
 
@@ -63,6 +64,7 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
     perfil = _perfil(db, user_id)
     semana = semana_corrida(db, user_id)
     condicoes = any(m.tipo == "condicao" for m in listar_memorias(db, user_id))
+    atuais = zonas_atuais(db, user_id)
     return {
         "versao": meta["versao"],
         "origem": meta["origem"],
@@ -76,6 +78,10 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "fila": dados_da_fila(db, user_id, plano, date.fromisoformat(_hoje(request)), semana),
         # Derivada do perfil até o aluno poder escolher (corrida, ciclismo ou cardio de apoio).
         "modalidade": "cardio" if perfil.corridas_semana == 0 else "corrida",
+        # Ritmo de cada zona (do teste mais recente), para a tela mostrar o pace dos blocos; None sem teste.
+        "zonas_corrida": [{"zona": z["zona"], "pace": z["pace"]} for z in atuais["zonas"]]
+        if atuais
+        else None,
     }
 
 

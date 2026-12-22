@@ -206,6 +206,16 @@ export interface CorridaDia {
   anda_min: number | null;
   repeticoes: number | null;
   esforco_alvo: string;
+  /** Blocos por zona (ex.: 6 × (2 min Z4 + 1 min Z1)); o ritmo vem de `zonas_corrida` do plano. */
+  blocos?: PassoCorrida[];
+}
+
+export interface PassoCorrida {
+  duracao_min: number | null;
+  distancia_m: number | null;
+  zona: number;
+  repeticoes: number;
+  recuperacao_min: number | null;
 }
 
 /** Cardio que não é corrida; leve não conta como treino pesado. */
@@ -251,6 +261,8 @@ export interface ZonasCorrida {
 }
 
 export interface PlanoTreino {
+  /** Ritmo de cada zona do teste mais recente; null sem teste. */
+  zonas_corrida?: { zona: number; pace: string }[] | null;
   /** Modalidade do cardio, derivada do perfil (ausente em respostas antigas = corrida). */
   modalidade?: "corrida" | "cardio";
   versao: number;

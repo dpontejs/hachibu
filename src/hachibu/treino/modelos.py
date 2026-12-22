@@ -20,6 +20,37 @@ class ExercicioPlano(BaseModel):
         return self
 
 
+class PassoCorrida(BaseModel):
+    """Um bloco do treino de corrida: tempo OU distância numa zona (Z1–Z5), com repetições e recuperação
+    (ex.: 6 × (2 min Z4 + 1 min Z1)). O plano guarda a zona; o ritmo sai das zonas do teste mais recente."""
+
+    model_config = ConfigDict(extra="forbid")
+    duracao_min: float | None = Field(default=None, gt=0, le=180)
+    distancia_m: int | None = Field(default=None, ge=100, le=42195)
+    zona: int = Field(ge=1, le=5)
+    repeticoes: int = Field(default=1, ge=1, le=30)
+    recuperacao_min: float | None = Field(default=None, gt=0, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _zero_e_nao_usado(cls, dados):
+        # O conversor de schema do Gemini manda todos os campos: zero é "não usado" (e vale o padrão).
+        if isinstance(dados, dict):
+            dados = {k: v for k, v in dados.items() if not (v == 0 and k != "zona")}
+        return dados
+
+    @model_validator(mode="after")
+    def _tempo_ou_distancia(self):
+        if (self.duracao_min is None) == (self.distancia_m is None):
+            raise ValueError("cada bloco tem tempo (duracao_min) ou distância (distancia_m), um dos dois")
+        return self
+
+    def minutos(self) -> float | None:
+        if self.duracao_min is None:
+            return None
+        return self.repeticoes * (self.duracao_min + (self.recuperacao_min or 0))
+
+
 class CorridaPlano(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # True: o treino vem da semana atual da progressão de iniciante (o plano guarda só a marcação).
@@ -30,6 +61,7 @@ class CorridaPlano(BaseModel):
     anda_min: float | None = Field(default=None, ge=0, le=30)
     repeticoes: int | None = Field(default=None, ge=1, le=30)
     esforco_alvo: str = Field(max_length=10)
+    blocos: list[PassoCorrida] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
     def _coerente(self):
@@ -39,6 +71,17 @@ class CorridaPlano(BaseModel):
         # (ou zerados) são enchimento e viram None, para não virar diferença falsa nem plano estranho.
         if self.tipo != "corrida_caminhada" or not self.corre_min:
             self.corre_min = self.anda_min = self.repeticoes = None
+        # Blocos só por tempo: a duração precisa bater com a soma deles (nada é trocado em silêncio, e a soma
+        # não escapa do teto de 240 min).
+        minutos = [b.minutos() for b in self.blocos]
+        if minutos and None not in minutos:
+            soma = sum(minutos)
+            if soma > 240:
+                raise ValueError(f"a soma dos blocos ({soma:g} min) passa de 240 min")
+            if abs(soma - self.duracao_min) > max(2, 0.1 * soma):
+                raise ValueError(
+                    f"a duração ({self.duracao_min} min) não bate com a soma dos blocos ({soma:g} min)"
+                )
         return self
 
 
