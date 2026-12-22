@@ -39,6 +39,14 @@ def test_catalogo_tem_ids_unicos_e_cobre_cada_equipamento():
         assert {"peito", "costas", "ombros", "quadriceps", "posterior", "core"} <= grupos, equipamento
 
 
+def test_cada_grupo_tem_variacao_com_barra_halteres_e_maquina():
+    for grupo in ("peito", "costas", "ombros", "biceps", "triceps", "quadriceps", "posterior", "gluteos"):
+        nomes = [e.nome.lower() for e in CATALOGO if e.grupo == grupo]
+        assert any("barra" in n for n in nomes), grupo
+        assert any("halter" in n for n in nomes), grupo
+        assert any(m in n for n in nomes for m in ("máquina", "polia", "smith")), grupo
+
+
 def test_busca_ignora_acento_e_caixa():
     assert "agachamento_livre" in [e.id for e in buscar("AGACHAMENTO")]
     assert por_id("supino_reto").nome.startswith("Supino")
