@@ -91,3 +91,47 @@ def test_coach_proposta_invalida_ou_sem_mudanca_nao_chega_ao_aluno(settings, mak
     for args in ({"dias_semana": 9}, {"dias_semana": 3}):
         modelo = roteiro(chamada("ajustar_perfil_treino", args | {"justificativa": "x"}), "Ok.")
         assert falar(settings, modelo, "ajusta").pendente is None
+
+
+def test_reenviar_o_perfil_inteiro_sem_mudar_o_treino_nao_conta_como_conversa(make_user):
+    # A aba Progresso reenvia o perfil inteiro (com os padrões) só para trocar o peso.
+    c = make_user()
+    c.put("/api/perfil", json=CURTO)
+    perfil = c.get("/api/perfil").json()["perfil"]
+    c.put("/api/perfil", json=perfil | {"peso_kg": 79})
+    assert c.get("/api/perfil").json()["perfil"]["treino_conversado"] is False
+
+
+def test_cardio_de_apoio_nao_conta_corridas_na_meta_nem_no_rascunho(make_user):
+    from hachibu.metas import PerfilIn, gasto_treinos
+    from hachibu.treino.base import plano_base
+
+    cardio = PerfilIn(**CURTO | {"modalidade": "cardio"})
+    corrida = PerfilIn(**CURTO)
+    assert gasto_treinos(cardio) < gasto_treinos(corrida)
+    assert not any(d.corrida for d in plano_base(cardio).dias)
+
+
+def test_coach_tira_o_cardio_leve_com_zero(settings, make_user):
+    c = make_user()
+    c.put("/api/perfil", json=CURTO | {"minutos_cardio": 20})
+    modelo = roteiro(chamada("ajustar_perfil_treino", {"minutos_cardio": 0, "justificativa": "parou"}), "Ok.")
+    r = falar(settings, modelo, "parei a bicicleta")
+    assert r.pendente is not None and "Cardio leve por dia: 20 min → não faz" in r.pendente.args["mudancas"]
+    falar(settings, modelo, decisao={"aprovar": True})
+    assert c.get("/api/perfil").json()["perfil"]["minutos_cardio"] is None
+
+
+def test_coach_corrida_com_zero_corridas_pede_confirmacao(settings, make_user):
+    c = make_user()
+    c.put("/api/perfil", json=CURTO)  # modalidade corrida
+    modelo = roteiro(chamada("ajustar_perfil_treino", {"corridas_semana": 0, "justificativa": "x"}), "Ok.")
+    assert falar(settings, modelo, "x").pendente is None
+
+
+def test_card_diz_nao_corre_em_vez_de_zero(settings, make_user):
+    c = make_user()
+    c.put("/api/perfil", json=CURTO | {"modalidade": "cardio", "corridas_semana": 2})
+    modelo = roteiro(chamada("ajustar_perfil_treino", {"corridas_semana": 0, "justificativa": "x"}), "Ok.")
+    r = falar(settings, modelo, "não corro mais")
+    assert "Corridas por semana: 2 → não corre" in r.pendente.args["mudancas"]

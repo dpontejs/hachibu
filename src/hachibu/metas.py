@@ -99,10 +99,18 @@ def _kcal_por_semana(met: float, peso_kg: float, minutos: float) -> float:
     return (met - 1) * peso_kg * minutos / 60
 
 
+def corridas_pedidas(p: PerfilIn) -> int:
+    """Corridas por semana: as que o aluno disse; sem resposta, nenhuma para o cardio de apoio e o padrão
+    (3) para quem escolheu corrida (ou perfil antigo, sem modalidade)."""
+    if p.corridas_semana is not None:
+        return p.corridas_semana
+    return 0 if p.modalidade == "cardio" else CORRIDAS_PADRAO
+
+
 def gasto_treinos(p: PerfilIn) -> float:
     """Gasto médio por dia de musculação, corrida e cardio leve, pelo que o aluno informou no perfil."""
     semana = _kcal_por_semana(MET_MUSCULACAO, p.peso_kg, p.dias_semana * p.minutos_sessao)
-    corridas = CORRIDAS_PADRAO if p.corridas_semana is None else p.corridas_semana
+    corridas = corridas_pedidas(p)
     if corridas:
         met = MET_CORRIDA[p.nivel_corrida or "iniciante"]
         semana += _kcal_por_semana(met, p.peso_kg, corridas * (p.minutos_corrida or MINUTOS_CORRIDA_PADRAO))

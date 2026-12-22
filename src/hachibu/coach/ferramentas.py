@@ -990,7 +990,7 @@ ROTULOS_TREINO = {
         },
         "",
     ),
-    "corridas_semana": ("Corridas por semana", None, ""),
+    "corridas_semana": ("Corridas por semana", {0: "não corre"}, ""),
     "minutos_corrida": ("Tempo de corrida", None, " min"),
     "minutos_cardio": ("Cardio leve por dia", None, " min"),
 }
@@ -999,7 +999,7 @@ ROTULOS_TREINO = {
 def _valor(campo: str, v) -> str:
     _, nomes, unidade = ROTULOS_TREINO[campo]
     if v is None:
-        return "—"
+        return "não faz" if campo == "minutos_cardio" else "—"
     return (nomes or {}).get(v, f"{v}{unidade}")
 
 
@@ -1008,12 +1008,21 @@ def validar_perfil_treino(db, user_id: int, mudancas: dict) -> tuple[PerfilIn, l
     Só os campos do treino; o que não muda não aparece. Nada é gravado aqui."""
     atual = _perfil(db, user_id)
     pedidos = {k: v for k, v in mudancas.items() if k in ROTULOS_TREINO and v is not None}
+    # 0 minutos de cardio leve = não faz mais (o campo vazio); o mínimo de 5 é para quem faz.
+    if pedidos.get("minutos_cardio") == 0:
+        pedidos["minutos_cardio"] = None
     try:
         novo = PerfilIn(**(atual.model_dump() | pedidos | {"treino_conversado": True}))
     except ValidationError as e:
         raise ErroFerramenta(
             "perfil recusado: " + "; ".join(_campo_invalido(x) for x in e.errors())
         ) from None
+    # Só com a corrida escolhida (perfil antigo sem modalidade e 0 corridas é quem "não corre", e vale).
+    if novo.modalidade == "corrida" and novo.corridas_semana == 0:
+        raise ErroFerramenta(
+            "corrida como cardio principal e 0 corridas por semana não combinam. Confirme com o aluno: "
+            "se ele não vai correr, passe modalidade='cardio'; se vai, diga quantas corridas por semana."
+        )
     linhas = [
         f"{ROTULOS_TREINO[c][0]}: {_valor(c, getattr(atual, c))} → {_valor(c, getattr(novo, c))}"
         for c in ROTULOS_TREINO

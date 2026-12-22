@@ -132,7 +132,7 @@ describe("Perfil", () => {
     }
   });
 
-  it("cadastro novo abre o coach para montar o plano", async () => {
+  it("cadastro novo mostra as metas e leva ao coach para montar o plano", async () => {
     api(null);
     const user = userEvent.setup();
     render(
@@ -152,6 +152,9 @@ describe("Perfil", () => {
     await user.click(opcao("Fora do treino, seu dia é", "Quase todo sentado"));
     await user.click(opcao("Seu cardio principal", "Corrida: quero evoluir"));
     await user.click(salvar());
+    // As metas aparecem primeiro; o próximo passo é o coach.
+    await screen.findByRole("region", { name: /suas metas diárias/i });
+    await user.click(screen.getByRole("button", { name: /montar meu plano com o coach/i }));
     expect(await screen.findByTestId("destino")).toHaveTextContent(/montar meu plano de treino/i);
   });
 

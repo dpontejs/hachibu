@@ -39,7 +39,10 @@ def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
     enviados = perfil.model_fields_set
     atual = ler_perfil(db, user_id)
     dados = (atual.model_dump() if atual else {}) | perfil.model_dump(include=enviados)
-    if enviados & TREINO:
+    # Conversou sobre o treino quem mudou algum campo dele (reenviar o perfil inteiro, como faz a aba
+    # Progresso ao trocar o peso, não conta: senão o coach pularia a conversa).
+    anterior = atual.model_dump() if atual else {}
+    if any(anterior.get(c) != dados.get(c) for c in enviados & TREINO) and (atual or enviados & TREINO):
         dados["treino_conversado"] = True
     perfil = PerfilIn(**dados)
     metas = gravar_perfil(db, user_id, perfil)

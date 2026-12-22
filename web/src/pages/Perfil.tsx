@@ -139,6 +139,8 @@ export default function Perfil() {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
+  // Cadastro acabou de ser feito: o próximo passo é montar o plano com o coach.
+  const [recemCadastrado, setRecemCadastrado] = useState(false);
   const [diag, setDiag] = useState<DadosDiagnostico | null>(null);
   // Opcionais recolhidos; abrem sozinhos quando já têm dado, para nada ficar escondido sem você ver.
   const [abertoMedidas, setAbertoMedidas] = useState(false);
@@ -199,8 +201,7 @@ export default function Perfil() {
     try {
       const r = await api.putPerfil(paraApi(form));
       setMetas(r.metas);
-      // Cadastro novo: as metas aparecem e o coach já começa a conversa do plano.
-      if (novo) abrirCoachCom(PEDIDO_PLANO, navegar);
+      if (novo) setRecemCadastrado(true);
       setNovo(false);
       setSalvo(true);
       // O diagnóstico é um extra: se falhar, as metas novas já estão na tela.
@@ -265,6 +266,14 @@ export default function Perfil() {
       <div ref={topo} className="perfil__resultado">
         {metas && <PainelMetas metas={metas} destaque={salvo} />}
         {salvo && diag && <Diagnostico dados={diag} />}
+        {recemCadastrado && (
+          <div className="perfil__proximo">
+            <p>Agora o plano: o coach pergunta como você treina e monta com você.</p>
+            <button type="button" className="botao" onClick={() => abrirCoachCom(PEDIDO_PLANO, navegar)}>
+              MONTAR MEU PLANO COM O COACH
+            </button>
+          </div>
+        )}
       </div>
 
       <form ref={formRef} className="formulario perfil__form" onSubmit={enviar} noValidate>

@@ -65,7 +65,8 @@ class TesteIn(BaseModel):  # src/hachibu/treino/zonas.py
 - `PerfilIn`: `nivel`, `dias_semana`, `minutos_sessao` e `equipamento` ganham padrão (iniciante, 3, 60, academia); novos `modalidade` (`corrida` | `cardio`, escolhida no cadastro) e `treino_conversado` (bool). Migração `021_perfil_curto.sql` (perfis antigos: `treino_conversado = 1`).
 - `PUT /api/perfil` grava só o que veio: o que não foi enviado fica como está (o formulário curto não apaga o que o coach preencheu). Mandar algum campo do treino marca `treino_conversado`.
 - Coach: `ajustar_perfil_treino(justificativa, modalidade?, nivel?, dias_semana?, minutos_sessao?, equipamento?, nivel_corrida?, corrida_quando?, corridas_semana?, minutos_corrida?, minutos_cardio?)`, com card "PERFIL DE TREINO" ("Dias de musculação por semana: 3 → 5") e aprovação; ao aprovar, as metas são recalculadas. Com `treino_conversado` falso, o coach começa pela conversa antes de montar o plano.
-- Front: o Perfil pergunta corpo, objetivo, dia a dia e o cardio principal; depois do cadastro, o coach abre com "Vamos montar meu plano de treino?".
+- Front: o Perfil pergunta corpo, objetivo, dia a dia e o cardio principal; depois do cadastro, as metas aparecem com o botão "MONTAR MEU PLANO COM O COACH" (abre o coach com o pedido escrito).
+- Corridas sem resposta: nenhuma para o cardio de apoio, 3 para quem escolheu corrida (`corridas_pedidas`, usada pelas metas, pelo rascunho e pelo validador). Corrida escolhida com 0 corridas é recusada no `ajustar_perfil_treino`. `treino_conversado` só vira verdadeiro quando um campo de treino muda de valor.
 
 ## Critérios de aceite (entrega 1)
 
