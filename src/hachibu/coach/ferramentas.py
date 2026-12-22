@@ -964,7 +964,11 @@ def ler_zonas(db, user_id: int) -> dict:
 # ---------- perfil de treino pela conversa ----------
 
 ROTULOS_TREINO = {
-    "modalidade": ("Cardio principal", {"corrida": "corrida", "cardio": "cardio de apoio"}, ""),
+    "modalidade": (
+        "Cardio principal",
+        {"corrida": "corrida", "cardio": "cardio de apoio", "ciclismo": "ciclismo"},
+        "",
+    ),
     "nivel": (
         "Experiência com musculação",
         {"iniciante": "iniciante", "intermediario": "intermediário", "avancado": "avançado"},

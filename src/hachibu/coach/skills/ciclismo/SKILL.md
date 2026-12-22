@@ -29,3 +29,5 @@ description: treino de bicicleta como modalidade principal, FTP e zonas de potê
 - O sistema recusa pedal intervalado ou longo no dia seguinte a perna pesada, dois treinos duros de cardio
   (corrida ou pedal) em dias seguidos, e base ou longo com bloco em Z4–Z5.
 - O pedal feito o aluno registra como bicicleta (registrar_cardio com modalidade bicicleta).
+- Um aeróbico por dia: pedal não divide o dia com corrida nem com cardio. Giro de recuperação vai como
+  `cardio` bicicleta leve num dia sem pedal (o pedal sempre conta como treino).

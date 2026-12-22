@@ -152,6 +152,12 @@ class DiaPlano(BaseModel):
         """
         if isinstance(dados, dict):
             # O schema do Gemini obriga a preencher o opcional: sem nome ou sem minutos é enchimento.
+            # O mesmo para o pedal: sem duração de verdade (0, vazio) é enchimento.
+            pedal = dados.get("pedal")
+            if isinstance(pedal, dict) and not (
+                isinstance(pedal.get("duracao_min"), int | float) and pedal["duracao_min"] >= 10
+            ):
+                dados = {**dados, "pedal": None}
             if _atividade_enchimento(dados.get("atividade")):
                 dados = {**dados, "atividade": None}
             corrida = dados.get("corrida")

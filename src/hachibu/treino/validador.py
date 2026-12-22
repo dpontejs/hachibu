@@ -147,6 +147,12 @@ def validar_plano(
             erros.append(
                 f"{DIAS[dia.dia]}: cardio e corrida no mesmo dia. O cardio fica nos dias sem corrida."
             )
+        if dia.pedal and (dia.cardio or dia.corrida):
+            outro = "cardio" if dia.cardio else "corrida"
+            erros.append(
+                f"{DIAS[dia.dia]}: pedal e {outro} no mesmo dia. Um aeróbico por dia (o giro de recuperação "
+                "é cardio bicicleta leve, num dia sem pedal)."
+            )
         if dia.cardio:
             teto = perfil.minutos_cardio * TOLERANCIA_DURACAO if perfil.minutos_cardio else TETO_CARDIO_MIN
             if dia.cardio.duracao_min > teto:

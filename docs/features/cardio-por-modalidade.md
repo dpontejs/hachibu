@@ -68,6 +68,13 @@ class TesteIn(BaseModel):  # src/hachibu/treino/zonas.py
 - Front: o Perfil pergunta corpo, objetivo, dia a dia e o cardio principal; depois do cadastro, as metas aparecem com o botão "MONTAR MEU PLANO COM O COACH" (abre o coach com o pedido escrito).
 - Corridas sem resposta: nenhuma para o cardio de apoio, 3 para quem escolheu corrida (`corridas_pedidas`, usada pelas metas, pelo rascunho e pelo validador). Corrida escolhida com 0 corridas é recusada no `ajustar_perfil_treino`. `treino_conversado` só vira verdadeiro quando um campo de treino muda de valor.
 
+## Contratos (entrega 4: ciclismo)
+
+- Modalidade `ciclismo` (perfil, formulário, `ajustar_perfil_treino`); não conta corridas. Aba Ciclismo.
+- Zonas Z1–Z5 de ciclismo (`GET /api/ciclismo/zonas`, nunca 404): potência por % do FTP (Coggan: até 55, 56–75, 76–90, 91–105, 106–120%), senão FC (Karvonen), sempre esforço. FTP em `testes_ciclismo` (migração 022), pelo teste de 20 min × 0,95 ou informado (`POST /api/ciclismo/testes`). Coach: `registrar_teste_ciclismo`, `ler_zonas_ciclismo`, skill `ciclismo`.
+- `DiaPlano.pedal: PedalPlano` (base | ritmo | intervalado | longo, blocos por tempo, teto 300 min). Pedal de enchimento do Gemini (duração < 10) vira nenhum. `GET /api/plano` traz `zonas_ciclismo` (alvo de cada zona). Regras: pedal conta como treino; um aeróbico por dia (pedal não divide o dia com corrida ou cardio); pedal duro não vai depois de perna pesada; dois treinos duros de cardio (corrida ou pedal) nunca em dias seguidos; base/longo sem Z4–Z5. O pedal feito registra como cardio bicicleta.
+- Pendente: o pedal ainda não entra no gasto das metas de kcal nem tem teto de volume (próxima tarefa: gasto e teto pelo plano aprovado).
+
 ## Critérios de aceite (entrega 1)
 
 - [x] `test_rota_do_plano_traz_a_modalidade_pelo_perfil`: dado o perfil com corridas, `GET /api/plano` devolve `corrida`; com `corridas_semana=0`, `cardio`.

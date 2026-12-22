@@ -110,3 +110,43 @@ def test_rascunho_de_quem_pedala_pede_a_conversa_sobre_os_pedais():
 
     pontos = gerar_plano_base(_perfil())[1]
     assert any("pedal" in p for p in pontos)
+
+
+@pytest.mark.parametrize(
+    "pedal",
+    [
+        {"tipo": "base", "duracao_min": 0, "esforco_alvo": "", "blocos": []},
+        {"tipo": "base", "duracao_min": None, "esforco_alvo": "", "blocos": []},
+    ],
+)
+def test_pedal_de_enchimento_do_gemini_vira_nenhum(pedal):
+    from hachibu.treino.modelos import DiaPlano
+
+    assert DiaPlano.model_validate({"dia": 0, "nome": "Descanso", "pedal": pedal}).pedal is None
+
+
+def test_pedal_com_cardio_ou_corrida_no_mesmo_dia_e_recusado():
+    from hachibu.treino.modelos import CardioPlano
+
+    p = _plano()
+    p.dias[5].pedal = PedalPlano(**TIRO)
+    p.dias[5].cardio = CardioPlano(modalidade="eliptico", duracao_min=20, intensidade="leve")
+    assert any("pedal e cardio no mesmo dia" in e for e in validar_plano(p, _perfil()))
+
+
+def test_coach_muda_o_aluno_para_ciclismo(settings, make_user):
+    from datetime import UTC, datetime
+
+    from hachibu.coach.agente import responder
+    from tests.coach_fake import chamada, roteiro
+    from tests.test_perfil_curto import CURTO
+
+    c = make_user()
+    c.put("/api/perfil", json=CURTO)
+    modelo = roteiro(
+        chamada("ajustar_perfil_treino", {"modalidade": "ciclismo", "justificativa": "x"}), "Ok."
+    )
+    r = responder(
+        settings, modelo, 1, "t1", mensagem="quero pedalar", agora=lambda: datetime(2026, 12, 22, tzinfo=UTC)
+    )
+    assert "Cardio principal: corrida → ciclismo" in r.pendente.args["mudancas"]
