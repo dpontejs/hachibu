@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "argon2-cffi>=25.1.0",
+    "brotli>=1.2.1",
     "fastapi>=0.115",
     "itsdangerous>=2.2.0",
     "langchain>=1",
@@ -15,6 +16,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "pywebpush>=2.5,<3",
     "uvicorn[standard]>=0.30",
+    "weasyprint>=70.0",
 ]
 
 [build-system]

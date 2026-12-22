@@ -1,0 +1,120 @@
+"""Exportar plano de treino e dieta em PDF: compartilhar com alguém ou guardar de backup."""
+
+from datetime import date
+
+import pytest
+
+from hachibu import cardapio as _cardapio
+from hachibu.db import connect
+from hachibu.exportar import montar_html
+from hachibu.metas import PerfilIn
+from hachibu.treino.base import plano_base
+from hachibu.treino.repositorio import gravar_plano
+from tests.test_cardapio import cardapio
+from tests.test_metas import BASE
+
+HOJE = date(2026, 12, 22)
+
+
+def _gravar(settings, plano=True, dieta=True, **mudar_dieta):
+    db = connect(settings.db_path)
+    try:
+        if plano:
+            gravar_plano(db, 1, plano_base(PerfilIn(**BASE)), "coach")
+        if dieta:
+            _cardapio.gravar(db, 1, _cardapio.CardapioIn(**cardapio(**mudar_dieta)), None)
+    finally:
+        db.close()
+
+
+def _html(settings, partes=frozenset({"plano", "dieta"})):
+    db = connect(settings.db_path)
+    try:
+        return montar_html(db, 1, set(partes), HOJE)
+    finally:
+        db.close()
+
+
+def test_exportar_pdf_devolve_um_pdf_com_o_nome_do_dia(settings, aluno):
+    _gravar(settings)
+    r = aluno.get("/api/exportar.pdf")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.content.startswith(b"%PDF")
+    # inline: no iPhone abre no visualizador (com compartilhar), em vez de ir para Downloads
+    assert r.headers["content-disposition"].startswith('inline; filename="hachibu-')
+
+
+def test_html_traz_o_plano_e_a_dieta(settings, aluno):
+    _gravar(settings)
+    html = _html(settings)
+    assert "Superior A" in html and "Inferior A" in html
+    assert "Supino reto com barra" in html and "3 × 8–12" in html
+    assert "Café" in html and "Almoço" in html and "Jantar" in html
+    assert "2692" in html.replace(".", "")  # meta de kcal do perfil BASE
+    assert "1 min correndo + 2 min andando × 7" in html  # semana 1 da progressão, não só o nome
+
+
+def test_html_lista_as_opcoes_da_refeicao(settings, aluno):
+    opcao = {"nome": "Opção 2 (Ovos)", "itens": [{"alimento_id": 488, "gramas": 100}]}
+    modelos = [
+        {"nome": "A", "refeicoes": [{**cardapio()["modelos"][0]["refeicoes"][0], "alternativas": [opcao]}]}
+    ]
+    _gravar(settings, plano=False, modelos=modelos, semana=["A"] * 7)
+    assert "Opção 2 (Ovos)" in _html(settings, {"dieta"})
+
+
+def test_so_a_dieta_quando_pede_so_a_dieta(settings, aluno):
+    _gravar(settings)
+    html = _html(settings, {"dieta"})
+    assert "Superior A" not in html and "Almoço" in html
+
+
+def test_parte_que_falta_vira_uma_linha(settings, aluno):
+    _gravar(settings, dieta=False)
+    assert "Sem dieta ainda." in _html(settings)
+
+
+def test_parte_desconhecida_e_422(settings, aluno):
+    _gravar(settings)
+    assert aluno.get("/api/exportar.pdf?partes=plano,senhas").status_code == 422
+
+
+def test_sem_nada_para_exportar_e_404(aluno):
+    r = aluno.get("/api/exportar.pdf")
+    assert r.status_code == 404 and r.json()["detail"] == "nada_para_exportar"
+
+
+def test_texto_do_aluno_e_escapado(settings, aluno):
+    almoco = {**cardapio()["modelos"][0]["refeicoes"][1], "nome": "<b>Almoço</b>"}
+    modelos = [{"nome": "A", "refeicoes": [cardapio()["modelos"][0]["refeicoes"][0], almoco]}]
+    _gravar(settings, plano=False, modelos=modelos, semana=["A"] * 7)
+    html = _html(settings, {"dieta"})
+    assert "<b>Almoço</b>" not in html and "&lt;b&gt;Almoço&lt;/b&gt;" in html
+
+
+@pytest.mark.parametrize("partes", ["", "plano", "dieta"])
+def test_exige_login(client, partes):
+    assert client.get(f"/api/exportar.pdf?partes={partes}").status_code == 401
+
+
+def test_pdf_so_carrega_as_fontes_do_app(tmp_path):
+    from hachibu.exportar import FONTES_DEV, gerar_pdf
+
+    segredo = tmp_path / "segredo.png"
+    segredo.write_bytes(b"x")
+    vistos = []
+    import hachibu.exportar as exp
+
+    original = exp._buscar
+    exp._buscar = lambda url, fontes: vistos.append(url) or original(url, fontes)
+    try:
+        pdf = gerar_pdf(f'<img src="file://{segredo}"><img src="http://169.254.169.254/x">', FONTES_DEV)
+    finally:
+        exp._buscar = original
+    assert pdf.startswith(b"%PDF")
+    assert vistos  # o WeasyPrint passou pelo nosso buscador
+    with pytest.raises(ValueError):
+        original(f"file://{segredo}", FONTES_DEV)
+    with pytest.raises(ValueError):
+        original("http://169.254.169.254/x", FONTES_DEV)

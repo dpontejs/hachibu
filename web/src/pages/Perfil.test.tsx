@@ -25,7 +25,7 @@ const PERFIL = {
 const METAS = { kcal: 2692, proteina_g: 144, carbo_g: 385, gordura_g: 64, agua_ml: 2800, origem: "formula" };
 
 /** Simula a API: `perfil` null = ainda não preenchido (404). Devolve os corpos dos PUT. */
-function api(perfil: Record<string, unknown> | null = PERFIL) {
+function api(perfil: Record<string, unknown> | null = PERFIL, tem = { plano: true, dieta: true }) {
   const corpos: Record<string, unknown>[] = [];
   vi.stubGlobal(
     "fetch",
@@ -37,6 +37,8 @@ function api(perfil: Record<string, unknown> | null = PERFIL) {
       }
       if (u === "/api/perfil") return perfil ? json({ perfil, metas: METAS }) : json({ detail: "perfil_inexistente" }, 404);
       if (u === "/api/memorias") return json({ memorias: [] });
+      if (u === "/api/plano") return tem.plano ? json({ dias: [] }) : json({ detail: "plano_inexistente" }, 404);
+      if (u === "/api/cardapio") return json({ cardapio: tem.dieta ? { modelos: [] } : null });
       return json({ detail: "Not Found" }, 404);
     }),
   );
@@ -178,5 +180,40 @@ describe("Perfil", () => {
     expect(nutri).toHaveTextContent("2000 kcal");
     expect(medidas).not.toHaveAttribute("open");
     expect(medidas).toHaveTextContent(/não informado/i);
+  });
+
+  it("o link de exportar monta as partes marcadas", async () => {
+    api();
+    const user = abrir();
+    const exportar = await screen.findByRole("region", { name: /exportar/i });
+    const link = () => within(exportar).queryByRole("link", { name: /baixar pdf/i });
+    expect(await within(exportar).findByRole("link", { name: /baixar pdf/i })).toHaveAttribute(
+      "href",
+      "/api/exportar.pdf?partes=plano,dieta",
+    );
+    expect(link()).toHaveAttribute("target", "_blank");
+    await user.click(within(exportar).getByRole("checkbox", { name: /dieta/i }));
+    expect(link()).toHaveAttribute("href", "/api/exportar.pdf?partes=plano");
+    await user.click(within(exportar).getByRole("checkbox", { name: /plano de treino/i }));
+    expect(link()).not.toBeInTheDocument();
+  });
+
+  it("exportar só oferece o que existe; sem nada, explica", async () => {
+    api(PERFIL, { plano: true, dieta: false });
+    abrir();
+    const exportar = await screen.findByRole("region", { name: /exportar/i });
+    expect(await within(exportar).findByRole("link", { name: /baixar pdf/i })).toHaveAttribute(
+      "href",
+      "/api/exportar.pdf?partes=plano",
+    );
+    expect(within(exportar).queryByRole("checkbox", { name: /dieta/i })).not.toBeInTheDocument();
+  });
+
+  it("sem plano e sem dieta, exportar explica em vez de oferecer o botão", async () => {
+    api(PERFIL, { plano: false, dieta: false });
+    abrir();
+    const exportar = await screen.findByRole("region", { name: /exportar/i });
+    expect(await within(exportar).findByText(/ainda não há plano nem dieta/i)).toBeInTheDocument();
+    expect(within(exportar).queryByRole("link")).not.toBeInTheDocument();
   });
 });
