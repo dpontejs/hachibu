@@ -14,6 +14,7 @@ from hachibu import (
     diario,
     exportar,
     gasto_real,
+    lembretes,
     memorias,
     perfil,
     peso,
@@ -64,6 +65,11 @@ def create_app(settings: Settings) -> FastAPI:
     ligado = s.vapid_private_key and s.vapid_public_key and s.vapid_subject
     app.state.enviar_push = push.criar_envio(s.vapid_private_key, s.vapid_subject) if ligado else None
     app.state.agendador = push.Agendador(settings.db_path, lambda: app.state.enviar_push)
+    # Lembrete dos suplementos: só com o push configurado (em teste e em dev sem chaves, não sobe).
+    if app.state.enviar_push is not None:
+        laco = lembretes.LacoDeLembretes(settings.db_path, settings.app_tz, app.state.enviar_push)
+        app.router.on_startup.append(laco.iniciar)
+        app.router.on_shutdown.append(laco.parar)
     app.state.modelo_coach = _modelo_coach(settings)
 
     @app.get("/healthz")

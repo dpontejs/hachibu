@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { api, mensagemDeErro, type Suplemento } from "../api";
+import { ativarPush, estadoPush, type EstadoPush } from "../push";
 
 /** "8:00, 21:30" → ["08:00", "21:30"]; algum horário inválido → null. */
 export function lerHorarios(texto: string): string[] | null {
@@ -29,6 +30,24 @@ export default function SuplementosPerfil() {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [removendo, setRemovendo] = useState<number | null>(null);
+  // O lembrete no horário é um push: o aparelho precisa estar inscrito (o mesmo aviso do descanso).
+  const [aviso, setAviso] = useState<{
+    estado: EstadoPush;
+    chave: string | null;
+  } | null>(null);
+  useEffect(() => {
+    estadoPush()
+      .then(setAviso)
+      .catch(() => {});
+  }, []);
+  async function ligarAviso() {
+    if (!aviso?.chave) return;
+    try {
+      setAviso({ ...aviso, estado: await ativarPush(aviso.chave) });
+    } catch {
+      setErro("Não consegui ligar o aviso agora. Tente de novo.");
+    }
+  }
   const carregar = () =>
     api
       .suplementos()
@@ -82,9 +101,35 @@ export default function SuplementosPerfil() {
         SUPLEMENTOS
       </h2>
       <p className="mudo memorias__nota">
-        O que você toma e quando: o Hoje mostra as doses do dia. Para contar na
-        dieta (whey, por exemplo), peça ao coach.
+        O que você toma e quando: o Hoje mostra as doses do dia e o app lembra
+        no horário. Para contar na dieta (whey, por exemplo), peça ao coach.
       </p>
+      {lista.length > 0 && aviso?.estado === "inativo" && (
+        <button
+          type="button"
+          className="botao-fantasma"
+          onClick={() => void ligarAviso()}
+        >
+          AVISAR NOS HORÁRIOS
+        </button>
+      )}
+      {lista.length > 0 && aviso?.estado === "ativo" && (
+        <p className="mudo memorias__nota">
+          Aviso ligado neste aparelho: o app lembra em cada horário.
+        </p>
+      )}
+      {lista.length > 0 && aviso?.estado === "bloqueado" && (
+        <p className="mudo memorias__nota">
+          As notificações do Hachibu estão bloqueadas. Para receber o lembrete,
+          libere em Ajustes › Notificações.
+        </p>
+      )}
+      {lista.length > 0 && aviso?.estado === "instalar" && (
+        <p className="mudo memorias__nota">
+          Para receber o lembrete, adicione o Hachibu à tela inicial e abra por
+          lá.
+        </p>
+      )}
       {lista.length > 0 && (
         <ul className="suplementos__lista">
           {lista.map((s) => (
