@@ -28,10 +28,11 @@ class PerfilIn(BaseModel):
     altura_cm: float = Field(ge=120, le=230)
     peso_kg: float = Field(ge=30, le=250)
     objetivo: Literal["perder", "manter", "ganhar"]
-    nivel: Literal["iniciante", "intermediario", "avancado"]
-    dias_semana: int = Field(ge=1, le=7)
-    minutos_sessao: int = Field(ge=15, le=180)
-    equipamento: Literal["academia", "casa_halteres", "peso_corporal"]
+    # Do treino: vêm da conversa com o coach (ajustar_perfil_treino). Até lá, um padrão seguro de iniciante.
+    nivel: Literal["iniciante", "intermediario", "avancado"] = "iniciante"
+    dias_semana: int = Field(default=3, ge=1, le=7)
+    minutos_sessao: int = Field(default=60, ge=15, le=180)
+    equipamento: Literal["academia", "casa_halteres", "peso_corporal"] = "academia"
     # Fora do treino: define o fator do dia a dia (o treino é somado à parte).
     atividade_diaria: Literal["sentado", "em_pe", "fisico"]
     # Opcionais. condicoes_saude é dado sensível: nunca vai para logs.
@@ -54,6 +55,10 @@ class PerfilIn(BaseModel):
     # FC para as zonas de corrida (Karvonen). Sem a máxima, estima por Tanaka (208 − 0,7 × idade).
     fc_max: int | None = Field(default=None, ge=120, le=230)
     fc_repouso: int | None = Field(default=None, ge=30, le=110)
+    # Modalidade do cardio escolhida no cadastro; vazio = deduzida (corridas_semana 0 = cardio de apoio).
+    modalidade: Literal["corrida", "cardio"] | None = None
+    # O coach já conversou sobre o treino (nível, dias, tempo, equipamento, preferências)?
+    treino_conversado: bool = False
 
 
 class Metas(BaseModel):

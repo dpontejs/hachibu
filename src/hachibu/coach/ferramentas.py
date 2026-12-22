@@ -29,7 +29,7 @@ from hachibu.diario import (
 from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
-from hachibu.metas import PISO_KCAL, Metas, calcular_metas, diagnostico, gasto_diario
+from hachibu.metas import PISO_KCAL, Metas, PerfilIn, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import gravar_perfil, ler_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
@@ -958,3 +958,73 @@ def ler_zonas(db, user_id: int) -> dict:
             "registrar_teste_corrida."
         )
     return atuais
+
+
+# ---------- perfil de treino pela conversa ----------
+
+ROTULOS_TREINO = {
+    "modalidade": ("Cardio principal", {"corrida": "corrida", "cardio": "cardio de apoio"}, ""),
+    "nivel": (
+        "Experiência com musculação",
+        {"iniciante": "iniciante", "intermediario": "intermediário", "avancado": "avançado"},
+        "",
+    ),
+    "dias_semana": ("Dias de musculação por semana", None, ""),
+    "minutos_sessao": ("Tempo por sessão de musculação", None, " min"),
+    "equipamento": (
+        "Onde treina",
+        {"academia": "academia", "casa_halteres": "casa com halteres", "peso_corporal": "peso do corpo"},
+        "",
+    ),
+    "nivel_corrida": (
+        "Experiência com corrida",
+        {"iniciante": "iniciante", "intermediario": "intermediário", "avancado": "avançado"},
+        "",
+    ),
+    "corrida_quando": (
+        "Quando correr",
+        {
+            "automatico": "tanto faz",
+            "mesmo_dia": "depois da musculação",
+            "dias_separados": "em dias separados",
+        },
+        "",
+    ),
+    "corridas_semana": ("Corridas por semana", None, ""),
+    "minutos_corrida": ("Tempo de corrida", None, " min"),
+    "minutos_cardio": ("Cardio leve por dia", None, " min"),
+}
+
+
+def _valor(campo: str, v) -> str:
+    _, nomes, unidade = ROTULOS_TREINO[campo]
+    if v is None:
+        return "—"
+    return (nomes or {}).get(v, f"{v}{unidade}")
+
+
+def validar_perfil_treino(db, user_id: int, mudancas: dict) -> tuple[PerfilIn, list[str]]:
+    """O perfil com o que a conversa descobriu, e as linhas do card ("Dias de musculação por semana: 3 → 5").
+    Só os campos do treino; o que não muda não aparece. Nada é gravado aqui."""
+    atual = _perfil(db, user_id)
+    pedidos = {k: v for k, v in mudancas.items() if k in ROTULOS_TREINO and v is not None}
+    try:
+        novo = PerfilIn(**(atual.model_dump() | pedidos | {"treino_conversado": True}))
+    except ValidationError as e:
+        raise ErroFerramenta(
+            "perfil recusado: " + "; ".join(_campo_invalido(x) for x in e.errors())
+        ) from None
+    linhas = [
+        f"{ROTULOS_TREINO[c][0]}: {_valor(c, getattr(atual, c))} → {_valor(c, getattr(novo, c))}"
+        for c in ROTULOS_TREINO
+        if getattr(atual, c) != getattr(novo, c)
+    ]
+    if not linhas:
+        raise ErroFerramenta("nada muda no perfil de treino. Confira o que o aluno contou.")
+    return novo, linhas
+
+
+def aplicar_perfil_treino(db, user_id: int, mudancas: dict) -> dict:
+    novo, linhas = validar_perfil_treino(db, user_id, mudancas)  # o perfil pode ter mudado até a aprovação
+    metas = gravar_perfil(db, user_id, novo)
+    return {"mudancas": linhas, "metas": metas.model_dump()}

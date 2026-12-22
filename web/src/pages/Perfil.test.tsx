@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import Perfil from "./Perfil";
 
@@ -45,6 +45,11 @@ function api(perfil: Record<string, unknown> | null = PERFIL, tem = { plano: tru
   return corpos;
 }
 
+function Destino() {
+  const { search } = useLocation();
+  return <p data-testid="destino">{new URLSearchParams(search).get("msg")}</p>;
+}
+
 function abrir() {
   const user = userEvent.setup();
   render(
@@ -64,16 +69,19 @@ describe("Perfil", () => {
     const corpos = api(null);
     const user = abrir();
     await screen.findByRole("button", { name: /calcular minhas metas/i });
-    for (const nome of ["Sexo", "Objetivo", "Experiência com treino", "Fora do treino, seu dia é", "Você corre?", "Faz cardio leve?"]) {
+    for (const nome of ["Sexo", "Objetivo", "Fora do treino, seu dia é", "Seu cardio principal"]) {
       expect(within(grupo(nome)).queryByRole("radio", { checked: true })).toBeNull();
     }
+    // Do treino, o formulário curto não pergunta nada: vem da conversa com o coach.
+    expect(screen.queryByRole("radiogroup", { name: /experiência com treino/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: /dias de musculação/i })).not.toBeInTheDocument();
     await user.click(salvar());
     expect(corpos).toHaveLength(0);
-    for (const nome of ["Fora do treino, seu dia é", "Você corre?", "Faz cardio leve?", "Dias de musculação por semana"]) {
+    for (const nome of ["Fora do treino, seu dia é", "Seu cardio principal"]) {
       expect(within(grupo(nome).parentElement!).getByText("Escolha uma opção.")).toBeInTheDocument();
     }
     // Números vazios aparecem junto, no mesmo padrão (e não um balão do navegador de cada vez).
-    expect(screen.getAllByText("Preencha este campo.")).toHaveLength(4);
+    expect(screen.getAllByText("Preencha este campo.")).toHaveLength(3);
   });
 
   it("o aviso de pendências some quando a pessoa volta a responder", async () => {
@@ -98,73 +106,53 @@ describe("Perfil", () => {
     expect(corpos[0]).toMatchObject({ fc_max: 188, fc_repouso: 55 });
   });
 
-  it("manda a atividade do dia a dia e as preferências de corrida", async () => {
-    const corpos = api();
-    const user = abrir();
-    await user.click(await screen.findByRole("radio", { name: "Em pé ou andando" }));
-    await user.click(opcao("Quando correr", "Depois da musculação"));
-    await user.click(opcao("Corridas por semana", "4"));
-    await user.type(screen.getByRole("spinbutton", { name: /minutos de corrida/i }), "35");
-    await user.click(salvar());
-    await waitFor(() => expect(corpos).toHaveLength(1));
-    expect(corpos[0]).toMatchObject({
-      atividade_diaria: "em_pe",
-      corrida_quando: "mesmo_dia",
-      corridas_semana: 4,
-      nivel_corrida: null,
-      minutos_corrida: 35,
-      minutos_cardio: null,
-    });
-  });
-
-  it("quem corre precisa dizer quantas vezes por semana", async () => {
-    // Perfil gravado pela API sem o número de corridas: "Você corre?" fica sem resposta.
-    const corpos = api({ ...PERFIL, corridas_semana: null });
-    const user = abrir();
-    await screen.findByRole("radio", { name: "Quase todo sentado" });
-    await user.click(opcao("Você corre?", "Sim"));
-    await user.click(salvar());
-    expect(corpos).toHaveLength(0);
-    expect(within(grupo("Corridas por semana").parentElement!).getByText("Escolha uma opção.")).toBeInTheDocument();
-  });
-
-  it("quem não corre manda 0 e nenhuma preferência escondida; voltar para Sim restaura", async () => {
-    const corpos = api();
-    const user = abrir();
-    await screen.findByRole("radio", { name: "Quase todo sentado" });
-    await user.click(opcao("Corridas por semana", "5"));
-    await user.click(opcao("Quando correr", "Depois da musculação"));
-    await user.click(opcao("Você corre?", "Não"));
-    expect(screen.queryByRole("radiogroup", { name: "Corridas por semana" })).toBeNull();
-    await user.click(salvar());
-    await waitFor(() => expect(corpos).toHaveLength(1));
-    expect(corpos[0]).toMatchObject({ corridas_semana: 0, corrida_quando: null, minutos_corrida: null, nivel_corrida: null });
-    await user.click(opcao("Você corre?", "Sim"));
-    expect(opcao("Corridas por semana", "5")).toBeChecked();
-  });
-
-  it("cardio: Sim pede os minutos; Não manda null mesmo com minutos digitados antes", async () => {
-    const corpos = api();
-    const user = abrir();
-    await screen.findByRole("radio", { name: "Quase todo sentado" });
-    await user.click(opcao("Faz cardio leve?", "Sim"));
-    const minutos = screen.getByRole("spinbutton", { name: /minutos de cardio/i });
-    expect(minutos).toBeRequired();
-    await user.type(minutos, "20");
-    await user.click(opcao("Faz cardio leve?", "Não"));
-    expect(screen.queryByRole("spinbutton", { name: /minutos de cardio/i })).toBeNull();
-    await user.click(salvar());
-    await waitFor(() => expect(corpos).toHaveLength(1));
-    expect(corpos[0]).toMatchObject({ minutos_cardio: null });
-  });
-
   it("perfil salvo vem com as respostas marcadas", async () => {
-    api({ ...PERFIL, minutos_cardio: 30 });
+    api({ ...PERFIL, modalidade: "cardio" });
     abrir();
     expect(await screen.findByRole("radio", { name: "Quase todo sentado" })).toBeChecked();
-    expect(opcao("Você corre?", "Sim")).toBeChecked();
-    expect(opcao("Faz cardio leve?", "Sim")).toBeChecked();
-    expect(screen.getByRole("spinbutton", { name: /minutos de cardio/i })).toHaveValue(30);
+    expect(opcao("Seu cardio principal", "Cardio de apoio à academia")).toBeChecked();
+  });
+
+  it("perfil antigo sem modalidade: quem não corria fica com o cardio de apoio", async () => {
+    api({ ...PERFIL, corridas_semana: 0 });
+    abrir();
+    await screen.findByRole("radio", { name: "Quase todo sentado" });
+    expect(opcao("Seu cardio principal", "Cardio de apoio à academia")).toBeChecked();
+  });
+
+  it("salvar manda só o essencial e a modalidade; o treino fica com o coach", async () => {
+    const corpos = api();
+    const user = abrir();
+    await user.click(await screen.findByRole("radio", { name: "Corrida: quero evoluir" }));
+    await user.click(salvar());
+    await waitFor(() => expect(corpos).toHaveLength(1));
+    expect(corpos[0]).toMatchObject({ modalidade: "corrida", atividade_diaria: "sentado" });
+    for (const campo of ["nivel", "dias_semana", "minutos_sessao", "equipamento", "corridas_semana"]) {
+      expect(corpos[0]).not.toHaveProperty(campo);
+    }
+  });
+
+  it("cadastro novo abre o coach para montar o plano", async () => {
+    api(null);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/perfil"]}>
+        <Routes>
+          <Route path="/perfil" element={<Perfil />} />
+          <Route path="/coach" element={<Destino />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("button", { name: /calcular minhas metas/i });
+    await user.click(opcao("Sexo", "Masculino"));
+    await user.type(screen.getByRole("spinbutton", { name: /idade/i }), "30");
+    await user.type(screen.getByRole("spinbutton", { name: /altura/i }), "178");
+    await user.type(screen.getByRole("spinbutton", { name: /peso/i }), "80");
+    await user.click(opcao("Objetivo", "Perder gordura"));
+    await user.click(opcao("Fora do treino, seu dia é", "Quase todo sentado"));
+    await user.click(opcao("Seu cardio principal", "Corrida: quero evoluir"));
+    await user.click(salvar());
+    expect(await screen.findByTestId("destino")).toHaveTextContent(/montar meu plano de treino/i);
   });
 
   it("erro dentro de uma seção recolhida abre a seção", async () => {

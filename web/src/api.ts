@@ -19,10 +19,10 @@ export interface Perfil {
   altura_cm: number;
   peso_kg: number;
   objetivo: Objetivo;
-  nivel: Nivel;
-  dias_semana: number;
-  minutos_sessao: number;
-  equipamento: Equipamento;
+  nivel?: Nivel;
+  dias_semana?: number;
+  minutos_sessao?: number;
+  equipamento?: Equipamento;
   /** Fora do treino: define o fator do dia a dia (o treino é somado à parte). */
   atividade_diaria: AtividadeDiaria;
   percentual_gordura?: number | null;
@@ -44,6 +44,10 @@ export interface Perfil {
   /** Para as zonas de corrida por FC (Karvonen); sem a máxima, estimada pela idade. */
   fc_max?: number | null;
   fc_repouso?: number | null;
+  /** Cardio principal escolhido no cadastro; ausente em perfil antigo (vale a dedução por corridas). */
+  modalidade?: "corrida" | "cardio" | null;
+  /** O coach já conversou sobre o treino (nível, dias, tempo, equipamento)? */
+  treino_conversado?: boolean;
 }
 
 export type CorridaQuando = "automatico" | "mesmo_dia" | "dias_separados";

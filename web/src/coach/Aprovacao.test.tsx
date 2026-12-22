@@ -168,6 +168,29 @@ describe("Proposta de plano por divisão", () => {
   });
 });
 
+describe("Perfil de treino", () => {
+  it("mostra o que a conversa descobriu, linha por linha", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "ajustar_perfil_treino",
+          descricao: "Seu perfil de treino: ...",
+          args: {
+            justificativa: "Pelo que você contou.",
+            mudancas: ["Dias de musculação por semana: 3 → 5", "Onde treina: academia → casa com halteres"],
+          },
+        }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: /perfil de treino/i });
+    const lista = within(card).getByRole("list", { name: /mudanças/i });
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(2);
+    expect(lista).toHaveTextContent("Dias de musculação por semana: 3 → 5");
+  });
+});
+
 describe("Plano importado", () => {
   it("mostra a semana e o que foge do perfil para conferir", () => {
     render(

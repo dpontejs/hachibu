@@ -9,6 +9,18 @@ from hachibu.metas import Diagnostico, Metas, PerfilIn, calcular_metas, diagnost
 router = APIRouter(prefix="/api")
 
 CAMPOS = list(PerfilIn.model_fields)
+# Campos do treino: quem os manda (o formulário antigo, o coach) já conversou sobre o treino.
+TREINO = {
+    "nivel",
+    "dias_semana",
+    "minutos_sessao",
+    "equipamento",
+    "nivel_corrida",
+    "corrida_quando",
+    "corridas_semana",
+    "minutos_corrida",
+    "minutos_cardio",
+}
 # Perfil gravado antes da migração 011 (sem atividade_diaria) conta como não preenchido.
 COMPLETO = "atividade_diaria IS NOT NULL"
 
@@ -23,6 +35,13 @@ def ler_metas(db, user_id: int) -> Metas | None:
 
 @router.put("/perfil")
 def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
+    # O que não veio fica como está: o formulário curto não apaga o que a conversa com o coach preencheu.
+    enviados = perfil.model_fields_set
+    atual = ler_perfil(db, user_id)
+    dados = (atual.model_dump() if atual else {}) | perfil.model_dump(include=enviados)
+    if enviados & TREINO:
+        dados["treino_conversado"] = True
+    perfil = PerfilIn(**dados)
     metas = gravar_perfil(db, user_id, perfil)
     return {"perfil": perfil.model_dump(), "metas": metas.model_dump()}
 
@@ -58,7 +77,7 @@ def obter_perfil(user_id: UserId, db: Db) -> dict:
     ).fetchone()
     if row is None:
         raise HTTPException(404, "perfil_inexistente")
-    return {"perfil": dict(row), "metas": ler_metas(db, user_id).model_dump()}
+    return {"perfil": PerfilIn(**dict(row)).model_dump(), "metas": ler_metas(db, user_id).model_dump()}
 
 
 def ler_perfil(db, user_id: int) -> PerfilIn | None:
