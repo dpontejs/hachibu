@@ -47,9 +47,11 @@ Em três PRs: **2a** teste e zonas (#60), **2b** treinos em blocos por zona (#61
 # POST /api/corrida/testes  →  201 {"id", "data"}
 class TesteIn(BaseModel):  # src/hachibu/treino/zonas.py
     distancia_m: int  # 600–42195
-    tempo_s: int      # 180 s–6 h; fora de 0,95–6,5 m/s → 422 (digitado errado)
+    tempo_s: int  # 180 s–6 h; fora de 0,95–6,5 m/s → 422 (digitado errado)
     fc_media: int | None = None  # 40–230
-    data: date | None = None     # vazio = hoje; no futuro → 422
+    data: date | None = None  # vazio = hoje; no futuro → 422
+
+
 # GET /api/corrida/zonas  →  {"teste", "vdot", "estimativa", "zonas": [Z1..Z5], "fc_max", "reteste_em"} | 404 sem_teste
 ```
 
