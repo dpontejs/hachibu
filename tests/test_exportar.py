@@ -118,3 +118,49 @@ def test_pdf_so_carrega_as_fontes_do_app(tmp_path):
         original(f"file://{segredo}", FONTES_DEV)
     with pytest.raises(ValueError):
         original("http://169.254.169.254/x", FONTES_DEV)
+
+
+def _treino(settings, data: str, series: list[tuple[str, float | None, int]]):
+    """Musculação finalizada em `data` com as séries (exercicio_id, carga, reps)."""
+    db = connect(settings.db_path)
+    try:
+        cur = db.execute(
+            "INSERT INTO sessoes (user_id, tipo, data, nome, plano_dia, iniciada_em, finalizada_em) "
+            "VALUES (1, 'musculacao', ?, 'Superior A', 0, ?, ?)",
+            (data, f"{data}T10:00:00", f"{data}T11:00:00"),
+        )
+        for i, (ex, carga, reps) in enumerate(series):
+            db.execute(
+                "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, "
+                "feita_em) VALUES (?, ?, 0, ?, ?, ?, ?)",
+                (cur.lastrowid, i, ex, carga, reps, f"{data}T10:30:00"),
+            )
+    finally:
+        db.close()
+
+
+def test_plano_mostra_a_melhor_serie_da_ultima_vez(settings, aluno):
+    _gravar(settings, dieta=False)
+    _treino(settings, "2026-12-01", [("supino_reto", 30, 10)])
+    _treino(
+        settings, "2026-12-15", [("supino_reto", 40, 5), ("supino_reto", 37.5, 10), ("barra_fixa", None, 8)]
+    )
+    html = _html(settings, {"plano"})
+    assert "Última vez" in html
+    assert "37,5 kg × 10" in html  # a melhor série (1RM estimada) da sessão mais recente
+    assert "30 kg × 10" not in html  # a sessão antiga não entra na coluna
+
+
+def test_plano_traz_a_evolucao_de_forca(settings, aluno):
+    _gravar(settings, dieta=False)
+    _treino(settings, "2026-12-01", [("supino_reto", 30, 10)])
+    _treino(settings, "2026-12-15", [("supino_reto", 40, 10)])
+    html = _html(settings, {"plano"})
+    assert "Evolução de força" in html
+    assert "40 → 53,3 kg (+13,3)" in html  # 1RM estimada (Epley), a mesma conta da aba Progresso
+
+
+def test_sem_treinos_registrados_nao_ha_evolucao(settings, aluno):
+    _gravar(settings, dieta=False)
+    html = _html(settings, {"plano"})
+    assert "Evolução de força" not in html and "Última vez" not in html
