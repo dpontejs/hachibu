@@ -787,6 +787,8 @@ export const api = {
     request<SessaoTreino>("POST", `/sessoes/${id}/exercicios`, { exercicio_id: exercicioId }),
   trocarExercicio: (id: number, ordem: number, exercicioId: string) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/exercicios/${ordem}`, { exercicio_id: exercicioId }),
+  /** Sessão aberta pelo coach: o relógio passa a contar agora (se ainda não há série marcada). */
+  comecarSessao: (id: number) => request<SessaoTreino>("POST", `/sessoes/${id}/comecar`),
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),
   descartarSessao: (id: number) => request<unknown>("DELETE", `/sessoes/${id}`),
   registrarCorrida: (corpo: CorridaIn) => request<CorridaRegistrada>("POST", "/corridas", corpo),

@@ -119,6 +119,56 @@ def test_sessao_ajustada_finalizada_anda_a_fila(settings, com_plano, app):
         del app.state.agora
 
 
+def test_adiantar_a_divisao_de_amanha_deixa_a_de_hoje_como_proxima(settings, com_plano, app):
+    # Ontem fez o Superior A (0): hoje é a vez do Inferior A (1), e ele faz o Superior B (3), o seguinte.
+    app.state.agora = lambda: AGORA
+    try:
+        assert (
+            com_plano.post("/api/sessoes/passada", json={"plano_dia": 0, "data": "2026-12-01"}).status_code
+            == 201
+        )
+    finally:
+        del app.state.agora
+    modelo = propor(base_dia=3, nome="Superior B")
+    falar(settings, modelo, "hoje quero fazer o superior B")
+    falar(settings, modelo, decisao={"aprovar": True})
+    sessao = com_plano.get("/api/sessoes/aberta").json()
+    com_plano.put(
+        f"/api/sessoes/{sessao['id']}/series",
+        json={"ordem_exercicio": 0, "ordem": 0, "carga_kg": 60, "reps": 10},
+    )
+    com_plano.post(f"/api/sessoes/{sessao['id']}/finalizar")
+    app.state.agora = lambda: AGORA
+    try:
+        fila = com_plano.get("/api/plano").json()["fila"]
+    finally:
+        del app.state.agora
+    assert fila["feito_hoje"] == 3 and fila["proximo"] == 1 and fila["depois"] == 4
+
+
+def test_comecar_a_sessao_do_coach_zera_o_relogio_so_sem_series(settings, com_plano):
+    modelo = propor()
+    falar(settings, modelo, "pouco tempo")
+    falar(settings, modelo, decisao={"aprovar": True})
+    sessao = com_plano.get("/api/sessoes/aberta").json()
+    db = connect(settings.db_path)
+    try:
+        db.execute(
+            "UPDATE sessoes SET iniciada_em = '2026-01-01T00:00:00+00:00' WHERE id = ?", (sessao["id"],)
+        )
+        db.commit()
+    finally:
+        db.close()
+    r = com_plano.post(f"/api/sessoes/{sessao['id']}/comecar")
+    assert r.status_code == 200 and not r.json()["iniciada_em"].startswith("2026-01-01")
+    inicio = r.json()["iniciada_em"]
+    com_plano.put(
+        f"/api/sessoes/{sessao['id']}/series",
+        json={"ordem_exercicio": 0, "ordem": 0, "carga_kg": 60, "reps": 10},
+    )
+    assert com_plano.post(f"/api/sessoes/{sessao['id']}/comecar").json()["iniciada_em"] == inicio
+
+
 @pytest.mark.parametrize(
     ("mudar", "erro"),
     [

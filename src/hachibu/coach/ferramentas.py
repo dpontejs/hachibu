@@ -578,8 +578,8 @@ def validar_treino_do_dia(
 ) -> dict:
     """Ajuste só para hoje (mais curto, outro grupamento): confere e devolve o card. O plano não muda.
 
-    `base_dia` é a divisão da fila que este treino substitui: ao finalizar, a fila anda como se ela
-    tivesse sido feita.
+    `base_dia` é a divisão do plano que este treino é: ao finalizar, a fila anda como se ela tivesse sido
+    feita (adiantada, se não era a vez dela).
     """
     perfil = _perfil(db, user_id)
     ativo = plano_ativo(db, user_id)
