@@ -101,6 +101,23 @@ describe("Shell: erros e sessão expirada", () => {
     expect(await screen.findByText("LOGIN")).toBeInTheDocument();
   });
 
+  it("o menu Treino fica ativo nas abas do treino", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ email: "a@x.com", perfil_completo: true })));
+    render(
+      <MemoryRouter initialEntries={["/treino/corrida"]}>
+        <Routes>
+          <Route element={<Shell />}>
+            <Route path="treino/:aba?" element={<p>ABA</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("ABA");
+    const treino = screen.getAllByRole("link", { name: /treino/i });
+    expect(treino.length).toBeGreaterThan(0);
+    for (const link of treino) expect(link).toHaveAttribute("aria-current", "page");
+  });
+
   it("falha de rede mostra erro com tentar de novo, em vez de tela vazia", async () => {
     const fetchMock = vi
       .fn()

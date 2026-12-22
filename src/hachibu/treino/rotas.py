@@ -74,6 +74,8 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "avisos": validar_plano(plano, perfil, semana_corrida=semana),
         "tem_condicoes": condicoes or bool(perfil.condicoes_saude and perfil.condicoes_saude.strip()),
         "fila": dados_da_fila(db, user_id, plano, date.fromisoformat(_hoje(request)), semana),
+        # Derivada do perfil até o aluno poder escolher (corrida, ciclismo ou cardio de apoio).
+        "modalidade": "cardio" if perfil.corridas_semana == 0 else "corrida",
     }
 
 

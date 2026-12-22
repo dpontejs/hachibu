@@ -64,11 +64,11 @@ function SessaoDestino() {
   return <p data-testid="sessao">{pathname.split("/").pop()}</p>;
 }
 
-function renderTreino() {
+function renderTreino(url = "/treino") {
   return render(
-    <MemoryRouter initialEntries={["/treino"]}>
+    <MemoryRouter initialEntries={[url]}>
       <Routes>
-        <Route path="/treino" element={<Treino />} />
+        <Route path="/treino/:aba?" element={<Treino />} />
         <Route path="/coach" element={<Destino />} />
         <Route path="/treino/sessao/:id" element={<SessaoDestino />} />
       </Routes>
@@ -99,18 +99,91 @@ describe("Treino", () => {
     expect(within(hoje).getByText("Corpo inteiro A")).toBeInTheDocument();
     expect(within(hoje).getByText("Supino reto com barra")).toBeInTheDocument();
     expect(within(hoje).getAllByText(/3 × 10–15/)).toHaveLength(2);
+    expect(within(hoje).queryByText(/1 min correndo/)).not.toBeInTheDocument();
+  });
+
+  it("a aba Corrida mostra a corrida de hoje, a semana de corrida e a progressão, sem a musculação", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    renderTreino("/treino/corrida");
+    const hoje = await screen.findByRole("region", { name: /hoje/i });
     expect(within(hoje).getByText(/1 min correndo \+ 2 min andando × 7/)).toBeInTheDocument();
+    expect(within(hoje).queryByText("Supino reto com barra")).not.toBeInTheDocument();
     expect(screen.getByText(/semana 1 de 9/i)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: /semana/i })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /divisões/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /corrida/i })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("abre em Musculação, com as divisões e sem a semana de corrida", async () => {
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    renderTreino();
+    const divisoes = await screen.findByRole("list", { name: /divisões/i });
+    expect(within(divisoes).getByText("Corpo inteiro A")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /semana/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /musculação/i })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("com modalidade cardio, a segunda aba se chama Cardio", async () => {
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, modalidade: "cardio" }) : undefined));
+    renderTreino();
+    expect(await screen.findByRole("link", { name: /^cardio$/i })).toHaveAttribute("href", "/treino/cardio");
+    expect(screen.queryByRole("link", { name: /^corrida$/i })).not.toBeInTheDocument();
+  });
+
+  it("aba desconhecida volta para Musculação", async () => {
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    renderTreino("/treino/xyz");
+    expect(await screen.findByRole("link", { name: /musculação/i })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("dia de corrida sem musculação: descanso numa aba, corrida na outra", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-04T10:00:00") }); // sexta: só longão
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    const { unmount } = renderTreino();
+    let hoje = await screen.findByRole("region", { name: /hoje/i });
+    expect(within(hoje).getByText(/descanso da musculação/i)).toBeInTheDocument();
+    expect(within(hoje).queryByRole("button", { name: /registrar corrida/i })).not.toBeInTheDocument();
+    unmount();
+    renderTreino("/treino/corrida");
+    hoje = await screen.findByRole("region", { name: /hoje/i });
+    expect(within(hoje).getAllByText(/longão · 40 min/i).length).toBeGreaterThan(0);
+    expect(within(hoje).getByRole("button", { name: /registrar corrida/i })).toBeInTheDocument();
+  });
+
+  it("na aba Musculação, dia com corrida aponta para a aba da corrida", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-04T10:00:00") }); // sexta: só longão
+    servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
+    renderTreino();
+    const hoje = await screen.findByRole("region", { name: /hoje/i });
+    expect(within(hoje).getByText(/hoje tem longão · 40 min/i)).toBeInTheDocument();
+    expect(within(hoje).getByRole("link", { name: /ver na aba corrida/i })).toHaveAttribute("href", "/treino/corrida");
+  });
+
+  it("plano sem musculação: a aba Musculação explica e oferece o coach", async () => {
+    const dias = PLANO.dias.map((d) => ({ ...d, exercicios: [] }));
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias }) : undefined));
+    renderTreino();
+    expect(await screen.findByText(/nada de musculação no plano/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ajustar com o coach/i })).toBeInTheDocument();
+  });
+
+  it("plano sem cardio: a aba explica e oferece o coach", async () => {
+    const dias = PLANO.dias.map((d) => ({ ...d, corrida: null }));
+    servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias, modalidade: "cardio" }) : undefined));
+    renderTreino("/treino/cardio");
+    expect(await screen.findByText(/nada de cardio no plano/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ajustar com o coach/i })).toBeInTheDocument();
   });
 
   it("a semana lista só a corrida e as atividades, presas ao dia; a musculação fica nas divisões", async () => {
     servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
-    renderTreino();
+    renderTreino("/treino/corrida");
     const semana = await screen.findByRole("list", { name: /semana/i });
     expect(within(semana).getAllByText(/longão · 40 min/i).length).toBeGreaterThan(0);
     expect(within(semana).queryByText("Descanso")).not.toBeInTheDocument();
-    const divisoes = screen.getByRole("list", { name: /divisões/i });
-    expect(within(divisoes).getByText("Corpo inteiro A")).toBeInTheDocument();
+    // A musculação fica nas divisões, na aba Musculação (ver "abre em Musculação").
+    expect(within(semana).queryByText("Corpo inteiro A")).not.toBeInTheDocument();
   });
 
   it("avisa quando há condições físicas registradas", async () => {
@@ -176,7 +249,7 @@ describe("Treino", () => {
   it("marca o dia de hoje e atualiza ao voltar depois da meia-noite", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T23:59:00") }); // segunda
     servidor((u) => (u === "/api/plano" ? json(PLANO) : undefined));
-    renderTreino();
+    renderTreino("/treino/corrida");
     expect(await screen.findByText(/HOJE · SEG/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: /semana/i }).querySelector('[aria-current="date"]')).toHaveTextContent(
       "SEG",
@@ -211,7 +284,7 @@ describe("Treino", () => {
       d.dia === 0 ? { ...d, cardio: { modalidade: "bicicleta", duracao_min: 20, intensidade: "leve" } } : d,
     );
     servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias }) : undefined));
-    renderTreino();
+    renderTreino("/treino/corrida");
     const hoje = await screen.findByRole("region", { name: /hoje/i });
     expect(within(hoje).getByText(/bicicleta leve · 20 min/i)).toBeInTheDocument();
   });
@@ -224,7 +297,7 @@ describe("Treino", () => {
         : d,
     );
     servidor((u) => (u === "/api/plano" ? json({ ...PLANO, dias }) : undefined));
-    renderTreino();
+    renderTreino("/treino/corrida");
     const hoje = await screen.findByRole("region", { name: /hoje/i });
     expect(within(hoje).getByText(/jiu-jitsu intensa · 60 min/i)).toBeInTheDocument();
     expect(within(hoje).queryByText(/dia de descanso/i)).not.toBeInTheDocument();
@@ -343,7 +416,7 @@ describe("Treino", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       const chamadas = comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 2, evento: "avancou", faltam: 3 } });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       expect(within(hoje).getByLabelText(/minutos/i)).toHaveValue("26");
@@ -359,7 +432,7 @@ describe("Treino", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       comRegistro({});
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       expect(within(hoje).getByRole("button", { name: /salvar corrida/i })).toBeDisabled();
@@ -369,7 +442,7 @@ describe("Treino", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       const chamadas = comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 1, evento: null, faltam: 2 } });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       await user.type(within(hoje).getByLabelText(/distância/i), "3,2");
@@ -384,7 +457,7 @@ describe("Treino", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       comRegistro({ sessao: CORRIDA_FEITA, progressao: { semana: 1, evento: "repetiu", faltam: 3 } });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       await user.click(within(hoje).getByRole("radio", { name: "9" }));
@@ -395,7 +468,7 @@ describe("Treino", () => {
     it("corrida já registrada hoje aparece feita, sem o botão", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       comRegistro({}, [CORRIDA_FEITA]);
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       expect(await within(hoje).findByText(/26 min · esforço 6 · 3,2 km/)).toBeInTheDocument();
       expect(within(hoje).queryByRole("button", { name: /registrar corrida/i })).not.toBeInTheDocument();
@@ -413,7 +486,7 @@ describe("Treino", () => {
         if (u === "/api/cardios" && init?.method === "POST") return json({ sessao: { id: 3 } });
       });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar cardio/i }));
       await user.click(within(hoje).getByRole("button", { name: /salvar cardio/i }));
@@ -452,7 +525,7 @@ describe("Treino", () => {
         }
       });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar jiu-jitsu/i }));
       const minutos = within(hoje).getByLabelText(/minutos de jiu-jitsu/i);
@@ -484,7 +557,7 @@ describe("Treino", () => {
           return json({ sessao: CORRIDA_FEITA, progressao: { semana: 1, evento: null, faltam: 2 } });
       });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       await user.click(within(hoje).getByRole("radio", { name: "6" }));
@@ -511,7 +584,7 @@ describe("Treino", () => {
         }
       });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderTreino();
+      renderTreino("/treino/corrida");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       await user.click(within(hoje).getByRole("button", { name: /registrar corrida/i }));
       await user.click(within(hoje).getByRole("radio", { name: "6" }));
@@ -525,7 +598,7 @@ describe("Treino", () => {
     it("corrida registrada pelo coach em outro dia aparece na semana com apagar", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-02T10:00:00") }); // quarta
       comRegistro({}, [{ ...CORRIDA_FEITA, data: "2026-12-01", plano_dia: 1 }]);
-      renderTreino();
+      renderTreino("/treino/corrida");
       const semana = await screen.findByRole("list", { name: /semana/i });
       const terca = within(semana).getByText("TER").closest("li")!;
       expect(await within(terca).findByText(/corrida · 26 min · esforço 6/i)).toBeInTheDocument();
@@ -535,7 +608,7 @@ describe("Treino", () => {
     it("na semana, o dia ganha ✓ quando a corrida planejada foi feita", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: SEGUNDA });
       comRegistro({}, [CORRIDA_FEITA]);
-      renderTreino();
+      renderTreino("/treino/corrida");
       const semana = await screen.findByRole("list", { name: /semana/i });
       const segunda = within(semana).getByText("SEG").closest("li")!;
       await within(segunda).findByText(/corrida · 26 min/i);
@@ -548,7 +621,7 @@ describe("Treino", () => {
           ? json({ ...PLANO, semana_corrida: 10, progressao: { semana: 10, faltam: 0, concluida: true } })
           : undefined,
       );
-      renderTreino();
+      renderTreino("/treino/corrida");
       expect(await screen.findByText(/progressão concluída/i)).toBeInTheDocument();
     });
   });
@@ -610,7 +683,16 @@ describe("Treino", () => {
       const amanha = await screen.findByRole("region", { name: /amanhã/i });
       expect(amanha).toHaveTextContent("AMANHÃ · SEX");
       expect(amanha).toHaveTextContent("Corpo inteiro A");
+      expect(amanha).not.toHaveTextContent(/longão/i);
+    });
+
+    it("na aba Corrida, amanhã mostra a corrida do dia da semana", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      servidor((u) => (u === "/api/plano" ? json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null })) : undefined));
+      renderTreino("/treino/corrida");
+      const amanha = await screen.findByRole("region", { name: /amanhã/i });
       expect(amanha).toHaveTextContent(/longão · 40 min/i);
+      expect(amanha).not.toHaveTextContent("Corpo inteiro A");
     });
 
     it("treinou hoje: hoje fica feito, sem iniciar de novo, e amanhã é o próximo", async () => {

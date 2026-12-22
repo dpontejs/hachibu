@@ -229,6 +229,8 @@ export interface AtividadeDia {
 }
 
 export interface PlanoTreino {
+  /** Modalidade do cardio, derivada do perfil (ausente em respostas antigas = corrida). */
+  modalidade?: "corrida" | "cardio";
   versao: number;
   origem: "base" | "coach";
   criado_em: string;

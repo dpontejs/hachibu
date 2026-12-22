@@ -989,7 +989,7 @@ input[type="number"] {
   gap: 16px;
 }
 
-/* Abas de uma tela (Comida: Diário · Cardápio). */
+/* Abas de uma tela (Comida: Diário · Cardápio; Treino: Musculação · Corrida). */
 .abas {
   display: grid;
   grid-auto-flow: column;
@@ -1004,6 +1004,12 @@ input[type="number"] {
   color: var(--mudo);
   font-size: 10px;
   cursor: pointer;
+}
+/* Abas por rota (Treino): links com a mesma cara dos botões. */
+a.abas__aba {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
 }
 .abas__aba--on {
   border-color: var(--acento);
