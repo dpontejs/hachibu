@@ -27,10 +27,10 @@ def _gravar(settings, plano=True, dieta=True, **mudar_dieta):
         db.close()
 
 
-def _html(settings, partes=frozenset({"plano", "dieta"})):
+def _html(settings, partes=frozenset({"plano", "dieta"}), semanas=4):
     db = connect(settings.db_path)
     try:
-        return montar_html(db, 1, set(partes), HOJE)
+        return montar_html(db, 1, set(partes), HOJE, semanas)
     finally:
         db.close()
 
@@ -167,3 +167,43 @@ def test_sem_treinos_registrados_nao_ha_evolucao(settings, aluno):
     _gravar(settings, dieta=False)
     html = _html(settings, {"plano"})
     assert "Evolução de força" not in html and "Última vez" not in html
+
+
+# ---------- histórico ----------
+
+
+def _aerobico(settings, data: str, tipo: str, **campos):
+    db = connect(settings.db_path)
+    try:
+        nomes = ", ".join(["user_id", "tipo", "data", "nome", "iniciada_em", "finalizada_em", *campos])
+        marcas = ", ".join("?" for _ in range(6 + len(campos)))
+        db.execute(
+            f"INSERT INTO sessoes ({nomes}) VALUES ({marcas})",
+            (1, tipo, data, tipo.capitalize(), f"{data}T07:00:00", f"{data}T08:00:00", *campos.values()),
+        )
+    finally:
+        db.close()
+
+
+def test_historico_lista_os_treinos_do_periodo(settings, aluno):
+    _gravar(settings, dieta=False)
+    _treino(settings, "2026-12-15", [("supino_reto", 40, 10), ("supino_reto", 40, 9)])
+    _aerobico(settings, "2026-12-16", "corrida", duracao_min=30, distancia_km=5, esforco=6)
+    _treino(settings, "2026-10-01", [("supino_reto", 20, 10)])  # fora das 4 semanas
+    html = _html(settings, {"historico"})
+    assert "HISTÓRICO" in html and "últimas 4 semanas" in html
+    assert "15/12" in html and "Supino reto com barra" in html and "40 kg × 10, 40 kg × 9" in html
+    assert "16/12" in html and "30 min · 5 km · esforço 6" in html
+    assert "20 kg × 10" not in html
+
+
+def test_historico_vazio_diz_que_nao_ha_treinos(settings, aluno):
+    html = _html(settings, {"historico"})
+    assert "Sem treinos registrados nas últimas 4 semanas." in html
+
+
+def test_rota_aceita_historico_e_o_periodo(settings, aluno):
+    _treino(settings, "2026-12-15", [("supino_reto", 40, 10)])
+    assert aluno.get("/api/exportar.pdf?partes=historico&semanas=8").status_code == 200
+    assert aluno.get("/api/exportar.pdf?partes=historico&semanas=0").status_code == 422
+    assert aluno.get("/api/exportar.pdf?partes=historico&semanas=60").status_code == 422

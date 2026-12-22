@@ -2554,7 +2554,8 @@ a.abas__aba {
 }
 .exportar__partes {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  column-gap: 18px;
 }
 .exportar__parte {
   display: flex;

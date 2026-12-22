@@ -216,4 +216,19 @@ describe("Perfil", () => {
     expect(await within(exportar).findByText(/ainda não há plano nem dieta/i)).toBeInTheDocument();
     expect(within(exportar).queryByRole("link")).not.toBeInTheDocument();
   });
+
+  it("histórico entra com o período escolhido", async () => {
+    api();
+    const user = abrir();
+    const exportar = await screen.findByRole("region", { name: /exportar/i });
+    const historico = await within(exportar).findByRole("checkbox", { name: /histórico/i });
+    expect(historico).not.toBeChecked();
+    expect(within(exportar).queryByRole("combobox", { name: /período/i })).not.toBeInTheDocument();
+    await user.click(historico);
+    await user.selectOptions(within(exportar).getByRole("combobox", { name: /período/i }), "8");
+    expect(within(exportar).getByRole("link", { name: /baixar pdf/i })).toHaveAttribute(
+      "href",
+      "/api/exportar.pdf?partes=plano,dieta,historico&semanas=8",
+    );
+  });
 });

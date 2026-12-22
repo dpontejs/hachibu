@@ -447,12 +447,16 @@ export default function Perfil() {
  * celular, o visualizador do sistema já tem o compartilhar. */
 function Exportar() {
   // Só o que existe entra: um link para "nada" abriria um erro em JSON, sem saída no PWA.
-  const [tem, setTem] = useState<{ plano: boolean; dieta: boolean } | null>(null);
-  const [partes, setPartes] = useState({ plano: true, dieta: true });
+  const [tem, setTem] = useState<{ plano: boolean; dieta: boolean; historico: boolean } | null>(null);
+  // Histórico desmarcado: é a parte mais longa, e o plano e a dieta bastam para compartilhar.
+  const [partes, setPartes] = useState({ plano: true, dieta: true, historico: false });
+  const [semanas, setSemanas] = useState("4");
   useEffect(() => {
     let vivo = true;
     Promise.all([api.plano().catch(() => null), api.cardapio().catch(() => ({ cardapio: null }))]).then(
-      ([plano, dieta]) => vivo && setTem({ plano: plano !== null, dieta: dieta.cardapio !== null }),
+      // Quem tem plano tem onde registrar treino: o histórico vem junto (vazio, o PDF diz isso).
+      ([plano, dieta]) =>
+        vivo && setTem({ plano: plano !== null, dieta: dieta.cardapio !== null, historico: plano !== null }),
     );
     return () => {
       vivo = false;
@@ -463,6 +467,7 @@ function Exportar() {
     [
       ["plano", "Plano de treino"],
       ["dieta", "Dieta"],
+      ["historico", "Histórico de treinos"],
     ] as const
   ).filter(([chave]) => tem[chave]);
   const marcadas = opcoes.map(([chave]) => chave).filter((p) => partes[p]);
@@ -489,9 +494,19 @@ function Exportar() {
           </label>
         ))}
       </div>
+      {partes.historico && tem.historico && (
+        <label className="exportar__parte">
+          Período
+          <select value={semanas} onChange={(e) => setSemanas(e.target.value)}>
+            <option value="4">últimas 4 semanas</option>
+            <option value="8">últimas 8 semanas</option>
+            <option value="12">últimas 12 semanas</option>
+          </select>
+        </label>
+      )}
       {marcadas.length > 0 ? (
         // Nova aba e sem `download`: no iPhone abre o visualizador do Safari, com OK e compartilhar.
-        <a className="botao" href={`/api/exportar.pdf?partes=${marcadas.join(",")}`} target="_blank" rel="noopener">
+        <a className="botao" href={`/api/exportar.pdf?partes=${marcadas.join(",")}${marcadas.includes("historico") ? `&semanas=${semanas}` : ""}`} target="_blank" rel="noopener">
           BAIXAR PDF
         </a>
       ) : (
