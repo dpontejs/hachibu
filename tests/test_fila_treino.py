@@ -20,47 +20,80 @@ def plano():
 
 
 def test_sem_historico_comeca_pelo_proximo_dia_de_musculacao_da_semana():
-    assert fila(plano(), None, TER, 1) == {"proximo": 1, "depois": 3, "feito_hoje": None, "alerta": None}
+    assert fila(plano(), [], TER, 1) == {"proximo": 1, "depois": 3, "feito_hoje": None, "alerta": None}
     # Quarta é descanso no plano: o próximo da semana é quinta (Superior B).
-    assert fila(plano(), None, QUA, 1)["proximo"] == 3
+    assert fila(plano(), [], QUA, 1)["proximo"] == 3
 
 
 def test_faltou_continua_de_onde_parou():
     # Fez Superior A na segunda passada e não treinou mais: hoje (quarta) o próximo é o Inferior A.
-    f = fila(plano(), (0, date(2026, 11, 30)), QUA, 1)
+    f = fila(plano(), [(0, date(2026, 11, 30))], QUA, 1)
     assert f["proximo"] == 1 and f["depois"] == 3 and f["feito_hoje"] is None
 
 
 def test_volta_ao_comeco_depois_da_ultima_divisao():
-    f = fila(plano(), (4, date(2026, 11, 27)), TER, 1)
+    f = fila(plano(), [(4, date(2026, 11, 27))], TER, 1)
     assert f["proximo"] == 0 and f["depois"] == 1
 
 
 def test_treinou_hoje_mostra_o_feito_e_o_proximo_vira_amanha():
-    f = fila(plano(), (1, TER), TER, 1)
+    f = fila(plano(), [(1, TER)], TER, 1)
     assert f["feito_hoje"] == 1 and f["proximo"] == 3 and f["depois"] == 4
 
 
 def test_ultimo_dia_feito_que_saiu_do_plano_segue_pelo_seguinte_na_semana():
     # Treinou na quarta (dia 2) num plano antigo; no atual quarta é descanso: o próximo é quinta.
-    assert fila(plano(), (2, date(2026, 11, 25)), TER, 1)["proximo"] == 3
+    assert fila(plano(), [(2, date(2026, 11, 25))], TER, 1)["proximo"] == 3
 
 
 def test_sem_musculacao_no_plano_nao_ha_fila():
     p = plano()
     for d in p.dias:
         d.exercicios = []
-    assert fila(p, None, TER, 1) is None
+    assert fila(p, [], TER, 1) is None
 
 
 def test_perna_pesada_na_vespera_do_longao_avisa():
     p = plano()
     p.dias[2].corrida = CorridaPlano(tipo="longao", duracao_min=60, esforco_alvo="4-5")
     # Terça, próximo é o Inferior A (perna pesada) e quarta tem longão.
-    f = fila(p, (0, date(2026, 11, 30)), TER, 1)
+    f = fila(p, [(0, date(2026, 11, 30))], TER, 1)
     assert f["proximo"] == 1 and "longão" in f["alerta"]
     # Treino de superior hoje: sem aviso.
-    assert fila(p, (1, date(2026, 11, 30)), TER, 1)["alerta"] is None
+    assert fila(p, [(1, date(2026, 11, 30))], TER, 1)["alerta"] is None
+
+
+# Plano BASE em rodízio: Superior A (0) → Inferior A (1) → Superior B (3) → Inferior B (4).
+SEG, QUI = date(2026, 11, 30), date(2026, 12, 3)
+
+
+def test_adiantou_a_divisao_seguinte_a_que_ficou_para_tras_vem_antes():
+    # Fez Superior A, e no dia do Inferior A fez o Superior B (de amanhã): o Inferior A é o próximo.
+    f = fila(plano(), [(0, SEG), (3, TER)], TER, 1)
+    assert f["feito_hoje"] == 3 and f["proximo"] == 1 and f["depois"] == 4
+
+
+def test_depois_de_fazer_a_que_ficou_para_tras_pula_a_ja_adiantada():
+    f = fila(plano(), [(0, SEG), (3, TER), (1, QUA)], QUI, 1)
+    assert f["proximo"] == 4 and f["depois"] == 0
+
+
+def test_a_que_ficou_para_tras_uma_volta_inteira_sai_da_fila():
+    # Adiantou Superior B, Inferior B e Superior A sem fazer o Inferior A: a volta passou, segue a fila.
+    f = fila(plano(), [(0, SEG), (3, TER), (4, QUA), (0, QUI)], QUI, 1)
+    assert f["proximo"] == 1
+
+
+def test_repetir_a_adiantada_desiste_da_que_ficou_para_tras():
+    f = fila(plano(), [(0, SEG), (3, TER), (3, QUA)], QUI, 1)
+    assert f["proximo"] == 4
+
+
+def test_com_a_divisao_de_amanha_aberta_hoje_amanha_e_a_que_ficou_para_tras():
+    f = fila(plano(), [(0, SEG)], TER, 1, aberta=3)
+    assert f["proximo"] == 1 and f["depois"] == 1
+    # Sem histórico também: terça é a vez do Inferior A, que fica para amanhã.
+    assert fila(plano(), [], TER, 1, aberta=3)["depois"] == 1
 
 
 # ---------- rota ----------

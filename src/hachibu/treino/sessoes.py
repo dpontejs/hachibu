@@ -383,6 +383,19 @@ def obter(id_: int, user_id: UserId, db: Db) -> dict:
     return montar(db, user_id, _sessao(db, user_id, id_))
 
 
+@router.post("/sessoes/{id_}/comecar")
+def comecar(id_: int, user_id: UserId, db: Db) -> dict:
+    """Sessão aberta pelo coach ao aprovar o treino do dia: o relógio conta de quando o aluno começa,
+    não da aprovação. Com série marcada já começou, e nada muda."""
+    _sessao(db, user_id, id_, escrita=True)
+    db.execute(
+        "UPDATE sessoes SET iniciada_em = ? WHERE id = ? "
+        "AND NOT EXISTS (SELECT 1 FROM series WHERE sessao_id = ?)",
+        (_agora(), id_, id_),
+    )
+    return montar(db, user_id, _sessao(db, user_id, id_))
+
+
 @router.put("/sessoes/{id_}/series")
 def marcar_serie(id_: int, dados: SerieIn, user_id: UserId, db: Db) -> dict:
     sessao = _sessao(db, user_id, id_, escrita=True)

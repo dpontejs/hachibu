@@ -562,6 +562,29 @@ describe("Treino", () => {
       fila,
     });
     const quinta = new Date("2026-12-03T10:00:00");
+    // Aberta pelo coach ao aprovar o treino do dia (adiantou a divisão 0), sem série marcada.
+    const SESSAO_COACH = {
+      id: 4,
+      nome: "Push curto",
+      data: "2026-12-03",
+      plano_dia: 0,
+      local: null,
+      iniciada_em: "2026-12-03T09:00:00",
+      finalizada_em: null,
+      exercicios: [
+        {
+          ordem: 0,
+          exercicio_id: "supino_reto",
+          nome: "Supino reto",
+          series_planejadas: 3,
+          reps_min: 8,
+          reps_max: 12,
+          descanso_s: 90,
+          feitas: [] as { ordem: number; carga_kg: number | null; reps: number }[],
+          ultima: null,
+        },
+      ],
+    };
 
     it("hoje é o próximo da fila, não o dia da semana; iniciar abre a divisão certa", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta }); // quinta é descanso no plano
@@ -628,13 +651,33 @@ describe("Treino", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
       servidor((u) => {
         if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null }));
-        if (u === "/api/sessoes/aberta") return json({ id: 4, nome: "Corpo inteiro A", data: "2026-12-03", plano_dia: 0 });
+        if (u === "/api/sessoes/aberta")
+          return json({ ...SESSAO_COACH, exercicios: [{ ...SESSAO_COACH.exercicios[0], feitas: [{ ordem: 0, carga_kg: 20, reps: 10 }] }] });
         if (u.startsWith("/api/sessoes?")) return json([]);
       });
       renderTreino();
       const hoje = await screen.findByRole("region", { name: /hoje/i });
-      expect(await within(hoje).findByText("Corpo inteiro A")).toBeInTheDocument();
+      expect(await within(hoje).findByText("Push curto")).toBeInTheDocument();
       expect(within(hoje).getByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
+    });
+
+    it("treino do coach ainda não começado aparece como o de hoje, com iniciar", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 2, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json(SESSAO_COACH);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes/4/comecar" && init?.method === "POST") return json(SESSAO_COACH);
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText("Push curto")).toBeInTheDocument();
+      expect(within(hoje).getByText("Supino reto")).toBeInTheDocument();
+      expect(within(hoje).queryByText(/em andamento/i)).not.toBeInTheDocument();
+      await user.click(within(hoje).getByRole("button", { name: /iniciar treino/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/sessoes/4/comecar")).toBe(true));
+      expect(await screen.findByTestId("sessao")).toHaveTextContent("4");
     });
 
     it("depois de treinar hoje, dá para começar também o próximo", async () => {

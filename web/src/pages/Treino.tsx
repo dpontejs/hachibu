@@ -701,6 +701,9 @@ export default function Treino() {
 
   const hojeIso = isoLocal(new Date());
   const abertaVelha = aberta !== null && aberta.data !== hojeIso;
+  // Aberta pelo coach (treino do dia aprovado) e sem série marcada: para o aluno, ainda é o treino a iniciar.
+  const naoComecada =
+    aberta !== null && !abertaVelha && aberta.plano_dia != null && aberta.exercicios.every((e) => e.feitas.length === 0);
   const blocoSessao = (temTreinoHoje: boolean, planoDia: number = hojeIdx) => (
     <div className="treino__iniciar">
       {aberta && abertaVelha ? (
@@ -718,6 +721,10 @@ export default function Treino() {
             descartar
           </button>
         </div>
+      ) : aberta && naoComecada ? (
+        <button type="button" className="botao" onClick={() => void comecar(aberta.id)} disabled={iniciando}>
+          INICIAR TREINO
+        </button>
       ) : aberta ? (
         <>
           <button type="button" className="botao" onClick={() => navegar(`/treino/sessao/${aberta.id}`)}>
@@ -746,6 +753,20 @@ export default function Treino() {
     try {
       const s = await api.iniciarSessao(planoDia === undefined ? {} : { plano_dia: planoDia });
       navegar(`/treino/sessao/${s.id}`);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setIniciando(false);
+    }
+  }
+
+  /** Treino do dia aprovado no coach: a sessão já existe; começar só acerta o relógio e abre. */
+  async function comecar(id: number) {
+    setIniciando(true);
+    setErro(null);
+    try {
+      await api.comecarSessao(id);
+      navegar(`/treino/sessao/${id}`);
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -863,7 +884,23 @@ export default function Treino() {
   // Sessão aberta hoje de uma divisão do plano: é ela que está sendo feita.
   const abertaHoje = aberta !== null && !abertaVelha && aberta.plano_dia != null ? aberta.plano_dia : null;
   const muscHojeIdx = abertaHoje ?? (fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx);
-  const muscHoje = plano.dias[muscHojeIdx];
+  // A sessão aberta pode ter outros exercícios que o plano (treino do dia do coach, troca): vale o que ela tem.
+  const muscHoje =
+    abertaHoje !== null && aberta
+      ? {
+          ...plano.dias[abertaHoje],
+          nome: aberta.nome,
+          exercicios: aberta.exercicios.map((e) => ({
+            exercicio_id: e.exercicio_id,
+            nome: e.nome,
+            grupo: null,
+            series: e.series_planejadas,
+            reps_min: e.reps_min,
+            reps_max: e.reps_max,
+            descanso_s: e.descanso_s,
+          })),
+        }
+      : plano.dias[muscHojeIdx];
   const muscAmanha = fila ? plano.dias[fila.feito_hoje !== null ? fila.proximo : fila.depois] : amanha;
   const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.

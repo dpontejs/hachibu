@@ -342,9 +342,11 @@ def criar_tools(
         base_dia: int, nome: str, exercicios: list[ExercicioPlano], justificativa: str
     ) -> str:
         """Propõe um treino de musculação só para hoje, quando o aluno pede (pouco tempo, quer outro
-        grupamento, está cansado). base_dia: a divisão da fila que este treino substitui (fila.proximo de
-        ler_plano). nome: ex. "Inferior A curto". exercicios: ids do catálogo com séries e reps. Não muda o
-        plano: ao aprovar, abre a sessão de hoje com estes exercícios e, ao finalizar, a fila anda."""
+        grupamento, está cansado). base_dia: a divisão do plano que este treino é: a de hoje (fila.proximo
+        de ler_plano) se é uma versão dela; outra divisão (ex.: a de amanhã) se ele vai fazer essa. Ao
+        adiantar uma divisão, a que ficou para trás vira a próxima da fila. nome: ex. "Inferior A curto".
+        exercicios: ids do catálogo com séries e reps. Não muda o plano: ao aprovar, abre a sessão de hoje
+        com estes exercícios e, ao finalizar, a fila anda."""
         db = connect(db_path)
         try:
             card = f.validar_treino_do_dia(db, user_id, base_dia, nome, exercicios)

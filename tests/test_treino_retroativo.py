@@ -1,6 +1,6 @@
 """Treino feito e não registrado: registrar depois (com ou sem as cargas) anda a fila da musculação."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -79,7 +79,8 @@ def test_mesmo_treino_no_mesmo_dia_nao_duplica(com_plano):
 
 
 def test_sem_plano(aluno):
-    assert aluno.post("/api/sessoes/passada", json={"plano_dia": 0, "data": "2026-12-01"}).status_code == 404
+    ontem = (date.today() - timedelta(days=1)).isoformat()  # data fixa saía da janela de 7 dias com o tempo
+    assert aluno.post("/api/sessoes/passada", json={"plano_dia": 0, "data": ontem}).status_code == 404
 
 
 def test_coach_registra_o_treino_que_o_aluno_contou(settings, com_plano):
