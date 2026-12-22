@@ -8,6 +8,7 @@ WeasyPrint o converte, com as mesmas fontes do app.
 from datetime import date
 from html import escape
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
@@ -155,10 +156,27 @@ def montar_html(db, user_id: int, partes: set[str], hoje: date) -> str | None:
     )
 
 
-def gerar_pdf(html: str, fontes: Path) -> bytes:
-    from weasyprint import HTML  # importa só quando usa: carrega o Pango, pesado para o resto do app
+def _buscar(url: str, fontes: Path) -> None:
+    """Só as fontes do app: nenhum outro arquivo do servidor nem endereço de rede entra no PDF, mesmo se um
+    dia algum texto escapar sem `escape` (defesa em camadas contra SSRF e leitura de arquivo local)."""
+    if not url.startswith("file://"):
+        raise ValueError(f"recurso externo recusado: {url}")
+    caminho = Path(unquote(urlparse(url).path)).resolve()
+    if not caminho.is_relative_to(fontes.resolve()):
+        raise ValueError(f"arquivo fora das fontes recusado: {url}")
 
-    return HTML(string=html, base_url=str(fontes) + "/").write_pdf()
+
+def gerar_pdf(html: str, fontes: Path) -> bytes:
+    # Importa só quando usa: carrega o Pango, pesado para o resto do app.
+    from weasyprint import HTML
+    from weasyprint.urls import URLFetcher
+
+    class SoFontes(URLFetcher):
+        def fetch(self, url, headers=None):
+            _buscar(url, fontes)  # recusa com ValueError: o WeasyPrint registra e segue sem o recurso
+            return super().fetch(url, headers)
+
+    return HTML(string=html, base_url=str(fontes) + "/", url_fetcher=SoFontes()).write_pdf()
 
 
 @router.get("/exportar.pdf")
@@ -175,5 +193,6 @@ def exportar(request: Request, user_id: UserId, db: Db, partes: str = "") -> Res
     return Response(
         gerar_pdf(html, fontes),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="hachibu-{dia}.pdf"'},
+        # inline: no iPhone abre no visualizador (com compartilhar), em vez de ir para Downloads
+        headers={"Content-Disposition": f'inline; filename="hachibu-{dia}.pdf"'},
     )

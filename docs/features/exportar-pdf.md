@@ -19,7 +19,7 @@ Entregas:
 - **A volta do backup é pelo coach, lendo o PDF.** Não há um arquivo de dados anexado: nada entra no plano sem conversa e aprovação.
 - **Página clara, com a identidade nos detalhes:** títulos com a fonte pixel (Press Start 2P), números em VT323, texto em Oxanium e o verde `--acento` (#7cf29a) nos destaques. A página não é escura porque é para imprimir e ler em qualquer tela. Esta escolha foi minha.
 - **Montagem do HTML com f-strings e `html.escape`,** sem motor de template: são duas seções e poucos laços. Esta escolha foi minha.
-- **O link do botão aponta direto para o arquivo:** `<a href="/api/exportar.pdf?partes=plano,dieta">`. Sem JavaScript de download, o PWA abre o PDF no visualizador do sistema, que já tem o compartilhar.
+- **Link direto, em nova aba, com `Content-Disposition: inline`:** no iPhone abre o visualizador do Safari (OK e compartilhar) em vez de mandar para Downloads; o nome do arquivo vem do `filename`. O Perfil só oferece as partes que existem: um link para "nada" abriria o erro em JSON, sem saída no PWA.
 
 ## Fora de escopo
 
@@ -29,7 +29,7 @@ Entregas:
 
 ```python
 # GET /api/exportar.pdf?partes=plano,dieta  →  200 application/pdf
-#   Content-Disposition: attachment; filename="hachibu-AAAA-MM-DD.pdf"
+#   Content-Disposition: inline; filename="hachibu-AAAA-MM-DD.pdf"
 #   partes: lista separada por vírgula; valores aceitos {"plano", "dieta"}; vazio ou ausente = os dois
 # src/hachibu/exportar.py
 def montar_html(db, user_id: int, partes: set[str], hoje: date) -> str: ...
@@ -40,6 +40,7 @@ def gerar_pdf(html: str, fontes: Path) -> bytes: ...
 - Fontes: os `.woff2` de `web/public/fonts`. Em produção ficam em `static_dir/fonts`; sem `static_dir` (testes, dev), usar `web/public/fonts`.
 - Erros: parte desconhecida → 422; nenhuma das partes pedidas existe (sem plano e sem cardápio) → 404 `nada_para_exportar`. Uma parte pedida que não existe vira uma linha "Sem plano de treino ainda" e não é erro.
 - Banco: nada novo.
+- Recursos do PDF: só as fontes do app (`url_fetcher` restrito); qualquer outro arquivo ou endereço é recusado.
 
 ## Critérios de aceite (entrega 1)
 

@@ -41,7 +41,8 @@ def test_exportar_pdf_devolve_um_pdf_com_o_nome_do_dia(settings, aluno):
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
     assert r.content.startswith(b"%PDF")
-    assert 'filename="hachibu-' in r.headers["content-disposition"]
+    # inline: no iPhone abre no visualizador (com compartilhar), em vez de ir para Downloads
+    assert r.headers["content-disposition"].startswith('inline; filename="hachibu-')
 
 
 def test_html_traz_o_plano_e_a_dieta(settings, aluno):
@@ -95,3 +96,25 @@ def test_texto_do_aluno_e_escapado(settings, aluno):
 @pytest.mark.parametrize("partes", ["", "plano", "dieta"])
 def test_exige_login(client, partes):
     assert client.get(f"/api/exportar.pdf?partes={partes}").status_code == 401
+
+
+def test_pdf_so_carrega_as_fontes_do_app(tmp_path):
+    from hachibu.exportar import FONTES_DEV, gerar_pdf
+
+    segredo = tmp_path / "segredo.png"
+    segredo.write_bytes(b"x")
+    vistos = []
+    import hachibu.exportar as exp
+
+    original = exp._buscar
+    exp._buscar = lambda url, fontes: vistos.append(url) or original(url, fontes)
+    try:
+        pdf = gerar_pdf(f'<img src="file://{segredo}"><img src="http://169.254.169.254/x">', FONTES_DEV)
+    finally:
+        exp._buscar = original
+    assert pdf.startswith(b"%PDF")
+    assert vistos  # o WeasyPrint passou pelo nosso buscador
+    with pytest.raises(ValueError):
+        original(f"file://{segredo}", FONTES_DEV)
+    with pytest.raises(ValueError):
+        original("http://169.254.169.254/x", FONTES_DEV)

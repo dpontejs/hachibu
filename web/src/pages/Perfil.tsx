@@ -446,8 +446,26 @@ export default function Perfil() {
 /** PDF com o plano e a dieta, para compartilhar ou guardar de backup. O link abre o arquivo direto: no
  * celular, o visualizador do sistema já tem o compartilhar. */
 function Exportar() {
+  // Só o que existe entra: um link para "nada" abriria um erro em JSON, sem saída no PWA.
+  const [tem, setTem] = useState<{ plano: boolean; dieta: boolean } | null>(null);
   const [partes, setPartes] = useState({ plano: true, dieta: true });
-  const marcadas = (Object.keys(partes) as (keyof typeof partes)[]).filter((p) => partes[p]);
+  useEffect(() => {
+    let vivo = true;
+    Promise.all([api.plano().catch(() => null), api.cardapio().catch(() => ({ cardapio: null }))]).then(
+      ([plano, dieta]) => vivo && setTem({ plano: plano !== null, dieta: dieta.cardapio !== null }),
+    );
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  if (tem === null) return null;
+  const opcoes = (
+    [
+      ["plano", "Plano de treino"],
+      ["dieta", "Dieta"],
+    ] as const
+  ).filter(([chave]) => tem[chave]);
+  const marcadas = opcoes.map(([chave]) => chave).filter((p) => partes[p]);
   return (
     <section className="memorias" aria-labelledby="exportar-titulo">
       <h2 id="exportar-titulo" className="rotulo px">
@@ -456,13 +474,11 @@ function Exportar() {
       <p className="mudo memorias__nota">
         Um PDF para compartilhar com seu personal ou nutricionista, ou guardar de backup.
       </p>
+      {opcoes.length === 0 && (
+        <p className="mudo memorias__nota">Ainda não há plano nem dieta para exportar: monte com o coach.</p>
+      )}
       <div className="exportar__partes">
-        {(
-          [
-            ["plano", "Plano de treino"],
-            ["dieta", "Dieta"],
-          ] as const
-        ).map(([chave, rotulo]) => (
+        {opcoes.map(([chave, rotulo]) => (
           <label key={chave} className="exportar__parte">
             <input
               type="checkbox"
@@ -474,11 +490,12 @@ function Exportar() {
         ))}
       </div>
       {marcadas.length > 0 ? (
-        <a className="botao" href={`/api/exportar.pdf?partes=${marcadas.join(",")}`} download>
+        // Nova aba e sem `download`: no iPhone abre o visualizador do Safari, com OK e compartilhar.
+        <a className="botao" href={`/api/exportar.pdf?partes=${marcadas.join(",")}`} target="_blank" rel="noopener">
           BAIXAR PDF
         </a>
       ) : (
-        <p className="mudo memorias__nota">Marque o que vai no PDF.</p>
+        opcoes.length > 0 && <p className="mudo memorias__nota">Marque o que vai no PDF.</p>
       )}
     </section>
   );
