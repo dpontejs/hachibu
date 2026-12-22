@@ -461,6 +461,7 @@ export interface SessaoFeita {
   duracao_min?: number | null;
   distancia_km?: number | null;
   esforco?: number | null;
+  fc_media?: number | null;
   modalidade?: string | null;
   intensidade?: AtividadeDia["intensidade"] | null;
 }
@@ -477,6 +478,7 @@ export interface CorridaIn {
   duracao_min: number;
   esforco: number;
   distancia_km?: number;
+  fc_media?: number;
   plano_dia?: number;
   /** A data do aparelho (AAAA-MM-DD): o servidor aceita até 1 dia à frente de Brasília. */
   data?: string;

@@ -220,13 +220,27 @@ def criar_tools(
 
     @tool
     def registrar_corrida(
-        duracao_min: float, esforco: int, distancia_km: float | None = None, data: str | None = None
+        duracao_min: float,
+        esforco: int,
+        distancia_km: float | None = None,
+        data: str | None = None,
+        fc_media: int | None = None,
     ) -> str:
         """Registra uma corrida que o aluno CONTOU que fez (nunca invente valores; se ele não disse o
         esforço, pergunte antes). duracao_min: tempo total; esforco: 1 a 10 (10 = máximo);
-        distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás). Devolve a progressão da
-        corrida iniciante: evento "avancou", "repetiu" ou "concluiu" e quantas corridas faltam."""
-        return rodar(f.registrar_corrida, agora(), duracao_min, esforco, distancia_km, data, fuso=fuso)
+        distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás); fc_media: a FC média do
+        relógio, se ele disser. Devolve a progressão da corrida iniciante: evento "avancou", "repetiu" ou
+        "concluiu" e quantas corridas faltam."""
+        return rodar(
+            f.registrar_corrida,
+            agora(),
+            duracao_min,
+            esforco,
+            distancia_km,
+            data,
+            fuso=fuso,
+            fc_media=fc_media,
+        )
 
     @tool
     def registrar_teste_corrida(

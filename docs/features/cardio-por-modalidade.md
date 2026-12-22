@@ -41,7 +41,7 @@ Entregas, um PR cada (ou poucos):
 
 ## Contratos (entrega 2)
 
-Em três PRs: **2a** teste e zonas (este), **2b** treinos em blocos por zona, **2c** FC média no registro e aviso de reteste na tela.
+Em três PRs: **2a** teste e zonas (#60), **2b** treinos em blocos por zona (#61), **2c** FC média no registro (#62; o aviso de reteste entrou no 2a).
 
 ```python
 # POST /api/corrida/testes  →  201 {"id", "data"}
