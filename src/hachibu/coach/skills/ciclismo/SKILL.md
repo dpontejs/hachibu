@@ -21,3 +21,13 @@ description: treino de bicicleta como modalidade principal, FTP e zonas de potê
   min de aquecimento em Z1–Z2 + N × (3–5 min forte + recuperação em Z1) + desaquecimento. **Longo**: o maior
   da semana, em Z2.
 - Iniciante: comece por base em Z2 (30–45 min) e suba o tempo no máximo 10% por semana.
+
+## No plano
+- O pedal vai no campo `pedal` do dia (`tipo`: base, ritmo, intervalado ou longo; `duracao_min`;
+  `esforco_alvo`; `blocos` por tempo, cada um com a `zona` e, nos tiros, `repeticoes` e `recuperacao_min`).
+  Ex.: intervalado = 10 min Z2 + 5 × (4 min Z5 + 3 min Z1) + 5 min Z1. A duração precisa bater com a soma.
+- O sistema recusa pedal intervalado ou longo no dia seguinte a perna pesada, dois treinos duros de cardio
+  (corrida ou pedal) em dias seguidos, e base ou longo com bloco em Z4–Z5.
+- O pedal feito o aluno registra como bicicleta (registrar_cardio com modalidade bicicleta).
+- Um aeróbico por dia: pedal não divide o dia com corrida nem com cardio. Giro de recuperação vai como
+  `cardio` bicicleta leve num dia sem pedal (o pedal sempre conta como treino).

@@ -8,6 +8,7 @@ from hachibu.treino.modelos import (
     CorridaPlano,
     DiaPlano,
     ExercicioPlano,
+    PedalPlano,
     PlanoIn,
 )
 from hachibu.treino.validador import DIAS
@@ -73,6 +74,15 @@ def cardio_legivel(c: CardioPlano | None) -> str:
     return f"{MODALIDADES[c.modalidade]} {c.intensidade} · {c.duracao_min} min"
 
 
+def pedal_legivel(p: PedalPlano | None, zonas: list[dict] | None = None) -> str:
+    """Ex.: "Pedal intervalado · 46 min · 10 min Z2 · 5 × (4 min Z5 + 3 min Z1)"; com `zonas`, o alvo de
+    cada zona entre parênteses."""
+    if p is None:
+        return "sem pedal"
+    texto = f"Pedal {p.tipo} · {p.duracao_min} min"
+    return texto + (f" · {descrever_blocos(p.blocos, zonas)}" if p.blocos else "")
+
+
 def atividade_legivel(a: AtividadePlano | None) -> str:
     if a is None:
         return "sem atividade"
@@ -89,6 +99,7 @@ def resumo_semana(plano: PlanoIn) -> list[dict]:
                 f"{_nome(e.exercicio_id)} · {e.series} × {e.reps_min}–{e.reps_max}" for e in d.exercicios
             ],
             "corrida": _corrida_legivel(d.corrida) if d.corrida else None,
+            "pedal": pedal_legivel(d.pedal) if d.pedal else None,
             "cardio": cardio_legivel(d.cardio) if d.cardio else None,
             "atividade": atividade_legivel(d.atividade) if d.atividade else None,
         }
@@ -111,6 +122,7 @@ def _mesmo_dia(a: DiaPlano, b: DiaPlano) -> bool:
         a.nome == b.nome
         and a.exercicios == b.exercicios
         and _mesma_corrida(a.corrida, b.corrida)
+        and a.pedal == b.pedal
         and a.cardio == b.cardio
         and a.atividade == b.atividade
     )
@@ -151,6 +163,8 @@ def _dia(antes: DiaPlano, depois: DiaPlano) -> list[str]:
         linhas += [f"{prefixo} entra {_nome(d.exercicio_id)} ({_prescricao(d)})" for d in entrou]
     if not _mesma_corrida(antes.corrida, depois.corrida):
         linhas.append(f"{prefixo} {_corrida(antes.corrida)} → {_corrida(depois.corrida)}")
+    if antes.pedal != depois.pedal:
+        linhas.append(f"{prefixo} {pedal_legivel(antes.pedal)} → {pedal_legivel(depois.pedal)}")
     if antes.cardio != depois.cardio:
         linhas.append(f"{prefixo} {cardio_legivel(antes.cardio)} → {cardio_legivel(depois.cardio)}")
     if antes.atividade != depois.atividade:
@@ -313,6 +327,7 @@ def mudancas_por_divisao(anterior: PlanoIn, novo: PlanoIn) -> dict:
         if not _mesma_corrida(a.corrida, d.corrida):
             aerobico.append(f"{dia}: {_corrida(a.corrida)} → {_corrida(d.corrida)}")
         for antes, depois in (
+            (a.pedal and pedal_legivel(a.pedal), d.pedal and pedal_legivel(d.pedal)),
             (a.cardio and cardio_legivel(a.cardio), d.cardio and cardio_legivel(d.cardio)),
             (a.atividade and atividade_legivel(a.atividade), d.atividade and atividade_legivel(d.atividade)),
         ):

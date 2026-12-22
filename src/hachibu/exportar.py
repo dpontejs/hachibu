@@ -18,7 +18,8 @@ from hachibu.db import Db
 from hachibu.diario import _hoje as data_de_hoje
 from hachibu.perfil import ler_metas
 from hachibu.progresso import SEMANAS, e1rm, forca
-from hachibu.treino.diferencas import _corrida_legivel, atividade_legivel, cardio_legivel
+from hachibu.treino.ciclismo import alvos_ciclismo
+from hachibu.treino.diferencas import _corrida_legivel, atividade_legivel, cardio_legivel, pedal_legivel
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.repositorio import plano_ativo, semana_corrida
 from hachibu.treino.sessoes import ultima_vez
@@ -100,6 +101,7 @@ def _plano(db, user_id: int, hoje: date) -> str:
     semana = semana_corrida(db, user_id)
     atuais = zonas_atuais(db, user_id)
     ritmos = atuais["zonas"] if atuais else None
+    alvos_bike = alvos_ciclismo(db, user_id)
     partes = ["<h2>PLANO DE TREINO</h2>"]
     divisoes = [d for d in plano.dias if d.exercicios]
     if divisoes:
@@ -130,6 +132,8 @@ def _plano(db, user_id: int, hoje: date) -> str:
             # o treino da semana em blocos, com o ritmo de cada zona se houver teste
             texto = _corrida_legivel(corrida, ritmos, da_semana=True)
             itens.append(f"{texto} · esforço {corrida.esforco_alvo}")
+        if d.pedal:
+            itens.append(f"{pedal_legivel(d.pedal, alvos_bike)} · esforço {d.pedal.esforco_alvo}")
         if d.cardio:
             itens.append(cardio_legivel(d.cardio))
         if d.atividade:

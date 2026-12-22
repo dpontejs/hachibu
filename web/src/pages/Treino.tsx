@@ -7,6 +7,7 @@ import {
   type CardioDia,
   type CorridaDia,
   type PassoCorrida,
+  type PedalDia,
   type CorridaRegistrada,
   type DiaTreino,
   type PlanoTreino,
@@ -90,6 +91,7 @@ function resumo(d: DiaTreino): string {
   const partes: string[] = [];
   if (d.exercicios.length) partes.push(`${d.exercicios.length} exercícios`);
   if (d.corrida) partes.push(d.corrida.tipo === "corrida_caminhada" ? `corrida ${d.corrida.duracao_min} min` : descreverCorrida(d.corrida));
+  if (d.pedal) partes.push(`pedal ${TIPOS_PEDAL[d.pedal.tipo].toLowerCase()} ${d.pedal.duracao_min} min`);
   if (d.cardio) partes.push(descreverCardio(d.cardio).toLowerCase());
   if (d.atividade) partes.push(descreverAtividade(d.atividade));
   return partes.join(" + ");
@@ -134,6 +136,33 @@ function Corrida({ c, zonas }: { c: CorridaDia; zonas?: { zona: number; pace: st
     </div>
   );
 }
+
+const TIPOS_PEDAL: Record<PedalDia["tipo"], string> = {
+  base: "Base",
+  ritmo: "Ritmo",
+  intervalado: "Intervalado",
+  longo: "Longo",
+};
+
+function Pedal({ p, zonas }: { p: PedalDia; zonas?: { zona: number; pace: string }[] | null }) {
+  return (
+    <div className="treino__corrida">
+      <span className="rotulo px">PEDAL</span>
+      <p>
+        {TIPOS_PEDAL[p.tipo]} · {minutos(p.duracao_min)}
+      </p>
+      {p.blocos && p.blocos.length > 0 && <p className="vt treino__blocos">{descreverBlocos(p.blocos, zonas)}</p>}
+      <p className="mudo">esforço {p.esforco_alvo} de 10</p>
+    </div>
+  );
+}
+
+/** O pedal feito entra no registro como bicicleta (o mesmo registro do cardio). */
+const pedalComoCardio = (p: PedalDia): CardioDia => ({
+  modalidade: "bicicleta",
+  duracao_min: p.duracao_min,
+  intensidade: p.tipo === "base" ? "leve" : "moderada",
+});
 
 const ESFORCOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -718,7 +747,7 @@ export default function Treino() {
   /** O dia da semana ganha ✓ quando a corrida, o cardio e a atividade planejados nele foram feitos. */
   const aerobicoCompleto = (d: DiaTreino) =>
     (!d.corrida || feitoNoDia(d.dia, undefined, "corrida")) &&
-    (!d.cardio || feitoNoDia(d.dia, undefined, "cardio")) &&
+    (!(d.cardio || d.pedal) || feitoNoDia(d.dia, undefined, "cardio")) &&
     (!d.atividade || feitoNoDia(d.dia, undefined, "atividade"));
 
   /** O registro entra na tela na hora: se a recarga falhar, o formulário não fica convidando a salvar de novo. */
@@ -954,14 +983,14 @@ export default function Treino() {
   const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.
   const aerobicos = plano.dias.filter(
-    (d) => d.corrida || d.cardio || d.atividade || feitas.some((f) => f.plano_dia === d.dia && f.tipo !== "musculacao"),
+    (d) => d.corrida || d.pedal || d.cardio || d.atividade || feitas.some((f) => f.plano_dia === d.dia && f.tipo !== "musculacao"),
   );
   const temProgressao = plano.dias.some((d) => d.corrida?.progressao);
   // A aba da modalidade mostra tudo o que não é musculação: corrida, cardio e outras atividades.
   const modalidade = plano.modalidade ?? "corrida";
   const naModalidade = aba === "corrida" || aba === "cardio" || aba === "ciclismo";
   const nomeModalidade = modalidade;
-  const aerobicoHoje = Boolean(hoje.corrida || hoje.cardio || hoje.atividade);
+  const aerobicoHoje = Boolean(hoje.corrida || hoje.pedal || hoje.cardio || hoje.atividade);
 
   return (
     <div className="treino">
@@ -1070,6 +1099,21 @@ export default function Treino() {
             {avisoCorrida}
           </p>
         )}
+        {naModalidade && hoje.pedal && (
+          <>
+            <Pedal p={hoje.pedal} zonas={plano.zonas_ciclismo} />
+            {!hoje.cardio && (
+              <RegistroCardio
+                key={`pedal-${hojeIdx}-${registroDeHoje(hojeIdx, "cardio")?.id ?? "novo"}`}
+                c={pedalComoCardio(hoje.pedal)}
+                dia={hojeIdx}
+                feito={registroDeHoje(hojeIdx, "cardio")}
+                aoRegistrar={registrado}
+                aoApagar={(id) => void apagarRegistro(id)}
+              />
+            )}
+          </>
+        )}
         {naModalidade && hoje.cardio && (
           <>
             <Cardio c={hoje.cardio} />
@@ -1119,6 +1163,7 @@ export default function Treino() {
           </summary>
           {!naModalidade && <Exercicios d={muscAmanha} />}
           {naModalidade && amanha.corrida && <Corrida c={amanha.corrida} zonas={plano.zonas_corrida} />}
+          {naModalidade && amanha.pedal && <Pedal p={amanha.pedal} zonas={plano.zonas_ciclismo} />}
           {naModalidade && amanha.cardio && <Cardio c={amanha.cardio} />}
           {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
         </details>
@@ -1198,12 +1243,13 @@ export default function Treino() {
                     <span className="px">{DIAS[d.dia]}</span>
                     <span className="treino__dia-nome">
                       {resumo({ ...d, exercicios: [] }) || "fora do plano"}
-                      {(d.corrida || d.cardio || d.atividade) && aerobicoCompleto(d) && (
+                      {(d.corrida || d.pedal || d.cardio || d.atividade) && aerobicoCompleto(d) && (
                         <span className="treino__ok"> ✓</span>
                       )}
                     </span>
                   </summary>
                   {d.corrida && <Corrida c={d.corrida} zonas={plano.zonas_corrida} />}
+                  {d.pedal && <Pedal p={d.pedal} zonas={plano.zonas_ciclismo} />}
                   {d.cardio && <Cardio c={d.cardio} />}
                   {d.atividade && <Atividade a={d.atividade} />}
                   <Registros

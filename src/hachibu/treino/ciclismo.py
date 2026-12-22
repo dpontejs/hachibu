@@ -92,6 +92,16 @@ def zonas_atuais(db, user_id: int) -> dict:
     }
 
 
+def alvos_ciclismo(db, user_id: int) -> list[dict] | None:
+    """O alvo de cada zona do pedal, para a tela, o card e o PDF: potência, senão FC. Só esforço não vira
+    alvo (o bloco já diz a zona); sem nenhum, None."""
+    alvos = [
+        {"zona": z["zona"], "pace": z["potencia"] or (z["fc"] and f"{z['fc']} bpm")}
+        for z in zonas_atuais(db, user_id)["zonas"]
+    ]
+    return [a for a in alvos if a["pace"]] or None
+
+
 @router.post("/ciclismo/testes", status_code=201)
 def post_teste(dados: TesteCiclismoIn, request: Request, user_id: UserId, db: Db) -> dict:
     try:

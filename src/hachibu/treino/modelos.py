@@ -71,17 +71,37 @@ class CorridaPlano(BaseModel):
         # (ou zerados) são enchimento e viram None, para não virar diferença falsa nem plano estranho.
         if self.tipo != "corrida_caminhada" or not self.corre_min:
             self.corre_min = self.anda_min = self.repeticoes = None
-        # Blocos só por tempo: a duração precisa bater com a soma deles (nada é trocado em silêncio, e a soma
-        # não escapa do teto de 240 min).
-        minutos = [b.minutos() for b in self.blocos]
-        if minutos and None not in minutos:
-            soma = sum(minutos)
-            if soma > 240:
-                raise ValueError(f"a soma dos blocos ({soma:g} min) passa de 240 min")
-            if abs(soma - self.duracao_min) > max(2, 0.1 * soma):
-                raise ValueError(
-                    f"a duração ({self.duracao_min} min) não bate com a soma dos blocos ({soma:g} min)"
-                )
+        _conferir_duracao(self.blocos, self.duracao_min, 240)
+        return self
+
+
+def _conferir_duracao(blocos: list[PassoCorrida], duracao_min: int, teto: int) -> None:
+    """Blocos só por tempo: a duração precisa bater com a soma deles (nada é trocado em silêncio) e a soma
+    não escapa do teto."""
+    minutos = [b.minutos() for b in blocos]
+    if minutos and None not in minutos:
+        soma = sum(minutos)
+        if soma > teto:
+            raise ValueError(f"a soma dos blocos ({soma:g} min) passa de {teto} min")
+        if abs(soma - duracao_min) > max(2, 0.1 * soma):
+            raise ValueError(f"a duração ({duracao_min} min) não bate com a soma dos blocos ({soma:g} min)")
+
+
+class PedalPlano(BaseModel):
+    """Treino de bicicleta de quem tem o ciclismo como modalidade: blocos por zona, sempre por tempo (a
+    distância na bike depende do terreno e do vento). O alvo de cada zona vem do FTP, da FC ou do esforço."""
+
+    model_config = ConfigDict(extra="forbid")
+    tipo: Literal["base", "ritmo", "intervalado", "longo"]
+    duracao_min: int = Field(ge=10, le=300)
+    esforco_alvo: str = Field(max_length=10)
+    blocos: list[PassoCorrida] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def _coerente(self):
+        if any(b.distancia_m is not None for b in self.blocos):
+            raise ValueError("no pedal os blocos vão por tempo (duracao_min), não por distância")
+        _conferir_duracao(self.blocos, self.duracao_min, 300)
         return self
 
 
@@ -132,6 +152,12 @@ class DiaPlano(BaseModel):
         """
         if isinstance(dados, dict):
             # O schema do Gemini obriga a preencher o opcional: sem nome ou sem minutos é enchimento.
+            # O mesmo para o pedal: sem duração de verdade (0, vazio) é enchimento.
+            pedal = dados.get("pedal")
+            if isinstance(pedal, dict) and not (
+                isinstance(pedal.get("duracao_min"), int | float) and pedal["duracao_min"] >= 10
+            ):
+                dados = {**dados, "pedal": None}
             if _atividade_enchimento(dados.get("atividade")):
                 dados = {**dados, "atividade": None}
             corrida = dados.get("corrida")
@@ -152,6 +178,7 @@ class DiaPlano(BaseModel):
     nome: str = Field(max_length=40)
     exercicios: list[ExercicioPlano] = Field(default_factory=list, max_length=15)
     corrida: CorridaPlano | None = None
+    pedal: PedalPlano | None = None
     cardio: CardioPlano | None = None
     atividade: AtividadePlano | None = None
 

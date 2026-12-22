@@ -672,6 +672,39 @@ describe("Treino", () => {
       ],
     };
 
+    it("o pedal do dia mostra os blocos com o alvo e registra como bicicleta", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
+      const pedal = {
+        tipo: "intervalado",
+        duracao_min: 46,
+        esforco_alvo: "8",
+        blocos: [
+          { duracao_min: 10, distancia_m: null, zona: 2, repeticoes: 1, recuperacao_min: null },
+          { duracao_min: 4, distancia_m: null, zona: 5, repeticoes: 5, recuperacao_min: 3 },
+        ],
+      };
+      const dias = PLANO.dias.map((d) => (d.dia === 0 ? { ...d, corrida: null, pedal } : d));
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano")
+          return json({ ...PLANO, dias, modalidade: "ciclismo", zonas_ciclismo: [{ zona: 5, pace: "212–240 W" }] });
+        if (u === "/api/ciclismo/zonas") return json(ZONAS_BIKE);
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/cardios" && init?.method === "POST")
+          return json({ id: 9, tipo: "cardio", data: "2026-11-30", nome: "Bicicleta", plano_dia: 0, duracao_min: 46, modalidade: "bicicleta" });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino("/treino/ciclismo");
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      expect(await within(hoje).findByText("10 min Z2 · 5 × (4 min Z5 (212–240 W) + 3 min Z1)")).toBeInTheDocument();
+      expect(within(hoje).getByText(/intervalado/i)).toBeInTheDocument();
+      await user.click(within(hoje).getByRole("button", { name: /registrar/i }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar/i }));
+      await waitFor(() => expect(chamadas.some((c) => c.url === "/api/cardios")).toBe(true));
+      const corpo = JSON.parse(String(chamadas.find((c) => c.url === "/api/cardios")!.init!.body));
+      expect(corpo).toMatchObject({ modalidade: "bicicleta", duracao_min: 46, plano_dia: 0 });
+    });
+
     it("modalidade ciclismo tem a aba Ciclismo com as zonas, e o FTP registra", async () => {
       let ftp: number | null = null;
       const chamadas = servidor((u, init) => {

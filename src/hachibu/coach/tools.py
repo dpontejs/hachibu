@@ -103,7 +103,7 @@ def criar_tools(
     @tool
     def ajustar_perfil_treino(
         justificativa: str,
-        modalidade: Literal["corrida", "cardio"] | None = None,
+        modalidade: Literal["corrida", "cardio", "ciclismo"] | None = None,
         nivel: Literal["iniciante", "intermediario", "avancado"] | None = None,
         dias_semana: int | None = None,
         minutos_sessao: int | None = None,
@@ -115,9 +115,9 @@ def criar_tools(
         minutos_cardio: int | None = None,
     ) -> str:
         """Grava no perfil o que a conversa descobriu sobre o treino (o formulário só pede o essencial):
-        modalidade (corrida ou cardio de apoio), experiência, dias e minutos de musculação, onde treina
-        (academia, casa_halteres, peso_corporal) e as preferências de corrida e cardio. Passe só o que o
-        aluno disse; o resto fica como está. O aluno aprova no card antes de valer; ao aprovar, as metas
+        modalidade (corrida, ciclismo ou cardio de apoio), experiência, dias e minutos de musculação, onde
+        treina (academia, casa_halteres, peso_corporal) e as preferências de corrida e cardio. Passe só o que
+        o aluno disse; o resto fica como está. O aluno aprova no card antes de valer; ao aprovar, as metas
         de kcal são recalculadas com o treino. Depois, monte o plano (rascunho_plano)."""
         mudancas = {
             k: v

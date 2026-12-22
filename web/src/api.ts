@@ -214,6 +214,13 @@ export interface CorridaDia {
   blocos?: PassoCorrida[];
 }
 
+export interface PedalDia {
+  tipo: "base" | "ritmo" | "intervalado" | "longo";
+  duracao_min: number;
+  esforco_alvo: string;
+  blocos?: PassoCorrida[];
+}
+
 export interface PassoCorrida {
   duracao_min: number | null;
   distancia_m: number | null;
@@ -234,6 +241,8 @@ export interface DiaTreino {
   nome: string;
   exercicios: ExercicioDia[];
   corrida: CorridaDia | null;
+  /** Treino de bicicleta de quem tem o ciclismo como modalidade. */
+  pedal?: PedalDia | null;
   cardio?: CardioDia | null;
   /** Outra modalidade (jiu-jitsu, futebol…): o Hachibu só a encaixa na semana. */
   atividade?: AtividadeDia | null;
@@ -272,6 +281,8 @@ export interface ZonasCorrida {
 }
 
 export interface PlanoTreino {
+  /** Alvo de cada zona do pedal (potência ou FC); null sem medidor nem FC. */
+  zonas_ciclismo?: { zona: number; pace: string }[] | null;
   /** Ritmo de cada zona do teste mais recente; null sem teste. */
   zonas_corrida?: { zona: number; pace: string }[] | null;
   /** Modalidade do cardio, derivada do perfil (ausente em respostas antigas = corrida). */
