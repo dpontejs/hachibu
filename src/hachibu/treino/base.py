@@ -355,6 +355,12 @@ def _gerar(perfil: PerfilIn):
             "duro: ficou como corrida leve. Quer reorganizar a semana para caber?"
         )
     cortados = cortados + perdidos
+    if perfil.modalidade == "ciclismo":
+        # O rascunho não inventa pedal: a semana de bicicleta nasce da conversa (zonas, dias, tempo).
+        pontos.append(
+            "Ciclismo é o cardio principal: combine os pedais da semana (base em Z2, ritmo ou intervalado, "
+            "longo), longe da perna pesada, e proponha no campo pedal de cada dia."
+        )
     return PlanoIn(dias=dias), pontos, cortados, lambda tipo: _corrida(nivel_corrida, tipo, maximo_corrida)
 
 

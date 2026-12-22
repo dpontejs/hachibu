@@ -13,6 +13,7 @@ from hachibu.diario import _hoje
 from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import estado_progressao
+from hachibu.treino.ciclismo import alvos_ciclismo
 from hachibu.treino.exercicios import buscar, por_id, substitutos
 from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import PlanoIn
@@ -48,6 +49,7 @@ def montar_semana(plano: PlanoIn, semana: int) -> list[dict]:
                 "nome": dia.nome,
                 "exercicios": exercicios,
                 "corrida": corrida.model_dump() if corrida else None,
+                "pedal": dia.pedal.model_dump() if dia.pedal else None,
                 "cardio": dia.cardio.model_dump() if dia.cardio else None,
                 "atividade": dia.atividade.model_dump() if dia.atividade else None,
             }
@@ -82,6 +84,8 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "zonas_corrida": [{"zona": z["zona"], "pace": z["pace"]} for z in atuais["zonas"]]
         if atuais
         else None,
+        # O alvo de cada zona do pedal: potência, senão FC; só esforço não vira alvo (o bloco já diz a zona).
+        "zonas_ciclismo": alvos_ciclismo(db, user_id),
     }
 
 

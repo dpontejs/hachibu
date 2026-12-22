@@ -83,6 +83,7 @@ def sem_treino_pesado(dia: DiaPlano) -> bool:
     return (
         not dia.exercicios
         and dia.corrida is None
+        and dia.pedal is None
         and (dia.cardio is None or cardio_leve(dia.cardio))
         and not atividade_puxada(dia)
     )
@@ -207,16 +208,24 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: {corrida.tipo} no dia seguinte a uma atividade intensa "
                 f"({anterior_dia.atividade.nome})."
             )
+        pedal = dia.pedal
+        if pedal and pedal.tipo in ("intervalado", "longo") and perna_pesada(anterior_dia):
+            erros.append(f"{DIAS[dia.dia]}: pedal {pedal.tipo} no dia seguinte a um treino pesado de perna.")
         if dia.cardio and dia.cardio.intensidade == "moderada" and perna_pesada(anterior_dia):
             erros.append(f"{DIAS[dia.dia]}: cardio moderado no dia seguinte a um treino pesado de perna.")
     # 8. intervalado e longão (os treinos duros de corrida) nunca em dias seguidos
+    # (o pedal intervalado ou longo conta junto: o corpo é o mesmo)
     duros = [
-        (c := corrida_efetiva(d.corrida, semana_corrida)) is not None and c.tipo in ("intervalado", "longao")
+        (
+            (c := corrida_efetiva(d.corrida, semana_corrida)) is not None
+            and c.tipo in ("intervalado", "longao")
+        )
+        or (d.pedal is not None and d.pedal.tipo in ("intervalado", "longo"))
         for d in plano.dias
     ]
     for i in range(7):
         if duros[i] and duros[(i + 1) % 7]:
-            erros.append(f"{DIAS[i]} e {DIAS[(i + 1) % 7]}: dois treinos duros de corrida em dias seguidos.")
+            erros.append(f"{DIAS[i]} e {DIAS[(i + 1) % 7]}: dois treinos duros de cardio em dias seguidos.")
     # 10. corrida leve ou longão não leva bloco de tiro (Z4–Z5): seria um treino duro com rótulo de leve, e as
     # regras de espaçamento (depois de perna, dias seguidos) não o veriam
     for dia in plano.dias:
@@ -228,6 +237,15 @@ def validar_plano(
                 erros.append(
                     f"{DIAS[dia.dia]}: {c.tipo.replace('longao', 'longão')} com bloco em {zonas}: "
                     "use o tipo intervalado"
+                )
+    for dia in plano.dias:
+        p = dia.pedal
+        if p and p.tipo in ("base", "longo"):
+            fortes = sorted({b.zona for b in p.blocos if b.zona >= 4})
+            if fortes:
+                zonas = ", ".join(f"Z{z}" for z in fortes)
+                erros.append(
+                    f"{DIAS[dia.dia]}: pedal {p.tipo} com bloco em {zonas}: use ritmo ou intervalado"
                 )
     # 9. o mesmo exercício duas vezes no mesmo dia
     for dia in plano.dias:
