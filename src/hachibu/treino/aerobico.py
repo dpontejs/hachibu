@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from hachibu import geral
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje as data_de_hoje  # o mesmo relógio do diário (fuso do app)
@@ -260,11 +261,14 @@ def _hoje(request: Request) -> date:
 
 def _rota(funcao, db, user_id: int, request: Request, dados) -> dict:
     try:
-        return funcao(db, user_id, _hoje(request), dados)
+        feito = funcao(db, user_id, _hoje(request), dados)
     except DataInvalida:
         raise HTTPException(422, "data_invalida") from None
     except sqlite3.OperationalError as e:
         raise ocupado(e) from None
+    sessao = feito["sessao"]
+    geral.avisar_treino(request.app.state.settings, user_id, sessao["id"], sessao["data"])
+    return feito
 
 
 def ocupado(e: sqlite3.OperationalError) -> Exception:

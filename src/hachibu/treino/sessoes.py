@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from hachibu import geral
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
@@ -349,9 +350,11 @@ def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: dat
 @router.post("/sessoes/passada", status_code=201)
 def rota_passada(dados: SessaoPassadaIn, request: Request, user_id: UserId, db: Db) -> dict:
     try:
-        return registrar_passada(db, user_id, dados, date.fromisoformat(_hoje(request)))
+        feito = registrar_passada(db, user_id, dados, date.fromisoformat(_hoje(request)))
     except ErroRegistro as e:
         raise HTTPException(e.status, e.mensagem) from None
+    geral.avisar_treino(request.app.state.settings, user_id, feito["sessao_id"], feito["data"])
+    return feito
 
 
 @router.get("/sessoes/aberta")
@@ -529,7 +532,7 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
 
 
 @router.post("/sessoes/{id_}/finalizar")
-def finalizar(id_: int, user_id: UserId, db: Db) -> dict:
+def finalizar(id_: int, request: Request, user_id: UserId, db: Db) -> dict:
     sessao = _sessao(db, user_id, id_, escrita=True)
     fim = datetime.now(UTC)
     db.execute("UPDATE sessoes SET finalizada_em = ? WHERE id = ?", (fim.isoformat(), id_))
@@ -538,6 +541,8 @@ def finalizar(id_: int, user_id: UserId, db: Db) -> dict:
         "WHERE sessao_id = ?",
         (id_,),
     ).fetchone()
+    if totais["series"]:  # sessão vazia não é treino (o mesmo critério da fila)
+        geral.avisar_treino(request.app.state.settings, user_id, id_, sessao["data"])
     duracao = (fim - datetime.fromisoformat(sessao["iniciada_em"])).total_seconds() / 60
     return {
         "duracao_min": round(duracao),

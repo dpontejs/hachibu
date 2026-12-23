@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from functools import wraps
 from typing import Literal
 
 from langchain_core.tools import BaseTool, tool
@@ -80,8 +81,10 @@ def criar_tools(
     foto: tuple[bytes, str] | None = None,
     visao=None,
     fuso: str = f.FUSO_PADRAO,
+    avisar_treino: Callable[[int, str], None] = lambda sessao_id, data: None,
 ) -> list[BaseTool]:
-    """`foto` é a imagem anexada à mensagem atual (bytes, mime); `visao`, o modelo que a analisa."""
+    """`foto` é a imagem anexada à mensagem atual (bytes, mime); `visao`, o modelo que a analisa;
+    `avisar_treino` recebe a sessão e a data de cada treino que uma tool gravar."""
 
     def rodar(funcao, *args, **kwargs) -> str:
         db = connect(db_path)
@@ -95,6 +98,21 @@ def criar_tools(
             return "erro: a ferramenta falhou agora. Tente de novo ou siga sem ela."
         finally:
             db.close()
+
+    def rodar_registro(funcao, *args, **kwargs) -> str:
+        """`rodar` para as tools que gravam um treino: depois de gravado, avisa."""
+        feito = {}
+
+        @wraps(funcao)
+        def registrar(*a, **k):
+            feito.update(funcao(*a, **k))
+            return feito
+
+        texto = rodar(registrar, *args, **kwargs)
+        if feito:
+            sessao = feito.get("sessao") or {"id": feito["sessao_id"], "data": feito["data"]}
+            avisar_treino(sessao["id"], sessao["data"])
+        return texto
 
     @tool
     def ler_perfil() -> str:
@@ -290,7 +308,7 @@ def criar_tools(
         distancia_km: opcional; data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás); fc_media: a FC média do
         relógio, se ele disser. Devolve a progressão da corrida iniciante: evento "avancou", "repetiu" ou
         "concluiu" e quantas corridas faltam."""
-        return rodar(
+        return rodar_registro(
             f.registrar_corrida,
             agora(),
             duracao_min,
@@ -382,7 +400,7 @@ def criar_tools(
         data: str | None = None,
     ) -> str:
         """Registra um cardio que o aluno contou que fez (não é corrida). data: AAAA-MM-DD, vazio = hoje."""
-        return rodar(f.registrar_cardio, agora(), modalidade, duracao_min, data, fuso=fuso)
+        return rodar_registro(f.registrar_cardio, agora(), modalidade, duracao_min, data, fuso=fuso)
 
     @tool
     def registrar_atividade(
@@ -394,7 +412,7 @@ def criar_tools(
         """Registra outra modalidade que o aluno CONTOU que fez (jiu-jitsu, futebol, natação, dança...): nome
         curto, duração em minutos e intensidade. Use só o que ele disse; se faltar a intensidade, pergunte.
         data: AAAA-MM-DD, vazio = hoje (até 7 dias atrás)."""
-        return rodar(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data, fuso=fuso)
+        return rodar_registro(f.registrar_atividade, agora(), nome, duracao_min, intensidade, data, fuso=fuso)
 
     @tool
     def ler_gasto_real() -> str:
@@ -503,7 +521,7 @@ def criar_tools(
         AAAA-MM-DD, vazio = hoje (até 7 dias atrás). series: só se ele disser as cargas (exercicio_id do
         treino, carga_kg, reps; uma entrada por série); sem elas fica "sem detalhes": anda a fila, mas
         fica fora da evolução de força. Pergunte antes se ele lembra das cargas. Devolve a fila nova."""
-        return rodar(f.registrar_musculacao_feita, agora(), plano_dia, data, series, fuso=fuso)
+        return rodar_registro(f.registrar_musculacao_feita, agora(), plano_dia, data, series, fuso=fuso)
 
     @tool
     def propor_treino_do_dia(

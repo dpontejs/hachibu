@@ -20,6 +20,10 @@ class Settings:
     vapid_private_key: str | None = None
     vapid_public_key: str | None = None
     vapid_subject: str | None = None
+    # Ingressos na Geral por treino: sem os três, a ligação fica desligada e o resto do app funciona.
+    hachibu_secret: str | None = None
+    geral_url: str | None = None  # a pública, para o navegador
+    geral_api_url: str | None = None  # a da rede interna, para o webhook
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,4 +44,7 @@ class Settings:
             vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY") or None,
             vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY") or None,
             vapid_subject=os.environ.get("VAPID_SUBJECT") or None,
+            hachibu_secret=os.environ.get("HACHIBU_SECRET") or None,
+            geral_url=os.environ.get("GERAL_URL") or None,
+            geral_api_url=os.environ.get("GERAL_API_URL") or None,
         )
