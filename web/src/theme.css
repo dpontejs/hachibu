@@ -2603,6 +2603,41 @@ a.abas__aba {
   flex-direction: column;
   gap: 14px;
 }
+/* Ligação com a Geral: as cores de lá (gramado e ingresso), para reconhecer de longe. */
+.geral {
+  background: #0e3320;
+  border: 1px solid #e3b23c;
+  border-radius: 10px;
+  padding: 16px;
+}
+.geral__topo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.geral__topo img {
+  flex: none;
+  border-radius: 50%;
+}
+.geral .rotulo {
+  margin: 0;
+  color: #ffc21a;
+  line-height: 1.6;
+}
+.geral .mudo {
+  color: #c9d6c2;
+}
+.geral .botao-fantasma {
+  border-color: #c9d6c2;
+}
+.geral__ligar {
+  background: #e3b23c;
+  color: #14231a;
+  box-shadow: 0 3px 0 #8f6d1c;
+}
+.geral__ligar:active:not(:disabled) {
+  box-shadow: 0 1px 0 #8f6d1c;
+}
 .perfil__proximo {
   display: flex;
   flex-direction: column;

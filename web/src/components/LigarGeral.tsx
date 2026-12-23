@@ -49,10 +49,13 @@ export default function LigarGeral({ ir = (url) => window.location.assign(url) }
 
   if (!estado) return null;
   return (
-    <section className="memorias" aria-labelledby={titulo}>
-      <h2 id={titulo} className="rotulo px">
-        INGRESSOS NA GERAL
-      </h2>
+    <section className="memorias geral" aria-labelledby={titulo}>
+      <div className="geral__topo">
+        <img src="/icons/geral.webp" alt="" width={56} height={56} />
+        <h2 id={titulo} className="rotulo px">
+          INGRESSOS NA GERAL
+        </h2>
+      </div>
       {estado === "fora" ? (
         <p className="mudo memorias__nota">Não deu para falar com a Geral agora. Tente mais tarde.</p>
       ) : (
@@ -67,7 +70,7 @@ export default function LigarGeral({ ir = (url) => window.location.assign(url) }
           </p>
           <button
             type="button"
-            className="botao-fantasma"
+            className={estado.apelido ? "botao-fantasma" : "botao geral__ligar"}
             disabled={ocupado}
             onClick={() =>
               void fazer(
