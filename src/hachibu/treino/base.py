@@ -253,6 +253,13 @@ def _gerar(perfil: PerfilIn):
     # sem treino pesado: os dias livres para correr são os que faltam para 6.
     n_musc = dias_treino
     livres = 6 - n_musc
+    if n_musc >= 4:
+        # A divisão é preferência (com o volume igual, dá resultado parecido): o rascunho não decide sozinho.
+        pontos.append(
+            f"Divisão: o rascunho usa superior/inferior nos {n_musc} dias. Também funciona ABC "
+            "(empurrar, puxar e pernas). Qual o aluno prefere? Se for ABC repetido na semana, "
+            "pergunte se quer variar os exercícios entre as duas passagens."
+        )
     separadas = 0 if modo == "mesmo_dia" else min(pedidas, livres)
     juntas = pedidas - separadas
     if modo == "dias_separados" and juntas:
