@@ -5,7 +5,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 from hachibu.auth import UserId
 from hachibu.db import Db
@@ -42,6 +42,20 @@ class RefeicaoTacoIn(BaseModel):
 
 class AguaIn(BaseModel):
     ml: int = Field(ge=1, le=2000)
+
+
+class LembreteAgua(BaseModel):
+    """Lembrete de água por atraso, de hora em hora entre `inicio` e `fim` (horas cheias)."""
+
+    ativo: bool = False
+    inicio: int = Field(default=8, ge=0, le=20)
+    fim: int = Field(default=22, ge=4, le=23)
+
+    @model_validator(mode="after")
+    def _janela(self):
+        if self.fim - self.inicio < 4:
+            raise ValueError("a janela precisa de pelo menos 4 horas")
+        return self
 
 
 def hoje(tz: str, agora: datetime | None = None) -> date:
@@ -191,6 +205,22 @@ def apagar_agua(db, user_id: int, agua_id: int, dia: str | None = None) -> dict 
         f"DELETE FROM water_logs WHERE id = ? AND user_id = ?{filtro} RETURNING id, ml", args
     ).fetchone()
     return dict(row) if row else None
+
+
+@router.get("/agua/lembrete")
+def ler_lembrete_agua(user_id: UserId, db: Db) -> LembreteAgua:
+    row = db.execute("SELECT ativo, inicio, fim FROM lembrete_agua WHERE user_id = ?", (user_id,)).fetchone()
+    return LembreteAgua(**dict(row)) if row else LembreteAgua()
+
+
+@router.put("/agua/lembrete")
+def salvar_lembrete_agua(dados: LembreteAgua, user_id: UserId, db: Db) -> LembreteAgua:
+    db.execute(
+        "INSERT INTO lembrete_agua (user_id, ativo, inicio, fim) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) "
+        "DO UPDATE SET ativo = excluded.ativo, inicio = excluded.inicio, fim = excluded.fim",
+        (user_id, int(dados.ativo), dados.inicio, dados.fim),
+    )
+    return dados
 
 
 @router.delete("/agua/{agua_id}", status_code=204)
