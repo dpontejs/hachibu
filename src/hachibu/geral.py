@@ -49,17 +49,31 @@ def _em_segundo_plano(funcao: Callable, *args) -> None:
     threading.Thread(target=funcao, args=args, daemon=True).start()
 
 
+def _motivo(e: Exception) -> str:
+    """Para o log, sem o texto da exceção: o de um cabeçalho inválido traz o segredo."""
+    return f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+
+
+def _nao_chegou(user_id: int, sessao_id: int, e: Exception) -> None:
+    log.warning("treino %s do aluno %s não chegou à Geral: %s", sessao_id, user_id, _motivo(e))
+
+
 def _enviar_treino(settings: Settings, user_id: int, sessao_id: int, data: str) -> None:
     try:
         _pedir(settings, "POST", "/treinos", {"aluno": user_id, "sessao": sessao_id, "data": data})
-    except httpx.HTTPError as e:
-        log.warning("treino %s do aluno %s não chegou à Geral: %s", sessao_id, user_id, e)
+    except Exception as e:
+        _nao_chegou(user_id, sessao_id, e)
 
 
 def avisar_treino(settings: Settings, user_id: int, sessao_id: int, data: str) -> None:
-    """Conta à Geral um treino já gravado, sem segurar a resposta ao aluno."""
-    if ligada(settings):
+    """Conta à Geral um treino já gravado. Nada daqui segura nem muda a resposta ao aluno: um erro faria
+    ele registrar o mesmo treino de novo."""
+    if not ligada(settings):
+        return
+    try:
         _em_segundo_plano(_enviar_treino, settings, user_id, sessao_id, data)
+    except RuntimeError as e:  # sem thread livre
+        _nao_chegou(user_id, sessao_id, e)
 
 
 def avisador(settings: Settings, user_id: int) -> Callable[[int, str], None]:
@@ -105,8 +119,8 @@ def ligar(settings: Config, user_id: UserId, db: Db) -> dict:
 def estado(settings: Config, user_id: UserId) -> dict:
     try:
         return {"apelido": _pedir(settings, "GET", f"/vinculo/{user_id}").json()["apelido"]}
-    except httpx.HTTPError as e:
-        log.warning("não deu para ler o vínculo na Geral: %s", e)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:  # caiu ou respondeu outra coisa
+        log.warning("não deu para ler o vínculo na Geral: %s", _motivo(e))
         raise HTTPException(502, "geral_fora_do_ar") from None
 
 
@@ -115,5 +129,5 @@ def desligar(settings: Config, user_id: UserId) -> None:
     try:
         _pedir(settings, "DELETE", f"/vinculo/{user_id}")
     except httpx.HTTPError as e:
-        log.warning("não deu para desligar na Geral: %s", e)
+        log.warning("não deu para desligar na Geral: %s", _motivo(e))
         raise HTTPException(502, "geral_fora_do_ar") from None

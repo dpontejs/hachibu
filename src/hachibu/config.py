@@ -44,7 +44,7 @@ class Settings:
             vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY") or None,
             vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY") or None,
             vapid_subject=os.environ.get("VAPID_SUBJECT") or None,
-            hachibu_secret=os.environ.get("HACHIBU_SECRET") or None,
+            hachibu_secret=os.environ.get("HACHIBU_SECRET", "").strip() or None,
             geral_url=os.environ.get("GERAL_URL") or None,
             geral_api_url=os.environ.get("GERAL_API_URL") or None,
         )

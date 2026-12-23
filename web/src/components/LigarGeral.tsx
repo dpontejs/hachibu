@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, mensagemDeErro } from "../api";
 
 type Estado = { apelido: string | null } | "fora" | null;
@@ -10,14 +10,22 @@ export default function LigarGeral({ ir = (url) => window.location.assign(url) }
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  const ler = useCallback(
-    () =>
-      api
-        .geral()
-        .then(setEstado)
-        .catch((e) => setEstado(e instanceof ApiError && e.status === 502 ? "fora" : null)),
-    [],
-  );
+  const vez = useRef(0); // só vale a leitura mais nova: uma antiga não desfaz o que veio depois
+
+  const ler = useCallback(async () => {
+    const minha = ++vez.current;
+    try {
+      const lido = await api.geral();
+      if (minha !== vez.current) return;
+      setEstado(lido);
+      setErro(null);
+    } catch (e) {
+      if (minha !== vez.current) return;
+      // Só o 404 (ligação desligada no servidor) esconde o cartão; numa queda fica o que já se sabia.
+      const naoExiste = e instanceof ApiError && e.status === 404;
+      setEstado((antes) => (naoExiste ? null : (antes ?? "fora")));
+    }
+  }, []);
 
   useEffect(() => {
     void ler();
@@ -66,6 +74,7 @@ export default function LigarGeral({ ir = (url) => window.location.assign(url) }
                 estado.apelido
                   ? async () => {
                       await api.desligarGeral();
+                      vez.current++;
                       setEstado({ apelido: null });
                     }
                   : async () => ir((await api.ligarGeral()).url),
