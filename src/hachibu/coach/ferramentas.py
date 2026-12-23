@@ -379,20 +379,21 @@ def validar_cardapio(
         card["avisos"] = contrarias + _cardapio.divergencias(db, cardapio)
     if origem == "profissional" and atualiza_meta:
         # A dieta importada vira a meta do app (como se o aluno preenchesse "meta do nutricionista"). Só na
-        # importação, e só com os números da própria dieta: a conta pela TACO pode errar o alimento.
+        # importação: com as kcal declaradas quando a dieta traz, e pela TACO no que faltar.
         nova = _cardapio.media_do_dia(resumo)
-        if not all(r.declarado is not None for m in cardapio.modelos for r in m.refeicoes):
-            card["avisos"].append(
-                "A meta do app não muda: a dieta não traz as calorias de todas as refeições. "
-                "Se tiver a meta da nutricionista, preencha no Perfil."
-            )
-        elif META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
-            card["meta_nova"] = nova
-        else:
+        if not META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
             card["avisos"].append(
                 f"A meta do app não muda: {nova['kcal']} kcal por dia fica fora da faixa aceita "
                 f"({META_PROFISSIONAL_KCAL[0]}–{META_PROFISSIONAL_KCAL[1]} kcal)."
             )
+        else:
+            card["meta_nova"] = nova
+            # Sem as kcal escritas, a conta é pela TACO: o aluno confere o número no card antes de aprovar.
+            if not all(r.declarado is not None for m in cardapio.modelos for r in m.refeicoes):
+                card["avisos"].append(
+                    "A dieta não traz as calorias de todas as refeições: a meta foi calculada pelos "
+                    "alimentos (tabela TACO). Confira se bate com a da nutricionista."
+                )
     return card
 
 
@@ -1029,13 +1030,28 @@ def validar_perfil_treino(db, user_id: int, mudancas: dict) -> tuple[PerfilIn, l
             "corrida como cardio principal e 0 corridas por semana não combinam. Confirme com o aluno: "
             "se ele não vai correr, passe modalidade='cardio'; se vai, diga quantas corridas por semana."
         )
+
+    def linha(c: str) -> str:
+        rotulo, novo_valor = ROTULOS_TREINO[c][0], _valor(c, getattr(novo, c))
+        # Antes da primeira conversa, o gravado é o padrão do formulário (só a modalidade o aluno escolheu).
+        if not atual.treino_conversado and c != "modalidade":
+            return f"{rotulo}: {novo_valor}"
+        return f"{rotulo}: {_valor(c, getattr(atual, c))} → {novo_valor}"
+
     linhas = [
-        f"{ROTULOS_TREINO[c][0]}: {_valor(c, getattr(atual, c))} → {_valor(c, getattr(novo, c))}"
+        linha(c)
         for c in ROTULOS_TREINO
         if getattr(atual, c) != getattr(novo, c)
+        or (not atual.treino_conversado and c in pedidos and c != "modalidade")
     ]
     if not linhas:
         raise ErroFerramenta("nada muda no perfil de treino. Confira o que o aluno contou.")
+    # A meta gravada, não a fórmula: uma meta ajustada pelo coach é sobrescrita ao aprovar, e o card diz isso.
+    gravada = ler_metas(db, user_id)
+    antes = gravada.kcal if gravada else calcular_metas(atual).kcal
+    depois = calcular_metas(novo).kcal
+    if antes != depois:
+        linhas.append(f"Meta de calorias do dia: {antes:,} → {depois:,} kcal".replace(",", "."))
     return novo, linhas
 
 

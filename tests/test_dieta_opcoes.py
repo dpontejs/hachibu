@@ -160,11 +160,13 @@ def test_editar_a_dieta_nao_muda_a_meta(settings, aluno):
     assert aluno.get("/api/hoje").json()["metas"]["kcal"] == aluno_meta
 
 
-def test_sem_os_numeros_de_todas_as_refeicoes_a_meta_nao_muda(settings, aluno):
+def test_sem_os_numeros_das_refeicoes_a_meta_sai_dos_alimentos(settings, aluno):
+    # Dieta sem kcal escritas: a meta vira a soma pela TACO, mostrada no card para o aluno conferir.
     sem = {**ALMOCO, "nome": "Jantar", "declarado": None}
     _, r = importar(settings, dieta([CAFE, ALMOCO, sem]))
-    assert r.pendente.args["meta_nova"] is None
-    assert any("não traz as calorias" in a for a in r.pendente.args["avisos"])
+    (modelo,) = r.pendente.args["modelos"]
+    assert r.pendente.args["meta_nova"]["kcal"] == round(modelo["kcal"])
+    assert any("calculada pelos alimentos" in a for a in r.pendente.args["avisos"])
 
 
 def test_meta_que_falha_ao_gravar_avisa_que_o_cardapio_foi_salvo(settings, aluno, monkeypatch):
