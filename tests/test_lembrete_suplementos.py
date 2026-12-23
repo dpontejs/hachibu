@@ -1,13 +1,16 @@
 """Lembrete por push no horário de cada dose de suplemento (laço de minuto em minuto dentro do app)."""
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from hachibu.db import connect
 from hachibu.lembretes import JANELA_MIN, lembrar_suplementos
 
 CREATINA = {"nome": "Creatina", "dose": "3 g", "horarios": ["08:00"]}
-# 08:02 em Brasília (o fuso do app) = 11:02 UTC
-AS_8H02 = datetime(2026, 12, 22, 11, 2, tzinfo=UTC)
+# 08:02 de hoje em Brasília (o fuso do app) = 11:02 UTC. Hoje, porque marcar tomado usa a data real.
+AS_8H02 = datetime.combine(
+    datetime.now(ZoneInfo("America/Sao_Paulo")).date(), datetime.min.time(), UTC
+).replace(hour=11, minute=2)
 
 
 def _inscrever(settings):

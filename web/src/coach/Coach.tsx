@@ -951,7 +951,7 @@ export default function Coach({
             ref={campo}
             rows={1}
             aria-label="Mensagem para o coach"
-            placeholder={bloqueado ? "Responda o pedido acima" : "Pergunte ao coach…"}
+            placeholder={bloqueado ? "Use o card acima" : "Pergunte ao coach…"}
             maxLength={LIMITE_TEXTO}
             enterKeyHint="send"
             value={texto}
