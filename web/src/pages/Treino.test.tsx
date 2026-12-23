@@ -897,6 +897,25 @@ describe("Treino", () => {
       expect(JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({ plano_dia: 2 });
     });
 
+    it("trocar o treino de hoje sem o coach: inicia a escolhida e a da fila fica para o próximo", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+        if (u === "/api/sessoes" && init?.method === "POST") return json({ id: 9 }, 200);
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /trocar o treino de hoje/i }));
+      await user.click(within(hoje).getByRole("button", { name: "Corpo inteiro A" }));
+      expect(within(hoje).getByText(/no lugar do Corpo inteiro B/i)).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: /amanhã/i })).toHaveTextContent("Corpo inteiro B");
+      await user.click(within(hoje).getByRole("button", { name: /iniciar treino/i }));
+      expect(JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({ plano_dia: 0 });
+    });
+
     it("amanhã mostra a divisão seguinte e a corrida do dia da semana", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
       servidor((u) => (u === "/api/plano" ? json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null })) : undefined));

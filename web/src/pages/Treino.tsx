@@ -700,6 +700,9 @@ export default function Treino() {
   const [aberta, setAberta] = useState<SessaoTreino | null>(null);
   const [feitas, setFeitas] = useState<SessaoFeita[]>([]);
   const [iniciando, setIniciando] = useState(false);
+  // Troca do treino de hoje feita na tela (sem o coach): a divisão escolhida e a lista aberta.
+  const [escolhido, setEscolhido] = useState<number | null>(null);
+  const [trocando, setTrocando] = useState(false);
   const [avisoCorrida, setAvisoCorrida] = useState<string | null>(null);
 
   // Sessão em andamento e treinos feitos na semana: opcionais (se falhar, a semana aparece sem as marcas).
@@ -866,6 +869,8 @@ export default function Treino() {
     }
   }
   const [hojeIdx, setHojeIdx] = useState(diaDeHoje);
+  // Virou o dia com o app aberto: a troca era de ontem.
+  useEffect(() => setEscolhido(null), [hojeIdx]);
 
   const carregar = useCallback(async () => {
     try {
@@ -961,7 +966,10 @@ export default function Treino() {
   const feitoHoje = fila ? fila.feito_hoje !== null : feitoNoDia(hojeIdx, hojeIso, "musculacao");
   // Sessão aberta hoje de uma divisão do plano: é ela que está sendo feita.
   const abertaHoje = aberta !== null && !abertaVelha && aberta.plano_dia != null ? aberta.plano_dia : null;
-  const muscHojeIdx = abertaHoje ?? (fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx);
+  const daFila = fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx;
+  // A escolha só vale antes de iniciar: com a sessão aberta (ou o treino feito), manda o que foi feito.
+  const trocado = abertaHoje === null && !feitoHoje && escolhido !== null && escolhido !== daFila ? escolhido : null;
+  const muscHojeIdx = abertaHoje ?? trocado ?? daFila;
   // A sessão aberta pode ter outros exercícios que o plano (treino do dia do coach, troca): vale o que ela tem.
   const muscHoje =
     abertaHoje !== null && aberta
@@ -979,7 +987,10 @@ export default function Treino() {
           })),
         }
       : plano.dias[muscHojeIdx];
-  const muscAmanha = fila ? plano.dias[fila.feito_hoje !== null ? fila.proximo : fila.depois] : amanha;
+  // Trocou hoje: a divisão da fila fica para o próximo treino (a fila se ajusta ao finalizar).
+  const muscAmanha = fila
+    ? plano.dias[fila.feito_hoje !== null || trocado !== null ? fila.proximo : fila.depois]
+    : amanha;
   const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.
   const aerobicos = plano.dias.filter(
@@ -1128,6 +1139,20 @@ export default function Treino() {
           </>
         )}
         {!naModalidade && blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
+        {!naModalidade && !aberta && !feitoHoje && (
+          <TrocarTreino
+            plano={plano}
+            atual={muscHojeIdx}
+            daFila={daFila}
+            trocado={trocado}
+            aberto={trocando}
+            aoAbrir={() => setTrocando((t) => !t)}
+            aoEscolher={(d) => {
+              setEscolhido(d);
+              setTrocando(false);
+            }}
+          />
+        )}
         {!naModalidade && fila && feitoHoje && !aberta && (
           <button
             type="button"
@@ -1271,6 +1296,57 @@ export default function Treino() {
         <p className="aviso" role="alert">
           {erro}
         </p>
+      )}
+    </div>
+  );
+}
+
+
+/** Trocar o treino de hoje por outra divisão do plano, sem o coach. A fila se ajusta sozinha: a que ficou
+ * para trás vem no próximo treino, e a adiantada é pulada depois. */
+function TrocarTreino({
+  plano,
+  atual,
+  daFila,
+  trocado,
+  aberto,
+  aoAbrir,
+  aoEscolher,
+}: {
+  plano: PlanoTreino;
+  atual: number;
+  daFila: number;
+  trocado: number | null;
+  aberto: boolean;
+  aoAbrir: () => void;
+  aoEscolher: (dia: number | null) => void;
+}) {
+  // Uma opção por divisão (o Superior A que aparece duas vezes na semana entra uma vez).
+  const opcoes = plano.dias
+    .filter((d) => d.exercicios.length > 0 && d.nome !== plano.dias[atual].nome)
+    .filter((d, i, todos) => todos.findIndex((x) => x.nome === d.nome) === i);
+  if (opcoes.length === 0) return null;
+  return (
+    <div className="treino__trocar">
+      {trocado !== null && (
+        <p className="mudo">
+          No lugar do {plano.dias[daFila].nome}: ele fica para o próximo treino.{" "}
+          <button type="button" className="treino__livre" onClick={() => aoEscolher(null)}>
+            voltar ao da fila
+          </button>
+        </p>
+      )}
+      <button type="button" className="treino__livre" aria-expanded={aberto} onClick={aoAbrir}>
+        trocar o treino de hoje
+      </button>
+      {aberto && (
+        <div className="treino__opcoes" role="group" aria-label="Treinos do plano">
+          {opcoes.map((d) => (
+            <button key={d.dia} type="button" className="botao-fantasma" onClick={() => aoEscolher(d.dia)}>
+              {d.nome}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

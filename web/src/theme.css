@@ -3692,3 +3692,14 @@ a.abas__aba {
   height: 20px;
   accent-color: var(--agua);
 }
+/* Trocar o treino de hoje (aba Treino). */
+.treino__trocar {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.treino__opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
