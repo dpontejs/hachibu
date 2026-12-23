@@ -889,6 +889,10 @@ export const api = {
   },
   lembreteAgua: () => request<LembreteAgua>("GET", "/agua/lembrete"),
   salvarLembreteAgua: (corpo: LembreteAgua) => request<LembreteAgua>("PUT", "/agua/lembrete", corpo),
+  /** Conta da Geral ligada a este aluno; 404 quando a ligação não existe neste servidor. */
+  geral: () => request<{ apelido: string | null }>("GET", "/geral"),
+  ligarGeral: () => request<{ url: string }>("POST", "/geral/ligar"),
+  desligarGeral: () => request<void>("DELETE", "/geral"),
   suplementos: () => request<Suplemento[]>("GET", "/suplementos"),
   salvarSuplemento: (corpo: SuplementoIn) => request<Suplemento>("POST", "/suplementos", corpo),
   removerSuplemento: (id: number) => request<void>("DELETE", `/suplementos/${id}`),

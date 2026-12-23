@@ -19,6 +19,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
+from hachibu import geral
 from hachibu.coach.prompts import bloco_do_aluno, sistema
 from hachibu.coach.skills import catalogo_skills
 from hachibu.coach.tools import criar_tools
@@ -105,7 +106,15 @@ def _bloco_do_aluno(settings: Settings, user_id: int) -> str:
 
 
 def _agente(settings: Settings, modelo, user_id: int, agora: Callable[[], datetime], foto=None):
-    tools = criar_tools(settings.db_path, user_id, agora, foto=foto, visao=modelo, fuso=settings.app_tz)
+    tools = criar_tools(
+        settings.db_path,
+        user_id,
+        agora,
+        foto=foto,
+        visao=modelo,
+        fuso=settings.app_tz,
+        avisar_treino=geral.avisador(settings, user_id),
+    )
     return create_agent(
         modelo,
         tools=tools,

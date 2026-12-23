@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "brotli>=1.2.1",
     "fastapi>=0.115",
+    "httpx>=0.28.1",
     "itsdangerous>=2.2.0",
     "langchain>=1",
     "langchain-google-genai>=4.5",
@@ -46,7 +47,6 @@ known-first-party = ["hachibu"]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=8.3",
     "ruff>=0.8",
 ]

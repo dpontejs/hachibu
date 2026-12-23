@@ -15,6 +15,7 @@ import { abrirCoachCom } from "../coach/abrir";
 import Diagnostico from "../components/Diagnostico";
 import Memorias from "../components/Memorias";
 import LembreteAgua from "../components/LembreteAgua";
+import LigarGeral from "../components/LigarGeral";
 import SuplementosPerfil from "../components/SuplementosPerfil";
 import { litros, rotuloOrigem } from "../formato";
 
@@ -381,6 +382,7 @@ export default function Perfil() {
       {!novo && <Memorias />}
       {!novo && <LembreteAgua />}
       {!novo && <SuplementosPerfil />}
+      {!novo && <LigarGeral />}
       {!novo && <Exportar />}
     </div>
   );
