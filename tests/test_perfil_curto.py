@@ -77,7 +77,9 @@ def test_coach_preenche_o_perfil_de_treino_com_aprovacao(settings, make_user):
     modelo = roteiro(chamada("ajustar_perfil_treino", args), "Pronto!")
     r = falar(settings, modelo, "treino 5x por semana, 45 min, já treino há 2 anos")
     assert r.pendente is not None and r.pendente.ferramenta == "ajustar_perfil_treino"
-    assert "Dias de musculação por semana: 3 → 5" in r.pendente.args["mudancas"]
+    # Primeira conversa: o 3 era só o padrão do formulário, então o card mostra o valor sem seta.
+    assert "Dias de musculação por semana: 5" in r.pendente.args["mudancas"]
+    assert not any("→" in m for m in r.pendente.args["mudancas"] if not m.startswith("Meta"))
     assert c.get("/api/perfil").json()["perfil"]["dias_semana"] == 3  # nada antes de aprovar
     falar(settings, modelo, decisao={"aprovar": True})
     perfil = c.get("/api/perfil").json()
@@ -87,7 +89,7 @@ def test_coach_preenche_o_perfil_de_treino_com_aprovacao(settings, make_user):
 
 def test_coach_proposta_invalida_ou_sem_mudanca_nao_chega_ao_aluno(settings, make_user):
     c = make_user()
-    c.put("/api/perfil", json=CURTO)
+    c.put("/api/perfil", json=CURTO | {"dias_semana": 3})  # já conversou: 3 é o valor dele
     for args in ({"dias_semana": 9}, {"dias_semana": 3}):
         modelo = roteiro(chamada("ajustar_perfil_treino", args | {"justificativa": "x"}), "Ok.")
         assert falar(settings, modelo, "ajusta").pendente is None
@@ -135,3 +137,23 @@ def test_card_diz_nao_corre_em_vez_de_zero(settings, make_user):
     modelo = roteiro(chamada("ajustar_perfil_treino", {"corridas_semana": 0, "justificativa": "x"}), "Ok.")
     r = falar(settings, modelo, "não corro mais")
     assert "Corridas por semana: 2 → não corre" in r.pendente.args["mudancas"]
+
+
+def test_primeira_conversa_mostra_o_valor_mesmo_igual_ao_padrao(settings, make_user):
+    c = make_user()
+    c.put("/api/perfil", json=CURTO)
+    modelo = roteiro(chamada("ajustar_perfil_treino", {"dias_semana": 3, "justificativa": "x"}), "Ok.")
+    r = falar(settings, modelo, "treino 3x")
+    assert r.pendente is not None and "Dias de musculação por semana: 3" in r.pendente.args["mudancas"]
+
+
+def test_card_mostra_a_meta_de_calorias_que_muda(settings, make_user):
+    c = make_user()
+    c.put("/api/perfil", json=CURTO)
+    antes = c.get("/api/perfil").json()["metas"]["kcal"]
+    modelo = roteiro(chamada("ajustar_perfil_treino", {"dias_semana": 6, "justificativa": "x"}), "Ok.")
+    r = falar(settings, modelo, "6x")
+    falar(settings, modelo, decisao={"aprovar": True})
+    depois = c.get("/api/perfil").json()["metas"]["kcal"]
+    linha = f"Meta de calorias do dia: {antes:,} → {depois:,} kcal".replace(",", ".")
+    assert linha in r.pendente.args["mudancas"]
