@@ -69,6 +69,11 @@ def volume_corrida(plano: PlanoIn, semana_corrida: int) -> int:
     return sum(c.duracao_min for d in plano.dias if (c := corrida_efetiva(d.corrida, semana_corrida)))
 
 
+def volume_pedal(plano: PlanoIn) -> int:
+    """Minutos de pedal na semana."""
+    return sum(d.pedal.duracao_min for d in plano.dias if d.pedal)
+
+
 def cardio_leve(c: CardioPlano | None) -> bool:
     return c is not None and c.intensidade == "leve"
 
@@ -96,8 +101,14 @@ TETO_CORRIDA_NIVEL = {"intermediario": 60, "avancado": 120}
 
 
 def validar_plano(
-    plano: PlanoIn, perfil: PerfilIn, anterior: PlanoIn | None = None, semana_corrida: int = 1
+    plano: PlanoIn,
+    perfil: PerfilIn,
+    anterior: PlanoIn | None = None,
+    semana_corrida: int = 1,
+    anterior_pedal: PlanoIn | None = None,
 ) -> list[str]:
+    """`anterior` é a referência da corrida (o plano ativo ou o rascunho); `anterior_pedal`, a do pedal (o
+    plano ativo; sem ele, vale `anterior`)."""
     erros: list[str] = []
     # 1. exercícios do catálogo e do equipamento do aluno
     for dia in plano.dias:
@@ -264,6 +275,14 @@ def validar_plano(
         antes = volume_corrida(anterior, semana_corrida)
         if antes and volume > antes * AUMENTO_MAXIMO_CORRIDA:
             erros.append(f"o volume de corrida sobe de {antes} para {volume} min: mais que 10% numa semana.")
+    # 5b. o pedal também sobe no máximo 10% (separado da corrida: o impacto é outro)
+    ref_pedal = anterior_pedal or anterior
+    if ref_pedal is not None:
+        antes_p, volume_p = volume_pedal(ref_pedal), volume_pedal(plano)
+        if antes_p and volume_p > antes_p * AUMENTO_MAXIMO_CORRIDA:
+            erros.append(
+                f"o volume de pedal sobe de {antes_p} para {volume_p} min: mais que 10% numa semana."
+            )
     # 6. longão com no máximo 40% do volume semanal
     for dia in plano.dias:
         corrida = corrida_efetiva(dia.corrida, semana_corrida)

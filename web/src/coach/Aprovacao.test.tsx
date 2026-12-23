@@ -251,6 +251,32 @@ describe("Proposta de plano: casos de borda", () => {
   });
 });
 
+describe("Plano que muda a meta de calorias", () => {
+  it("mostra a meta antes e depois", () => {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_plano",
+          descricao: "Plano",
+          args: {
+            justificativa: "x",
+            mudancas: ["domingo: Descanso → Pedal"],
+            semana: [],
+            divisoes: [],
+            aerobico: [],
+            meta_kcal: { antes: 2096, depois: 2210 },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByRole("region", { name: /proposta de plano/i })).toHaveTextContent(
+      /meta de calorias do dia: 2\.096 → 2\.210 kcal/i,
+    );
+  });
+});
+
 describe("Dieta importada com opções e meta nova", () => {
   it("mostra as opções de cada refeição e a meta que o app vai passar a usar", () => {
     render(

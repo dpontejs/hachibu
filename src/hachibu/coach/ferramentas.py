@@ -31,7 +31,7 @@ from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, PerfilIn, calcular_metas, diagnostico, gasto_diario
-from hachibu.perfil import gravar_perfil, ler_metas
+from hachibu.perfil import gravar_perfil, ler_metas, plano_das_metas
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
 from hachibu.treino import ciclismo as ciclismo_mod
@@ -80,7 +80,7 @@ def ler_perfil(db, user_id: int) -> dict:
 
 
 def ler_diagnostico(db, user_id: int) -> dict:
-    return diagnostico(_perfil(db, user_id)).model_dump()
+    return diagnostico(_perfil(db, user_id), *plano_das_metas(db, user_id)).model_dump()
 
 
 def saldo_do_dia(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
@@ -202,7 +202,7 @@ def validar_ajuste_metas(
             f"{kcal} kcal fica abaixo do piso de segurança ({piso} kcal). Proponha outra meta."
         )
     real = gasto_real.do_usuario(db, user_id, hoje(fuso, agora or datetime.now(UTC)))
-    formula = gasto_diario(perfil)
+    formula = gasto_diario(perfil, *plano_das_metas(db, user_id))
     gasto, qual, diverge = formula, "gasto diário", False
     if real.get("disponivel"):
         # O gasto medido, preso a ±15% da fórmula: registro parcial (o viés mais comum) o subestima, e o lado
@@ -564,7 +564,9 @@ def validar_proposta(
 
     def regras(p: PlanoIn) -> set[str]:
         return {
-            e for s in range(1, 10) for e in validar_plano(p, perfil, anterior=referencia, semana_corrida=s)
+            e
+            for s in range(1, 10)
+            for e in validar_plano(p, perfil, anterior=referencia, semana_corrida=s, anterior_pedal=anterior)
         }
 
     # Estrutura bloqueia sempre: sem o exercício no catálogo, ou com ele duas vezes no dia, o registro das
@@ -606,6 +608,11 @@ def validar_proposta(
     card = {"mudancas": mudancas, "semana": resumo_semana(plano)}
     if avisos:
         card["avisos"] = avisos
+    # Com o plano aprovado, o gasto de treino da meta sai dele: o card mostra se a meta muda.
+    gravada = ler_metas(db, user_id)
+    nova = calcular_metas(perfil, plano, semana_corrida(db, user_id))
+    if gravada and gravada.origem != "profissional" and nova.kcal != gravada.kcal:
+        card["meta_kcal"] = {"antes": gravada.kcal, "depois": nova.kcal}
     if anterior is not None:
         card |= mudancas_por_divisao(anterior, plano)
     return card
@@ -617,7 +624,9 @@ def aplicar_plano(
     # Perfil ou plano podem ter mudado até a aprovação: valida de novo.
     validar_proposta(db, user_id, plano, versao_base, importado)
     notas = ["Importado de um documento trazido pelo aluno."] if importado else None
-    return {"versao": gravar_plano(db, user_id, plano, "coach", notas)}
+    versao = gravar_plano(db, user_id, plano, "coach", notas)
+    metas = gravar_perfil(db, user_id, _perfil(db, user_id))  # o gasto de treino passa a ser o do plano novo
+    return {"versao": versao, "metas": metas.model_dump()}
 
 
 def validar_treino_do_dia(
@@ -1048,8 +1057,9 @@ def validar_perfil_treino(db, user_id: int, mudancas: dict) -> tuple[PerfilIn, l
         raise ErroFerramenta("nada muda no perfil de treino. Confira o que o aluno contou.")
     # A meta gravada, não a fórmula: uma meta ajustada pelo coach é sobrescrita ao aprovar, e o card diz isso.
     gravada = ler_metas(db, user_id)
-    antes = gravada.kcal if gravada else calcular_metas(atual).kcal
-    depois = calcular_metas(novo).kcal
+    plano = plano_das_metas(db, user_id)
+    antes = gravada.kcal if gravada else calcular_metas(atual, *plano).kcal
+    depois = calcular_metas(novo, *plano).kcal
     if antes != depois:
         linhas.append(f"Meta de calorias do dia: {antes:,} → {depois:,} kcal".replace(",", "."))
     return novo, linhas

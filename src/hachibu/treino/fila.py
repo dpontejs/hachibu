@@ -69,6 +69,17 @@ def fila(
             f"tem {treino}. "
             f"Se puder, faça outro treino hoje ou deixe o {treino} mais leve."
         )
+    elif (
+        feito_hoje is None
+        and amanha.pedal
+        and amanha.pedal.tipo in ("intervalado", "longo")
+        and perna_pesada(plano.dias[proximo])
+    ):
+        treino = f"pedal {amanha.pedal.tipo}"
+        alerta = (
+            f"{plano.dias[proximo].nome} hoje é perna pesada, e amanhã ({NOMES_DIA[amanha.dia]}) "
+            f"tem {treino}. Se puder, faça outro treino hoje ou deixe o pedal mais leve."
+        )
     return {
         "proximo": proximo,
         "depois": _depois(dias, [d for d, _ in historico], proximo, proximo if aberta is None else aberta),
