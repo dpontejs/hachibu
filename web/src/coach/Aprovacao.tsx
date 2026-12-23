@@ -259,6 +259,7 @@ export default function Aprovacao({
     : [];
   const metaCardapio = pendente.args.meta as
     { kcal?: number; proteina_g?: number } | undefined;
+  const metaKcal = pendente.args.meta_kcal as { antes: number; depois: number } | undefined;
   const metaNova = pendente.args.meta_nova as
     { kcal: number; proteina_g: number } | null | undefined;
   const mudancas = Array.isArray(pendente.args.mudancas)
@@ -452,6 +453,12 @@ export default function Aprovacao({
         </>
       ) : (
         <p className="aprovacao__descricao">{pendente.descricao}</p>
+      )}
+
+      {plano && metaKcal && (
+        <p className="aprovacao__meta">
+          Meta de calorias do dia: {milhar(metaKcal.antes)} → {milhar(metaKcal.depois)} kcal
+        </p>
       )}
 
       {plano && avisos.length > 0 && (

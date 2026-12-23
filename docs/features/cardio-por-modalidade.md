@@ -1,7 +1,7 @@
 # Cardio por modalidade
 
 - **Data:** 2026-12-22
-- **Status:** entregue (PRs #54, #60–#65; pendente: gasto e teto do pedal pelo plano)
+- **Status:** entregue (PRs #54, #60–#65, #75)
 - **ADRs:** —
 
 ## Objetivo
@@ -75,7 +75,7 @@ class TesteIn(BaseModel):  # src/hachibu/treino/zonas.py
 - Modalidade `ciclismo` (perfil, formulário, `ajustar_perfil_treino`); não conta corridas. Aba Ciclismo.
 - Zonas Z1–Z5 de ciclismo (`GET /api/ciclismo/zonas`, nunca 404): potência por % do FTP (Coggan: até 55, 56–75, 76–90, 91–105, 106–120%), senão FC (Karvonen), sempre esforço. FTP em `testes_ciclismo` (migração 022), pelo teste de 20 min × 0,95 ou informado (`POST /api/ciclismo/testes`). Coach: `registrar_teste_ciclismo`, `ler_zonas_ciclismo`, skill `ciclismo`.
 - `DiaPlano.pedal: PedalPlano` (base | ritmo | intervalado | longo, blocos por tempo, teto 300 min). Pedal de enchimento do Gemini (duração < 10) vira nenhum. `GET /api/plano` traz `zonas_ciclismo` (alvo de cada zona). Regras: pedal conta como treino; um aeróbico por dia (pedal não divide o dia com corrida ou cardio); pedal duro não vai depois de perna pesada; dois treinos duros de cardio (corrida ou pedal) nunca em dias seguidos; base/longo sem Z4–Z5. O pedal feito registra como cardio bicicleta.
-- Pendente: o pedal ainda não entra no gasto das metas de kcal nem tem teto de volume (próxima tarefa: gasto e teto pelo plano aprovado).
+- Gasto e teto (#75): com plano aprovado, o gasto de treino das metas sai dele (musculação pelos minutos do perfil; corrida, pedal, cardio e atividades pela duração e por METs aproximados); sem plano, pelo perfil. A meta do profissional não muda. O card do plano mostra a meta antes e depois. O pedal sobe no máximo 10% sobre o plano ativo, e a fila avisa o pedal duro no dia seguinte a uma perna pesada.
 
 ## Critérios de aceite (entrega 1)
 

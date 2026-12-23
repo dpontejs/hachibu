@@ -17,6 +17,11 @@ FATOR_DIA_A_DIA = {"sentado": 1.4, "em_pe": 1.6, "fisico": 1.8}
 MET_MUSCULACAO = 3.5  # 02054: vários exercícios, 8-15 repetições (o descanso entre séries pesa)
 MET_CORRIDA = {"iniciante": 6.0, "intermediario": 8.5, "avancado": 9.3}  # 12010, 12030, 12050
 MET_CARDIO_LEVE = 4.0  # 01214: bicicleta ergométrica, 50 W, leve
+# Plano aprovado. shortcut: METs aproximados por faixa do Compendium (bicicleta 4,0–11; esportes 3–10), sem
+# o aparelho nem a modalidade exata; refinar se o gasto real (Progresso) divergir muito da fórmula.
+MET_CARDIO = {"leve": MET_CARDIO_LEVE, "moderada": 5.5}
+MET_PEDAL = {"base": 5.5, "longo": 5.5, "ritmo": 7.0, "intervalado": 8.5}
+MET_ATIVIDADE = {"leve": 3.0, "moderada": 5.0, "intensa": 8.0}
 # Sem preferências de corrida, o mesmo padrão do rascunho do plano: 3 corridas de iniciante.
 CORRIDAS_PADRAO = 3
 MINUTOS_CORRIDA_PADRAO = 30
@@ -107,8 +112,10 @@ def corridas_pedidas(p: PerfilIn) -> int:
     return 0 if p.modalidade in ("cardio", "ciclismo") else CORRIDAS_PADRAO
 
 
-def gasto_treinos(p: PerfilIn) -> float:
-    """Gasto médio por dia de musculação, corrida e cardio leve, pelo que o aluno informou no perfil."""
+def gasto_treinos(p: PerfilIn, plano=None, semana_corrida: int = 1) -> float:
+    """Gasto médio por dia com treino: pelo plano aprovado, se houver (`PlanoIn`); senão, pelo perfil."""
+    if plano is not None:
+        return _gasto_do_plano(p, plano, semana_corrida)
     semana = _kcal_por_semana(MET_MUSCULACAO, p.peso_kg, p.dias_semana * p.minutos_sessao)
     corridas = corridas_pedidas(p)
     if corridas:
@@ -120,11 +127,35 @@ def gasto_treinos(p: PerfilIn) -> float:
     return semana / 7
 
 
-def gasto_diario(p: PerfilIn) -> float:
-    return taxa_metabolica_basal(p) * FATOR_DIA_A_DIA[p.atividade_diaria] + gasto_treinos(p)
+def _gasto_do_plano(p: PerfilIn, plano, semana_corrida: int) -> float:
+    """A semana do plano: musculação pelos minutos do perfil, e cada aeróbico e atividade pela duração."""
+    from hachibu.treino.validador import corrida_efetiva  # o treino importa as metas: aqui, sob demanda
+
+    met = MET_CORRIDA[p.nivel_corrida or "iniciante"]
+    semana = 0.0
+    for d in plano.dias:
+        if d.exercicios:
+            semana += _kcal_por_semana(MET_MUSCULACAO, p.peso_kg, p.minutos_sessao)
+        if c := corrida_efetiva(d.corrida, semana_corrida):
+            semana += _kcal_por_semana(met, p.peso_kg, c.duracao_min)
+        if d.pedal:
+            semana += _kcal_por_semana(MET_PEDAL[d.pedal.tipo], p.peso_kg, d.pedal.duracao_min)
+        if d.cardio:
+            semana += _kcal_por_semana(MET_CARDIO[d.cardio.intensidade], p.peso_kg, d.cardio.duracao_min)
+        if d.atividade:
+            semana += _kcal_por_semana(
+                MET_ATIVIDADE[d.atividade.intensidade], p.peso_kg, d.atividade.duracao_min
+            )
+    return semana / 7
 
 
-def calcular_metas(p: PerfilIn) -> Metas:
+def gasto_diario(p: PerfilIn, plano=None, semana_corrida: int = 1) -> float:
+    return taxa_metabolica_basal(p) * FATOR_DIA_A_DIA[p.atividade_diaria] + gasto_treinos(
+        p, plano, semana_corrida
+    )
+
+
+def calcular_metas(p: PerfilIn, plano=None, semana_corrida: int = 1) -> Metas:
     proteina = PROTEINA_G_POR_KG[p.objetivo] * p.peso_kg
     gordura = GORDURA_G_POR_KG * p.peso_kg
     agua = round(AGUA_ML_POR_KG * p.peso_kg)
@@ -137,7 +168,7 @@ def calcular_metas(p: PerfilIn) -> Metas:
             carbo = max((kcal - 4 * proteina - 9 * gordura) / 4, 0)
         origem = "profissional"
     else:
-        kcal = max(gasto_diario(p) * FATOR_OBJETIVO[p.objetivo], PISO_KCAL[p.sexo])
+        kcal = max(gasto_diario(p, plano, semana_corrida) * FATOR_OBJETIVO[p.objetivo], PISO_KCAL[p.sexo])
         carbo = max((kcal - 4 * proteina - 9 * gordura) / 4, 0)
         origem = "formula"
     return Metas(
@@ -150,16 +181,17 @@ def calcular_metas(p: PerfilIn) -> Metas:
     )
 
 
-def diagnostico(p: PerfilIn) -> Diagnostico:
-    metas = calcular_metas(p)
+def diagnostico(p: PerfilIn, plano=None, semana_corrida: int = 1) -> Diagnostico:
+    metas = calcular_metas(p, plano, semana_corrida)
+    gasto = round(gasto_diario(p, plano, semana_corrida))
     rca = round(p.cintura_cm / p.altura_cm, 2) if p.cintura_cm else None
     return Diagnostico(
         tmb=round(taxa_metabolica_basal(p)),
         formula="katch-mcardle" if p.percentual_gordura is not None else "mifflin-st-jeor",
         fator_atividade=FATOR_DIA_A_DIA[p.atividade_diaria],
-        gasto_treinos=round(gasto_treinos(p)),
-        gasto_diario=round(gasto_diario(p)),
-        ajuste_objetivo=metas.kcal - round(gasto_diario(p)),
+        gasto_treinos=round(gasto_treinos(p, plano, semana_corrida)),
+        gasto_diario=gasto,
+        ajuste_objetivo=metas.kcal - gasto,
         relacao_cintura_altura=rca,
         # Cintura/altura >= 0,5 é um marcador conhecido de gordura abdominal.
         alerta_cintura=rca is not None and rca >= 0.5,

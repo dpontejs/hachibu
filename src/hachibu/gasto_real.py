@@ -18,7 +18,7 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje as data_de_hoje
 from hachibu.metas import gasto_diario
-from hachibu.perfil import ler_metas, ler_perfil
+from hachibu.perfil import ler_metas, ler_perfil, plano_das_metas
 from hachibu.peso import inclinacao_por_dia
 
 router = APIRouter(prefix="/api")
@@ -123,7 +123,7 @@ def do_usuario(db, user_id: int, hoje: date) -> dict:
             (user_id, inicio),
         )
     }
-    formula = gasto_diario(perfil)
+    formula = gasto_diario(perfil, *plano_das_metas(db, user_id))
     meta = metas.kcal if metas else formula
     return estimar(pesagens, consumo, hoje, meta, formula) | {"formula_kcal": round(formula)}
 

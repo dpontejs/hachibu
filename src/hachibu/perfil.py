@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.metas import Diagnostico, Metas, PerfilIn, calcular_metas, diagnostico
+from hachibu.treino.repositorio import plano_ativo, semana_corrida
 
 router = APIRouter(prefix="/api")
 
@@ -23,6 +24,21 @@ TREINO = {
 }
 # Perfil gravado antes da migração 011 (sem atividade_diaria) conta como não preenchido.
 COMPLETO = "atividade_diaria IS NOT NULL"
+
+
+def plano_das_metas(db, user_id: int) -> tuple:
+    """O plano aprovado e a semana da corrida: com plano, o gasto de treino das metas sai dele."""
+    ativo = plano_ativo(db, user_id)
+    return (ativo[1], semana_corrida(db, user_id)) if ativo else (None, 1)
+
+
+def recalcular_pela_formula(db, user_id: int) -> Metas | None:
+    """O plano mudou: recalcula a meta que veio da fórmula. A do profissional e a ajustada pelo coach (uma
+    escolha deliberada, com macros próprios) ficam até o aluno ou o coach mudarem."""
+    metas, perfil = ler_metas(db, user_id), ler_perfil(db, user_id)
+    if perfil is None or (metas is not None and metas.origem != "formula"):
+        return metas
+    return gravar_perfil(db, user_id, perfil)
 
 
 def ler_metas(db, user_id: int) -> Metas | None:
@@ -51,7 +67,7 @@ def salvar_perfil(perfil: PerfilIn, user_id: UserId, db: Db) -> dict:
 
 def gravar_perfil(db, user_id: int, perfil: PerfilIn) -> Metas:
     """Grava o perfil e recalcula as metas (a do profissional, se houver, tem prioridade sobre a fórmula)."""
-    metas = calcular_metas(perfil)
+    metas = calcular_metas(perfil, *plano_das_metas(db, user_id))
     colunas = ", ".join(CAMPOS)
     marcadores = ", ".join("?" for _ in CAMPOS)
     atualizar = ", ".join(f"{c} = excluded.{c}" for c in CAMPOS)
@@ -95,4 +111,4 @@ def obter_diagnostico(user_id: UserId, db: Db) -> Diagnostico:
     perfil = ler_perfil(db, user_id)
     if perfil is None:
         raise HTTPException(409, "perfil_incompleto")
-    return diagnostico(perfil)
+    return diagnostico(perfil, *plano_das_metas(db, user_id))
