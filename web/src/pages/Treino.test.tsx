@@ -698,7 +698,7 @@ describe("Treino", () => {
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       expect(await within(hoje).findByText("10 min Z2 · 5 × (4 min Z5 (212–240 W) + 3 min Z1)")).toBeInTheDocument();
       expect(within(hoje).getByText(/intervalado/i)).toBeInTheDocument();
-      await user.click(within(hoje).getByRole("button", { name: /registrar/i }));
+      await user.click(within(hoje).getByRole("button", { name: /^registrar(?! outra)/i }));
       await user.click(within(hoje).getByRole("button", { name: /salvar/i }));
       await waitFor(() => expect(chamadas.some((c) => c.url === "/api/cardios")).toBe(true));
       const corpo = JSON.parse(String(chamadas.find((c) => c.url === "/api/cardios")!.init!.body));
@@ -914,6 +914,42 @@ describe("Treino", () => {
       expect(screen.getByRole("region", { name: /amanhã/i })).toHaveTextContent("Corpo inteiro B");
       await user.click(within(hoje).getByRole("button", { name: /iniciar treino/i }));
       expect(JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({ plano_dia: 0 });
+    });
+
+    it("registra uma atividade fora do plano, sem o coach, e ela aparece no dia", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      let registrada: object | null = null;
+      const chamadas = servidor((u, init) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 0, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json(registrada ? [registrada] : []);
+        if (u === "/api/atividades" && init?.method === "POST")
+          return json(
+            {
+              sessao: (registrada = {
+                id: 30,
+                tipo: "atividade",
+                data: "2026-12-03",
+                nome: "Jiu-jitsu",
+                plano_dia: null,
+                duracao_min: 60,
+                intensidade: "intensa",
+              }),
+            },
+            200,
+          );
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderTreino();
+      const hoje = await screen.findByRole("region", { name: /hoje/i });
+      await user.click(within(hoje).getByRole("button", { name: /registrar outra atividade/i }));
+      await user.type(within(hoje).getByRole("textbox", { name: /qual atividade/i }), "Jiu-jitsu");
+      await user.click(within(hoje).getByRole("radio", { name: /intensa/i }));
+      await user.click(within(hoje).getByRole("button", { name: /salvar/i }));
+      const corpo = JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body));
+      expect(corpo).toMatchObject({ nome: "Jiu-jitsu", duracao_min: 60, intensidade: "intensa" });
+      expect(corpo.plano_dia).toBeUndefined();
+      expect(await screen.findByText(/Jiu-jitsu · 60 min/)).toBeInTheDocument();
     });
 
     it("amanhã mostra a divisão seguinte e a corrida do dia da semana", async () => {

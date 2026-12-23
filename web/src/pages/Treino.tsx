@@ -347,9 +347,10 @@ const INTENSIDADES: [AtividadeDia["intensidade"], string][] = [
   ["intensa", "Intensa"],
 ];
 
-/** Registro da atividade do dia (jiu-jitsu, futebol...): duração e intensidade, as do plano já preenchidas. */
+/** Registro da atividade do dia (jiu-jitsu, futebol...): duração e intensidade, as do plano já preenchidas.
+ * Sem `a`, é uma atividade fora do plano: o aluno diz qual, e ela não fica presa a um dia do plano. */
 function RegistroAtividade(props: {
-  a: AtividadeDia;
+  a?: AtividadeDia;
   dia: number;
   feita: SessaoFeita | undefined;
   aoRegistrar: (s: SessaoFeita) => void;
@@ -357,8 +358,9 @@ function RegistroAtividade(props: {
 }) {
   const { a, dia, feita, aoRegistrar, aoApagar } = props;
   const [aberto, setAberto] = useState(false);
-  const [duracao, setDuracao] = useState(String(a.duracao_min));
-  const [intensidade, setIntensidade] = useState(a.intensidade);
+  const [nome, setNome] = useState(a?.nome ?? "");
+  const [duracao, setDuracao] = useState(String(a?.duracao_min ?? 60));
+  const [intensidade, setIntensidade] = useState<AtividadeDia["intensidade"]>(a?.intensidade ?? "moderada");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -376,22 +378,28 @@ function RegistroAtividade(props: {
       </div>
     );
   if (!aberto)
-    return (
+    return a ? (
       <button type="button" className="botao treino__registrar" onClick={() => setAberto(true)}>
         REGISTRAR {a.nome.toUpperCase()}
       </button>
+    ) : (
+      <button type="button" className="treino__livre" onClick={() => setAberto(true)}>
+        registrar outra atividade
+      </button>
     );
 
-  const minutosOk = numero(duracao) >= 1 && numero(duracao) <= 600;
+  // Os mesmos limites do servidor (AtividadeIn): nome de 2 a 30 letras, de 1 a 300 min.
+  const minutosOk = numero(duracao) >= 1 && numero(duracao) <= 300;
+  const nomeOk = nome.trim().length >= 2;
   async function salvar() {
     setSalvando(true);
     setErro(null);
     try {
       const r = await api.registrarAtividade({
-        nome: a.nome,
+        nome: nome.trim(),
         duracao_min: numero(duracao),
         intensidade,
-        plano_dia: dia,
+        ...(a ? { plano_dia: dia } : {}),
         data: isoLocal(new Date()),
       });
       aoRegistrar(r.sessao);
@@ -410,8 +418,21 @@ function RegistroAtividade(props: {
         void salvar();
       }}
     >
+      {!a && (
+        <label className="campo">
+          <span className="campo__rotulo">Qual atividade</span>
+          <input
+            type="text"
+            maxLength={30}
+            placeholder="Ex.: jiu-jitsu, futebol, natação"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            aria-invalid={!nomeOk}
+          />
+        </label>
+      )}
       <label className="campo campo--num">
-        <span className="campo__rotulo">Minutos de {a.nome.toLowerCase()}</span>
+        <span className="campo__rotulo">Minutos{a ? ` de ${a.nome.toLowerCase()}` : ""}</span>
         <input
           type="text"
           inputMode="decimal"
@@ -429,7 +450,7 @@ function RegistroAtividade(props: {
           >
             <input
               type="radio"
-              name={`intensidade-${dia}`}
+              name={`intensidade-${a ? dia : "livre"}`}
               checked={intensidade === v}
               onChange={() => setIntensidade(v)}
             />
@@ -441,8 +462,8 @@ function RegistroAtividade(props: {
         <button
           type="submit"
           className="botao"
-          disabled={salvando || !minutosOk}
-          aria-label={`Salvar ${a.nome}`}
+          disabled={salvando || !minutosOk || !nomeOk}
+          aria-label={`Salvar ${nome.trim() || "atividade"}`}
         >
           {salvando ? "SALVANDO…" : "SALVAR"}
         </button>
@@ -1002,6 +1023,7 @@ export default function Treino() {
   const naModalidade = aba === "corrida" || aba === "cardio" || aba === "ciclismo";
   const nomeModalidade = modalidade;
   const aerobicoHoje = Boolean(hoje.corrida || hoje.pedal || hoje.cardio || hoje.atividade);
+  const foraDoPlanoHoje = feitas.filter((f) => f.tipo === "atividade" && f.plano_dia == null && f.data === hojeIso);
 
   return (
     <div className="treino">
@@ -1163,6 +1185,15 @@ export default function Treino() {
             fazer também o {plano.dias[fila.proximo].nome}
           </button>
         )}
+        {/* Fora do plano (jiu-jitsu, pelada…): registra pela tela, sem o coach. */}
+        <Registros feitas={foraDoPlanoHoje} aoApagar={(id) => void apagarRegistro(id)} />
+        <RegistroAtividade
+          key={`livre-${foraDoPlanoHoje.length}`}
+          dia={hojeIdx}
+          feita={undefined}
+          aoRegistrar={registrado}
+          aoApagar={(id) => void apagarRegistro(id)}
+        />
       </section>
 
       <section className="treino__amanha" aria-labelledby="treino-amanha">
