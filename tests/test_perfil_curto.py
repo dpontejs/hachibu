@@ -157,3 +157,21 @@ def test_card_mostra_a_meta_de_calorias_que_muda(settings, make_user):
     depois = c.get("/api/perfil").json()["metas"]["kcal"]
     linha = f"Meta de calorias do dia: {antes:,} → {depois:,} kcal".replace(",", ".")
     assert linha in r.pendente.args["mudancas"]
+
+
+def test_meta_do_card_parte_da_meta_gravada_nao_da_formula(settings, make_user):
+    # A meta ajustada pelo coach (só em goals) seria sobrescrita ao aprovar: o card tem de mostrar isso.
+    from hachibu.db import connect
+
+    c = make_user()
+    c.put("/api/perfil", json=CURTO | {"dias_semana": 3})
+    db = connect(settings.db_path)
+    try:
+        db.execute("UPDATE goals SET kcal = 1900, origem = 'coach' WHERE user_id = 1")
+    finally:
+        db.close()
+    modelo = roteiro(
+        chamada("ajustar_perfil_treino", {"corrida_quando": "mesmo_dia", "justificativa": "x"}), "Ok."
+    )
+    r = falar(settings, modelo, "corro depois da musculação")
+    assert any(m.startswith("Meta de calorias do dia: 1.900 →") for m in r.pendente.args["mudancas"])

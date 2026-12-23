@@ -379,7 +379,7 @@ def validar_cardapio(
         card["avisos"] = contrarias + _cardapio.divergencias(db, cardapio)
     if origem == "profissional" and atualiza_meta:
         # A dieta importada vira a meta do app (como se o aluno preenchesse "meta do nutricionista"). Só na
-        # importação, e só com os números da própria dieta: a conta pela TACO pode errar o alimento.
+        # importação: com as kcal declaradas quando a dieta traz, e pela TACO no que faltar.
         nova = _cardapio.media_do_dia(resumo)
         if not META_PROFISSIONAL_KCAL[0] <= nova["kcal"] <= META_PROFISSIONAL_KCAL[1]:
             card["avisos"].append(
@@ -1046,7 +1046,10 @@ def validar_perfil_treino(db, user_id: int, mudancas: dict) -> tuple[PerfilIn, l
     ]
     if not linhas:
         raise ErroFerramenta("nada muda no perfil de treino. Confira o que o aluno contou.")
-    antes, depois = calcular_metas(atual).kcal, calcular_metas(novo).kcal
+    # A meta gravada, não a fórmula: uma meta ajustada pelo coach é sobrescrita ao aprovar, e o card diz isso.
+    gravada = ler_metas(db, user_id)
+    antes = gravada.kcal if gravada else calcular_metas(atual).kcal
+    depois = calcular_metas(novo).kcal
     if antes != depois:
         linhas.append(f"Meta de calorias do dia: {antes:,} → {depois:,} kcal".replace(",", "."))
     return novo, linhas
