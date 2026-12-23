@@ -122,6 +122,20 @@ def _nome_ferramenta(chamada: dict) -> str:
     return chamada["name"]
 
 
+RECUSADO = "recusado pelo aluno, nada mudou. Motivo: "
+SEM_MOTIVO = "sem motivo informado"
+
+
+def _fala_da_decisao(resultado: str) -> str | None:
+    """Resultado de uma ferramenta com card → a decisão do aluno, como fala dele (None se não é decisão)."""
+    if resultado.startswith(RECUSADO):
+        motivo = resultado.removeprefix(RECUSADO).strip()
+        return "Recusei a proposta." if motivo in ("", SEM_MOTIVO) else f"Recusei: {motivo}"
+    if resultado.startswith("aprovado"):  # "aprovado e gravado" ou "aprovado, mas nada foi gravado"
+        return "Aprovei."
+    return None
+
+
 def montar_mensagens(historico: list) -> list[Mensagem]:
     """Conversa para a tela: falas do aluno e do coach, com as ferramentas usadas em cada resposta."""
     mensagens: list[Mensagem] = []
@@ -133,6 +147,10 @@ def montar_mensagens(historico: list) -> list[Mensagem]:
             for marca in MARCAS:
                 texto = texto.replace(marca, "")
             mensagens.append(Mensagem("usuario", texto, foto=anexo))
+            usadas = []
+        elif isinstance(m, ToolMessage) and (fala := _fala_da_decisao(m.text)):
+            # A decisão no card é uma fala do aluno: sem ela, o card some e o motivo não fica em lugar nenhum.
+            mensagens.append(Mensagem("usuario", fala))
             usadas = []
         elif isinstance(m, AIMessage):
             usadas += [_nome_ferramenta(c) for c in m.tool_calls]
