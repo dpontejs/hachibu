@@ -263,6 +263,9 @@ export interface ZonaCorrida {
   fc: string | null;
 }
 
+/** Lembrete de água por atraso, entre `inicio` e `fim` (horas cheias). */
+export type LembreteAgua = { ativo: boolean; inicio: number; fim: number };
+
 export interface SuplementoIn {
   nome: string;
   dose: string;
@@ -884,6 +887,8 @@ export const api = {
       throw e;
     }
   },
+  lembreteAgua: () => request<LembreteAgua>("GET", "/agua/lembrete"),
+  salvarLembreteAgua: (corpo: LembreteAgua) => request<LembreteAgua>("PUT", "/agua/lembrete", corpo),
   suplementos: () => request<Suplemento[]>("GET", "/suplementos"),
   salvarSuplemento: (corpo: SuplementoIn) => request<Suplemento>("POST", "/suplementos", corpo),
   removerSuplemento: (id: number) => request<void>("DELETE", `/suplementos/${id}`),

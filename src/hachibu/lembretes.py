@@ -1,4 +1,4 @@
-"""Lembrete por push no horário de cada dose de suplemento.
+"""Lembretes por push: no horário de cada dose de suplemento e, de hora em hora, da água atrasada.
 
 Um laço dentro do próprio app acorda a cada minuto e lembra as doses cujo horário caiu nos últimos
 JANELA_MIN minutos, ainda não tomadas nem lembradas (in-process scheduler: o app roda num processo só). A
@@ -67,8 +67,62 @@ def lembrar_suplementos(db_path: str, fuso: str, agora: datetime, enviar: Enviar
     return enviados
 
 
+COPO_ML = 250  # folga: um copo atrás do ritmo ainda não é atraso
+
+
+def lembrar_agua(db_path: str, fuso: str, agora: datetime, enviar: Enviar) -> int:
+    """Uma volta do laço: na virada de cada hora da janela, lembra quem está atrás do ritmo da meta de água.
+
+    O esperado cresce em linha reta do início ao fim da janela (às 15h de uma janela 8–22, metade da meta).
+    """
+    local = agora.astimezone(ZoneInfo(fuso))
+    if local.minute > JANELA_MIN:
+        return 0
+    dia, hora = local.date().isoformat(), local.hour
+    db = connect(db_path)
+    enviados = 0
+    try:
+        for r in db.execute(
+            "SELECT l.user_id, l.inicio, l.fim, g.agua_ml FROM lembrete_agua l "
+            "JOIN goals g ON g.user_id = l.user_id WHERE l.ativo = 1 AND l.inicio < ? AND ? <= l.fim",
+            (hora, hora),
+        ):
+            bebido = db.execute(
+                "SELECT COALESCE(SUM(ml), 0) FROM water_logs WHERE user_id = ? AND data = ?",
+                (r["user_id"], dia),
+            ).fetchone()[0]
+            esperado = r["agua_ml"] * (hora - r["inicio"]) / (r["fim"] - r["inicio"])
+            destinos = inscricoes(db, r["user_id"])
+            if bebido >= r["agua_ml"] or bebido >= esperado - COPO_ML or not destinos:
+                continue
+            # Reserva antes de enviar: duas voltas (ou dois processos) nunca mandam o mesmo lembrete.
+            if not db.execute(
+                "INSERT INTO agua_lembrada (user_id, data, hora) VALUES (?, ?, ?) "
+                "ON CONFLICT DO NOTHING RETURNING 1",
+                (r["user_id"], dia, hora),
+            ).fetchone():
+                continue
+            falta = f"{r['agua_ml'] - bebido:,}".replace(",", ".")
+            dados = json.dumps(
+                {
+                    "title": "Hora da água",
+                    "body": f"Faltam {falta} ml para a meta de hoje. Um copo agora?",
+                    "url": "/",
+                    "tag": "agua",
+                },
+                ensure_ascii=False,
+            )
+            for inscricao in destinos:
+                if enviar(inscricao, dados) == "gone":
+                    db.execute("DELETE FROM push_inscricoes WHERE endpoint = ?", (inscricao.endpoint,))
+            enviados += 1
+    finally:
+        db.close()
+    return enviados
+
+
 class LacoDeLembretes:
-    """Acorda no começo de cada minuto e roda `lembrar_suplementos`. `parar()` encerra (fim do app)."""
+    """Acorda no começo de cada minuto e roda os lembretes (suplementos e água). `parar()` encerra."""
 
     def __init__(self, db_path: str, fuso: str, enviar: Enviar):
         self.db_path, self.fuso, self.enviar = db_path, fuso, enviar
@@ -84,8 +138,9 @@ class LacoDeLembretes:
     def _rodar(self) -> None:
         while not self._parar.is_set():
             agora = datetime.now().astimezone()
-            try:
-                lembrar_suplementos(self.db_path, self.fuso, agora, self.enviar)
-            except Exception:
-                log.exception("lembrete de suplementos falhou")
+            for lembrar in (lembrar_suplementos, lembrar_agua):
+                try:
+                    lembrar(self.db_path, self.fuso, agora, self.enviar)
+                except Exception:
+                    log.exception("lembrete falhou: %s", lembrar.__name__)
             self._parar.wait(60 - agora.second + 1)  # acorda logo depois da virada do minuto
