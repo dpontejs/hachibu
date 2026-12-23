@@ -29,4 +29,19 @@ describe("Lembrete de água", () => {
     expect(chamadas.find((c) => c.metodo === "PUT")?.corpo).toEqual({ ativo: true, inicio: 8, fim: 22 });
     expect(screen.getByRole("combobox", { name: /começa às/i })).toBeInTheDocument();
   });
+
+  it("ligado sem a notificação ativa, oferece ativar", async () => {
+    vi.mocked(ativarPush).mockResolvedValueOnce("inativo");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ ativo: true, inicio: 8, fim: 22 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    render(<LembreteAgua />);
+    expect(await screen.findByRole("button", { name: /ativar avisos/i })).toBeInTheDocument();
+  });
 });

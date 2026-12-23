@@ -74,6 +74,20 @@ export default function LembreteAgua() {
           , no máximo um aviso por hora, dizendo quanto falta.
         </p>
       )}
+      {config.ativo && push?.estado === "inativo" && push.chave && (
+        <button
+          type="button"
+          className="botao-fantasma"
+          onClick={() => {
+            const chave = push.chave!;
+            ativarPush(chave)
+              .then((estado) => setPush({ estado, chave }))
+              .catch(() => setErro("Não consegui ligar o aviso agora. Tente de novo."));
+          }}
+        >
+          ATIVAR AVISOS NESTE APARELHO
+        </button>
+      )}
       {config.ativo && push?.estado === "bloqueado" && (
         <p className="mudo memorias__nota">
           As notificações do Hachibu estão bloqueadas. Para receber o lembrete, libere em Ajustes › Notificações.
