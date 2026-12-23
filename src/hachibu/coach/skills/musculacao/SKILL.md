@@ -11,6 +11,15 @@ description: treino de força, volume por grupo muscular, substituição de exer
 - **Proximidade da falha:** a maioria das séries termina com 1 a 3 repetições "na reserva".
 - **Descanso entre séries:** 2 a 3 min nos compostos, 1 a 2 min nos isolados.
 
+## Divisão da semana
+- O que pesa é o volume semanal e treinar cada grupo **2 vezes ou mais por semana**. Com isso igual, as
+  divisões dão resultado parecido: a escolha é do aluno (gosto, logística), nunca imposta.
+- 1 a 3 dias: corpo inteiro. 4 dias: superior/inferior (cada grupo 2x). 5 a 6 dias: superior/inferior
+  repetido ou ABC (A empurrar: peito, ombro, tríceps; B puxar: costas, bíceps; C pernas e core) feito 2x.
+- Com 4 dias ou mais, pergunte qual ele prefere antes de propor. No ABC 2x, as duas passagens podem ter
+  exercícios diferentes para o mesmo grupo (ex.: supino reto no A1, inclinado no A2), se ele quiser variar.
+- ABC monta-se com o catálogo (`buscar_exercicio`), uns 5 a 6 exercícios por dia, compostos primeiro.
+
 ## Plano no Hachibu
 - Os exercícios do plano vêm do catálogo do sistema: ache o id com `buscar_exercicio` (já filtra pelo
   equipamento do aluno). Um exercício que não está no catálogo não pode entrar no plano.
