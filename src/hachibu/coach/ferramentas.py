@@ -31,7 +31,7 @@ from hachibu.diario import (
     apagar_refeicao as _apagar_refeicao,
 )
 from hachibu.metas import PISO_KCAL, Metas, PerfilIn, calcular_metas, diagnostico, gasto_diario
-from hachibu.perfil import gravar_perfil, ler_metas, plano_das_metas
+from hachibu.perfil import gravar_perfil, ler_metas, plano_das_metas, recalcular_pela_formula
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico
 from hachibu.treino import ciclismo as ciclismo_mod
@@ -611,7 +611,7 @@ def validar_proposta(
     # Com o plano aprovado, o gasto de treino da meta sai dele: o card mostra se a meta muda.
     gravada = ler_metas(db, user_id)
     nova = calcular_metas(perfil, plano, semana_corrida(db, user_id))
-    if gravada and gravada.origem != "profissional" and nova.kcal != gravada.kcal:
+    if gravada and gravada.origem == "formula" and nova.kcal != gravada.kcal:
         card["meta_kcal"] = {"antes": gravada.kcal, "depois": nova.kcal}
     if anterior is not None:
         card |= mudancas_por_divisao(anterior, plano)
@@ -625,8 +625,8 @@ def aplicar_plano(
     validar_proposta(db, user_id, plano, versao_base, importado)
     notas = ["Importado de um documento trazido pelo aluno."] if importado else None
     versao = gravar_plano(db, user_id, plano, "coach", notas)
-    metas = gravar_perfil(db, user_id, _perfil(db, user_id))  # o gasto de treino passa a ser o do plano novo
-    return {"versao": versao, "metas": metas.model_dump()}
+    metas = recalcular_pela_formula(db, user_id)  # o gasto de treino passa a ser o do plano novo
+    return {"versao": versao, "metas": metas.model_dump() if metas else None}
 
 
 def validar_treino_do_dia(

@@ -11,7 +11,7 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.memorias import listar as listar_memorias
-from hachibu.perfil import ler_perfil
+from hachibu.perfil import ler_perfil, recalcular_pela_formula
 from hachibu.treino.aerobico import estado_progressao
 from hachibu.treino.ciclismo import alvos_ciclismo
 from hachibu.treino.exercicios import buscar, por_id, substitutos
@@ -94,6 +94,7 @@ def apagar_plano(user_id: UserId, db: Db) -> Response:
     """Recomeçar: o plano ativo sai (a versão fica no histórico) e o próximo nasce de nova conversa."""
     if not desativar_plano(db, user_id):
         raise HTTPException(404, "plano_inexistente")
+    recalcular_pela_formula(db, user_id)  # sem plano, o gasto de treino volta a sair do perfil
     return Response(status_code=204)
 
 

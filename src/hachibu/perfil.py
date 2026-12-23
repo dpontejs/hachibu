@@ -32,6 +32,15 @@ def plano_das_metas(db, user_id: int) -> tuple:
     return (ativo[1], semana_corrida(db, user_id)) if ativo else (None, 1)
 
 
+def recalcular_pela_formula(db, user_id: int) -> Metas | None:
+    """O plano mudou: recalcula a meta que veio da fórmula. A do profissional e a ajustada pelo coach (uma
+    escolha deliberada, com macros próprios) ficam até o aluno ou o coach mudarem."""
+    metas, perfil = ler_metas(db, user_id), ler_perfil(db, user_id)
+    if perfil is None or (metas is not None and metas.origem != "formula"):
+        return metas
+    return gravar_perfil(db, user_id, perfil)
+
+
 def ler_metas(db, user_id: int) -> Metas | None:
     row = db.execute(
         "SELECT kcal, proteina_g, carbo_g, gordura_g, agua_ml, origem FROM goals WHERE user_id = ?",

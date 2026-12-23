@@ -79,3 +79,35 @@ def test_fila_avisa_pedal_duro_amanha_depois_de_perna_pesada():
     p.dias[2].pedal = PedalPlano(**TIRO)
     alerta = fila(p, [], date(2026, 12, 22), 1)["alerta"]  # terça
     assert alerta and "pedal intervalado" in alerta
+
+
+def test_meta_ajustada_pelo_coach_nao_muda_com_o_plano(settings, aluno):
+    aluno.put("/api/perfil", json=_perfil().model_dump())
+    db = connect(settings.db_path)
+    try:
+        db.execute("UPDATE goals SET kcal = 1800, proteina_g = 180, origem = 'coach' WHERE user_id = 1")
+        versao = gravar_plano(db, 1, _plano(), "coach")
+        novo = _plano()
+        novo.dias[6].pedal = _base(90)
+        card = validar_proposta(db, 1, novo, versao)
+        aplicar_plano(db, 1, novo, versao)
+    finally:
+        db.close()
+    metas = aluno.get("/api/hoje").json()["metas"]
+    assert "meta_kcal" not in card and metas["kcal"] == 1800 and metas["proteina_g"] == 180
+
+
+def test_apagar_o_plano_volta_a_meta_para_o_perfil(settings, aluno):
+    aluno.put("/api/perfil", json=_perfil().model_dump())
+    pelo_perfil = aluno.get("/api/hoje").json()["metas"]["kcal"]
+    db = connect(settings.db_path)
+    try:
+        versao = gravar_plano(db, 1, _plano(), "coach")
+        novo = _plano()
+        novo.dias[6].pedal = _base(90)
+        aplicar_plano(db, 1, novo, versao)
+    finally:
+        db.close()
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] != pelo_perfil
+    assert aluno.delete("/api/plano").status_code in (200, 204)
+    assert aluno.get("/api/hoje").json()["metas"]["kcal"] == pelo_perfil
