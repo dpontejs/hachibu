@@ -214,6 +214,11 @@ def test_descanso_invalido(app_push, corpo):
         "https://user:senha@web.push.apple.com/x",
         "https://web.push.apple.com.evil.com/x",
         "https://evilpush.apple.com/x",
+        # O requests termina o host na barra invertida: isto bateria em 127.0.0.1.
+        "https://127.0.0.1\\.push.apple.com/x",
+        "https://mal.com\\@web.push.apple.com/x",
+        "https://web.push.apple.com#@mal.com/x",
+        "https://web.push.apple.com/x\ty",
     ],
 )
 def test_so_servicos_de_push_conhecidos(app_push, endpoint):
@@ -296,3 +301,37 @@ def test_envio_real_cifra_e_assina_com_vapid():
         assert enviar(inscricao, "{}") == "gone"
     finally:
         http.shutdown()
+
+
+def test_envio_nao_segue_redirecionamento():
+    """Seguir levaria o servidor a um endereço que ninguém conferiu."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from hachibu.push import Inscricao, criar_envio, gerar_chaves
+
+    pedidos = []
+
+    class Tratador(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            pedidos.append(self.path)
+            self.send_response(307 if self.path == "/desvia" else 201)
+            self.send_header("Location", "/interno")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    servidor = HTTPServer(("127.0.0.1", 0), Tratador)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        privada, publica = gerar_chaves()
+        enviar = criar_envio(privada, "mailto:teste@example.com")
+        url = f"http://127.0.0.1:{servidor.server_port}"
+        assert enviar(Inscricao(f"{url}/ok", publica, "AAECAwQFBgcICQoLDA0ODw"), "{}") == "ok"
+        assert enviar(Inscricao(f"{url}/desvia", publica, "AAECAwQFBgcICQoLDA0ODw"), "{}") == "erro"
+        assert pedidos == ["/ok", "/desvia"]
+    finally:
+        servidor.shutdown()
+        servidor.server_close()

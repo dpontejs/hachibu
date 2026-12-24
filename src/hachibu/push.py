@@ -15,14 +15,15 @@ Envio igual ao do projeto today: pywebpush com VAPID (RFC 8292). `enviar(inscric
 import base64
 import json
 import logging
+import re
 import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import urlsplit
 
+import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
@@ -62,6 +63,13 @@ def gerar_chaves() -> tuple[str, str]:
     return _b64url(privada), _b64url(publica)
 
 
+class _SemRedirecionar(requests.Session):
+    """Serviço de push não redireciona; seguir levaria o servidor a um endereço que ninguém conferiu."""
+
+    def post(self, *args, **kwargs):
+        return super().post(*args, **kwargs | {"allow_redirects": False})
+
+
 def criar_envio(chave_privada: str, assunto: str) -> Enviar:
     from py_vapid import Vapid02  # "vapid t=…, k=…" (RFC 8292), o formato que o serviço da Apple espera
     from pywebpush import WebPushException, webpush
@@ -81,6 +89,7 @@ def criar_envio(chave_privada: str, assunto: str) -> Enviar:
                 ttl=60,  # aviso de descanso que chega um minuto depois já não serve
                 headers={"Urgency": "high"},  # sem isso a Apple pode atrasar ou agrupar (modo de economia)
                 timeout=10,
+                requests_session=_SemRedirecionar(),
             )
         except WebPushException as e:
             codigo = e.response.status_code if e.response is not None else None
@@ -162,15 +171,17 @@ class Chaves(BaseModel):
 
 
 # O servidor faz POST no endpoint da inscrição: só os serviços de push dos navegadores, nunca um endereço
-# qualquer (seria um jeito de um usuário fazer o servidor bater na rede interna).
-SERVICOS_PUSH = ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com")
+# qualquer (seria um jeito de um usuário fazer o servidor bater na rede interna). A conferência é no texto
+# inteiro, e não com urlsplit: ele e o requests discordam sobre onde o host termina quando há barra invertida.
+ENDPOINT = re.compile(
+    r"https://([a-z0-9-]+\.)*"
+    r"(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)"
+    r"(:443)?/[A-Za-z0-9._~:/?&=%+@!$'()*,;-]*"
+)
 
 
 def _endpoint_de_push(url: str) -> str:
-    partes = urlsplit(url)
-    host = partes.hostname or ""
-    conhecido = any(host == s or host.endswith("." + s) for s in SERVICOS_PUSH)
-    if partes.scheme != "https" or partes.username or partes.port not in (None, 443) or not conhecido:
+    if not ENDPOINT.fullmatch(url):
         raise ValueError("endpoint fora dos serviços de push conhecidos")
     return url
 
