@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { api, ApiError, mensagemDeErro, type Alimento } from "../api";
 import { abrirCoachPorFoto } from "../coach/abrir";
 import { gramasValidas, horaEmBrasilia } from "../formato";
+import MeusAlimentos, { FormAlimento } from "../components/MeusAlimentos";
 import { Icone } from "../ui";
 import Cardapio from "./Cardapio";
 import Compras from "./Compras";
@@ -48,6 +49,8 @@ function Diario() {
   const [nome, setNome] = useState(() => nomePorHora(horaEmBrasilia()));
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [cadastrando, setCadastrando] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const consulta = termo.trim();
 
@@ -81,7 +84,7 @@ function Diario() {
     setErro(null);
     setPrato((p) => {
       if (p.some((i) => i.alimento.id === a.id) || p.length >= MAX_ITENS) return p;
-      return [...p, { alimento: a, gramas: GRAMAS_PADRAO }];
+      return [...p, { alimento: a, gramas: a.porcao_g ? String(a.porcao_g) : GRAMAS_PADRAO }];
     });
     // Limpa a busca para o prato aparecer logo abaixo, e volta o foco para buscar o próximo.
     setTermo("");
@@ -150,7 +153,8 @@ function Diario() {
           </button>
         </div>
         <p className="mudo comida__intro">
-          Busque na TACO, a tabela brasileira de alimentos. Você escolhe as gramas; as calorias saem da tabela.
+          Busque na TACO, a tabela brasileira de alimentos, e nos seus produtos. Você escolhe as gramas; as calorias
+          saem da tabela.
         </p>
       </header>
 
@@ -211,6 +215,30 @@ function Diario() {
             ))}
           </ul>
         )}
+        {cadastrando ? (
+          <FormAlimento
+            aoCancelar={() => setCadastrando(false)}
+            aoSalvar={(a, avisos) => {
+              setCadastrando(false);
+              setAviso([`${a.nome} salvo em Meus alimentos.`, ...avisos.map((x) => `Confira: ${x}.`)].join(" "));
+              // O cadastro fala por porção; o prato, por 100 g.
+              const por100 = (v: number) => (v * 100) / a.porcao_g;
+              adicionar({
+                ...a,
+                categoria: "Meus alimentos",
+                kcal: por100(a.kcal),
+                proteina_g: por100(a.proteina_g),
+                carbo_g: por100(a.carbo_g),
+                gordura_g: por100(a.gordura_g),
+              });
+            }}
+          />
+        ) : (
+          <button type="button" className="adicionar__abrir" onClick={() => setCadastrando(true)}>
+            Não achou o produto? Cadastrar pelo rótulo
+          </button>
+        )}
+        {aviso && <p role="status">{aviso}</p>}
       </section>
 
       <form className="prato" onSubmit={salvar} aria-labelledby="prato-titulo">
@@ -307,15 +335,17 @@ function Diario() {
 }
 
 const ABAS = [
-  { id: "diario", rotulo: "DIÁRIO" },
   { id: "cardapio", rotulo: "CARDÁPIO" },
   { id: "compras", rotulo: "COMPRAS" },
+  { id: "alimentos", rotulo: "ALIMENTOS" },
 ] as const;
-type Aba = (typeof ABAS)[number]["id"];
+/** Registrar uma refeição é uma ação, não uma aba: abre pelo botão daqui ou do Hoje (?aba=diario). */
+const PAINEIS = [...ABAS.map((a) => a.id), "diario"] as const;
+type Painel = (typeof PAINEIS)[number];
 
 /**
- * Tela Comida: registrar o que comeu (Diário), o cardápio da semana e a lista de compras. A aba fica na URL
- * (?aba=cardapio, ?aba=compras). Os
+ * Tela Comida: o cardápio da semana, a lista de compras, os produtos do aluno e o registro do que comeu fora do
+ * cardápio. O painel fica na URL (?aba=compras, ?aba=alimentos, ?aba=diario). Os
  * painéis já abertos ficam montados (o inativo escondido): ir ao Cardápio conferir não apaga o prato em montagem.
  */
 export default function Comida() {
@@ -323,15 +353,15 @@ export default function Comida() {
   const base = useId();
   const abas = useRef<(HTMLButtonElement | null)[]>([]);
   const pedida = busca.get("aba");
-  const aba: Aba = ABAS.find((a) => a.id === pedida)?.id ?? "diario";
-  // Um painel só monta na primeira visita (o Cardápio não busca nada para quem só registra refeições).
+  const aba: Painel = PAINEIS.find((p) => p === pedida) ?? "cardapio";
+  // Um painel só monta na primeira visita (as Compras não buscam nada para quem só olha o Cardápio).
   const [visitadas, setVisitadas] = useState(() => new Set<string>([aba]));
   if (!visitadas.has(aba)) setVisitadas(new Set(visitadas).add(aba));
-  const escolher = (id: Aba) =>
-    setBusca(id === "diario" ? {} : { aba: id }, { replace: true });
+  const escolher = (id: Painel) =>
+    setBusca(id === "cardapio" ? {} : { aba: id }, { replace: true });
 
   function teclado(ev: KeyboardEvent<HTMLDivElement>) {
-    const atual = ABAS.findIndex((a) => a.id === aba);
+    const atual = Math.max(0, ABAS.findIndex((a) => a.id === aba));
     const destino =
       ev.key === "ArrowRight" ? (atual + 1) % ABAS.length
       : ev.key === "ArrowLeft" ? (atual - 1 + ABAS.length) % ABAS.length
@@ -346,7 +376,14 @@ export default function Comida() {
 
   return (
     <div className="comida">
-      <div className="rotulo px">COMIDA</div>
+      <div className="comida__cabeca">
+        <div className="rotulo px">COMIDA</div>
+        {aba !== "diario" && (
+          <button type="button" className="botao-foto" onClick={() => escolher("diario")}>
+            <span className="px">+ REGISTRAR</span>
+          </button>
+        )}
+      </div>
       <div className="abas" role="tablist" aria-label="Comida" onKeyDown={teclado}>
         {ABAS.map((a, i) => (
           <button
@@ -359,7 +396,7 @@ export default function Comida() {
             id={`${base}-${a.id}`}
             aria-selected={aba === a.id}
             aria-controls={`${base}-painel-${a.id}`}
-            tabIndex={aba === a.id ? 0 : -1}
+            tabIndex={aba === a.id || (aba === "diario" && i === 0) ? 0 : -1}
             className={`abas__aba px${aba === a.id ? " abas__aba--on" : ""}`}
             onClick={() => escolher(a.id)}
           >
@@ -367,19 +404,22 @@ export default function Comida() {
           </button>
         ))}
       </div>
-      {ABAS.map((a) => (
+      {PAINEIS.map((p) => (
         <div
-          key={a.id}
-          role="tabpanel"
-          id={`${base}-painel-${a.id}`}
-          aria-labelledby={`${base}-${a.id}`}
-          hidden={aba !== a.id}
+          key={p}
+          role={p === "diario" ? "region" : "tabpanel"}
+          id={`${base}-painel-${p}`}
+          aria-labelledby={p === "diario" ? undefined : `${base}-${p}`}
+          aria-label={p === "diario" ? "Registrar refeição" : undefined}
+          hidden={aba !== p}
         >
-          {visitadas.has(a.id) &&
-            (a.id === "cardapio" ? (
+          {visitadas.has(p) &&
+            (p === "cardapio" ? (
               <Cardapio />
-            ) : a.id === "compras" ? (
+            ) : p === "compras" ? (
               <Compras aoVerCardapio={() => escolher("cardapio")} />
+            ) : p === "alimentos" ? (
+              <MeusAlimentos visivel={aba === "alimentos"} />
             ) : (
               <Diario />
             ))}

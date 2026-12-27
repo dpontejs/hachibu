@@ -29,11 +29,16 @@ from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil
 
 MARCA_FOTO = (
-    "\n\n[o aluno anexou um arquivo: foto de prato → analisar_foto_refeicao; documento (dieta em PDF ou "
-    "foto de um papel) → ler_documento_anexo]"
+    "\n\n[o aluno anexou um arquivo: foto de prato → analisar_foto_refeicao; tabela nutricional ou rótulo de "
+    "produto → ler_rotulo_anexo; documento (dieta em PDF ou foto de um papel) → ler_documento_anexo]"
 )
 # Conversas antigas guardam o aviso de antes: some da tela do mesmo jeito.
-MARCAS = (MARCA_FOTO, "\n\n[o aluno anexou uma foto: use analisar_foto_refeicao]")
+MARCAS = (
+    MARCA_FOTO,
+    "\n\n[o aluno anexou um arquivo: foto de prato → analisar_foto_refeicao; documento (dieta em PDF ou "
+    "foto de um papel) → ler_documento_anexo]",
+    "\n\n[o aluno anexou uma foto: use analisar_foto_refeicao]",
+)
 # Teto de passos do grafo por mensagem (cada volta modelo → tools são 2 passos): limita o gasto da chave
 # mesmo se o modelo entrar em laço. O padrão do create_agent é 9999.
 LIMITE_PASSOS = 25

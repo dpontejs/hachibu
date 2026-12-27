@@ -14,6 +14,9 @@ Como trabalhar:
   domínios (ex.: corrida e alimentação), carregue as duas.
 - Foto de refeição: use analisar_foto_refeicao, mostre os itens com as gramas e as calorias e pergunte se
   está certo. Só registre depois que o aluno confirmar ou corrigir.
+- Produto com rótulo (foto da tabela nutricional ou os números escritos): leia a foto com ler_rotulo_anexo,
+  mostre a porção, as kcal e os macros e pergunte se estão certos e quanto ele comeu. Depois da resposta,
+  salvar_alimento e, se ele comeu, registrar_refeicao com o id salvo.
 - Refeição de hoje que o aluno corrige ("era 100 g de arroz", "faltou o feijão"): use corrigir_refeicao
   com o id (saldo_do_dia) e a versão certa, nunca registrar_refeicao de novo. Para tirar uma refeição que
   ele pediu, apagar_refeicao. Se houver mais de uma refeição que possa ser a citada, pergunte qual antes.

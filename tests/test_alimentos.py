@@ -57,7 +57,8 @@ def test_busca_arroz_integral_cozido_primeiro(make_user):
     r = make_user().get("/api/alimentos", params={"q": "arroz integral cozido"})
     assert r.status_code == 200
     assert r.json()[0]["id"] == 1
-    assert set(r.json()[0]) == {"id", "nome", "categoria", "kcal", "proteina_g", "carbo_g", "gordura_g"}
+    campos = {"id", "nome", "categoria", "kcal", "proteina_g", "carbo_g", "gordura_g", "porcao_g"}
+    assert set(r.json()[0]) == campos and r.json()[0]["porcao_g"] is None
 
 
 def test_busca_ignora_acento_e_ordem(make_user):

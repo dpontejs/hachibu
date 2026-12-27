@@ -757,6 +757,34 @@ input[type="number"] {
   border-radius: var(--raio);
   padding: 14px;
 }
+.botao--link {
+  text-align: center;
+  text-decoration: none;
+}
+.meus-alimentos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meus-alimentos li {
+  background: var(--card);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 12px;
+}
+.meus-alimentos .vt {
+  font-size: 18px;
+}
+.meus-alimentos__acoes {
+  display: flex;
+  gap: 20px;
+}
+.meus-alimentos__acoes button {
+  min-height: 48px;
+}
 .adicionar__grade {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

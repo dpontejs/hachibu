@@ -7,6 +7,7 @@ import re
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from hachibu.alimentos import VISIVEL
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import (
@@ -72,10 +73,12 @@ def _dict(row, db) -> dict:
     }
 
 
-def _conferir_alimento(db, dados: SuplementoIn) -> None:
+def _conferir_alimento(db, user_id: int, dados: SuplementoIn) -> None:
     if (
         dados.alimento_id is not None
-        and not db.execute("SELECT 1 FROM foods WHERE id = ?", (dados.alimento_id,)).fetchone()
+        and not db.execute(
+            f"SELECT 1 FROM foods WHERE id = ? AND {VISIVEL}", (dados.alimento_id, user_id)
+        ).fetchone()
     ):
         raise ErroSuplemento(422, "alimento_inexistente")
 
@@ -89,7 +92,7 @@ def listar(db, user_id: int) -> list[dict]:
 
 def salvar(db, user_id: int, dados: SuplementoIn, criado_em: str, id_: int | None = None) -> dict:
     """Cadastra (sem `id_`) ou edita um suplemento do aluno."""
-    _conferir_alimento(db, dados)
+    _conferir_alimento(db, user_id, dados)
     valores = (dados.nome, dados.dose, json.dumps(dados.horarios), dados.alimento_id, dados.gramas)
     if id_ is None:
         cur = db.execute(
@@ -182,7 +185,7 @@ def marcar_tomado(db, user_id: int, id_: int, horario: str, dia: str, criado_em:
     meal_id = None
     if row["alimento_id"] is not None:
         try:
-            itens = itens_da_taco(db, [(row["alimento_id"], row["gramas"])])
+            itens = itens_da_taco(db, user_id, [(row["alimento_id"], row["gramas"])])
             totais = {m: sum(i[m] for i in itens) for m in MACROS}
             meal_id = gravar_refeicao(
                 db, user_id, dia, criado_em, f"{row['nome']} (suplemento)", itens, totais, "taco"

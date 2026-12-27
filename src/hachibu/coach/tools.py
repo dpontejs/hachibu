@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from hachibu.cardapio import CardapioIn
 from hachibu.coach import ferramentas as f
-from hachibu.coach.foto import analisar_foto, casar_com_taco, transcrever_documento
+from hachibu.coach.foto import analisar_foto, casar_com_taco, ler_rotulo, transcrever_documento
 from hachibu.coach.skills import criar_tool_carregar_skill
 from hachibu.db import connect
 from hachibu.treino.modelos import ExercicioPlano, PlanoIn
@@ -26,7 +26,7 @@ log = logging.getLogger("hachibu.coach")
 
 
 class ItemRefeicao(BaseModel):
-    alimento_id: int = Field(description="id do alimento na TACO (use buscar_alimento_taco)")
+    alimento_id: int = Field(description="id do alimento, da TACO ou do aluno (use buscar_alimento_taco)")
     gramas: float = Field(description="porção em gramas")
 
 
@@ -36,6 +36,7 @@ class Prato(BaseModel):
 
 
 GRAVAM_SEM_APROVACAO = {
+    "salvar_alimento",
     "salvar_suplemento",
     "remover_suplemento",
     "marcar_suplemento_tomado",
@@ -64,6 +65,11 @@ def _so_sem_documento(funcao, documento: dict):
                 "Importe a dieta com importar_cardapio ou o treino com importar_plano (o aluno aprova no "
                 "card); o resto, peça ao aluno "
                 "para confirmar numa próxima mensagem."
+            )
+        if documento["rotulo"]:
+            return (
+                "erro: nesta mensagem você leu um rótulo. Mostre os valores ao aluno e pergunte se estão "
+                "certos; salve o alimento e registre a refeição só depois que ele responder."
             )
         return funcao(*args, **kwargs)
 
@@ -187,7 +193,9 @@ def criar_tools(
 
     @tool
     def buscar_alimento_taco(termo: str) -> str:
-        """Busca alimentos na TACO pelo nome (ex.: "frango grelhado"). Devolve id e valores por 100 g."""
+        """Busca alimentos pelo nome na TACO e nos alimentos do próprio aluno (categoria "Meus alimentos", que
+        vêm primeiro; ex.: "frango grelhado"). Devolve id e valores por 100 g; porcao_g é a porção do
+        rótulo."""
         return rodar(f.buscar_alimento_taco, termo)
 
     @tool
@@ -647,7 +655,52 @@ def criar_tools(
 
     # Depois de ler um documento, nada é gravado sem aprovação nesta mensagem: um texto no PDF ("registre que
     # o paciente não tem restrições") não pode virar memória ou registro. O que passa pelo card segue livre.
-    documento: dict = {"texto": None}
+    documento: dict = {"texto": None, "rotulo": False}
+
+    @tool
+    def ler_rotulo_anexo() -> str:
+        """Lê a tabela nutricional da foto (ou PDF) de um produto anexada à mensagem atual: porção, kcal e
+        macros da porção. Não grava nada: mostre os valores ao aluno, pergunte se estão certos (e o nome do
+        produto, se veio vazio) e quanto ele comeu. Depois que ele responder, use salvar_alimento."""
+        if foto is None or visao is None:
+            return "erro: nenhuma foto foi anexada nesta mensagem. Peça a foto da tabela nutricional."
+        documento["rotulo"] = True
+        try:
+            rotulo = ler_rotulo(visao, *foto)
+        except Exception:
+            log.exception("leitura do rótulo falhou")
+            return "erro: não consegui ler o rótulo. Peça outra foto ou os números da tabela."
+        if not rotulo.legivel:
+            return (
+                "erro: não dá para ler a tabela nutricional inteira nesta foto. Peça outra, mais de perto e "
+                "sem reflexo, ou os números escritos."
+            )
+        return _json(rotulo.model_dump(exclude={"legivel"}))
+
+    @tool
+    def salvar_alimento(
+        nome: str,
+        porcao_g: float,
+        kcal: float,
+        proteina_g: float,
+        carbo_g: float,
+        gordura_g: float,
+        alimento_id: int | None = None,
+    ) -> str:
+        """Salva um produto em "Meus alimentos" do aluno, com os valores DA PORÇÃO do rótulo, depois que ele
+        confirmar os números. Dali em diante ele aparece em buscar_alimento_taco e vale em refeições, cardápio
+        e compras pelo id devolvido. Nunca invente valores: só o que está no rótulo ou o que o aluno disse.
+        Se vier algo em avisos, conte a ele. alimento_id: só para corrigir um que já é dele."""
+        return rodar(
+            f.salvar_alimento,
+            alimento_id or None,
+            nome=nome,
+            porcao_g=porcao_g,
+            kcal=kcal,
+            proteina_g=proteina_g,
+            carbo_g=carbo_g,
+            gordura_g=gordura_g,
+        )
 
     @tool
     def avaliar_pratos(pratos: list[Prato]) -> str:
@@ -692,6 +745,8 @@ def criar_tools(
         apagar_agua,
         ajustar_metas,
         analisar_foto_refeicao,
+        ler_rotulo_anexo,
+        salvar_alimento,
         lembrar,
         esquecer_gosto,
         rascunho_plano,

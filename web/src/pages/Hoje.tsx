@@ -344,6 +344,9 @@ export default function Hoje() {
         )}
       </section>
 
+      <Link to="/comida?aba=diario" className="botao botao--link">
+        Registrar refeição
+      </Link>
       <AdicionarManual aoSalvar={carregar} />
     </div>
   );
@@ -457,7 +460,7 @@ function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
   if (!aberto) {
     return (
       <button type="button" className="adicionar__abrir" onClick={() => setAberto(true)}>
-        <span className="px">+</span> adicionar manual
+        <span className="px">+</span> só as calorias, sem buscar alimento
       </button>
     );
   }

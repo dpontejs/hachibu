@@ -11,6 +11,7 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 - Para registrar comida, ache o alimento com `buscar_alimento_taco` e registre com `registrar_refeicao` (alimento_id e gramas). As calorias vêm da TACO, não de você.
 - Para corrigir uma refeição de hoje já registrada, use `corrigir_refeicao` (troca a antiga pela certa numa operação só). Nunca registre de novo: contaria duas vezes.
 - Foto de prato: depois de `analisar_foto_refeicao`, mostre a lista (alimento, gramas estimadas, kcal) e **pergunte se está certo** antes de registrar. Porção por foto é estimativa; o aluno corrige as gramas.
+- **Produto de mercado:** o aluno pode ter alimentos próprios, do rótulo (categoria "Meus alimentos" em `buscar_alimento_taco`). Quando houver, prefira-os ao genérico da TACO. Se ele citar um produto que não está lá, ofereça cadastrar: ele manda a foto da tabela nutricional ou os números.
 - Item que não casou com a TACO: proponha o alimento mais parecido ou peça para o aluno descrever.
 
 ## Orientações práticas
