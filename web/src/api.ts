@@ -873,6 +873,9 @@ export const api = {
     request<SessaoTreino>("POST", `/sessoes/${id}/exercicios`, { exercicio_id: exercicioId }),
   trocarExercicio: (id: number, ordem: number, exercicioId: string) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/exercicios/${ordem}`, { exercicio_id: exercicioId }),
+  /** Descanso do exercício só nesta sessão (o plano não muda). */
+  mudarDescanso: (id: number, ordem: number, descanso_s: number) =>
+    request<SessaoTreino>("PATCH", `/sessoes/${id}/exercicios/${ordem}`, { descanso_s }),
   /** Sessão aberta pelo coach: o relógio passa a contar agora (se ainda não há série marcada). */
   comecarSessao: (id: number) => request<SessaoTreino>("POST", `/sessoes/${id}/comecar`),
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),

@@ -1,22 +1,42 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import {
   api,
   mensagemDeErro,
   type ExercicioSessao,
   type ResumoSessao,
   type SessaoTreino as Sessao,
-  type UltimaVez,
 } from "../api";
 import { bipe, destravarSom, useTelaAcesa } from "../aviso";
 import { ativarPush, estadoPush, type EstadoPush } from "../push";
+import { RASCUNHO, abrirRascunho, limparRascunhos } from "../sessaoAberta";
 
-/** O que vem depois da série marcada, para o aviso: a próxima série do mesmo exercício ou o próximo exercício. */
-export function proximaSerie(exercicios: ExercicioSessao[], marcado: ExercicioSessao): string {
-  const feitas = marcado.feitas.length + 1;
-  if (feitas < marcado.series_planejadas) return `${marcado.nome} · série ${feitas + 1} de ${marcado.series_planejadas}`;
-  const proximo = exercicios.find((x) => x.ordem !== marcado.ordem && x.feitas.length < x.series_planejadas);
-  return proximo ? `Próximo: ${proximo.nome}` : "Última série feita. Hora de finalizar?";
+const DESCANSO_MIN = 15;
+const DESCANSO_MAX = 600;
+/** Teto do aviso por push no servidor: o descanso em andamento não passa dele. */
+const DESCANSO_ATUAL_MAX = 900;
+
+/** A primeira série planejada sem ✓ do exercício, ou -1. */
+function primeiraLivre(e: ExercicioSessao): number {
+  for (let ordem = 0; ordem < e.series_planejadas; ordem++)
+    if (!e.feitas.some((f) => f.ordem === ordem)) return ordem;
+  return -1;
+}
+
+/** A próxima série: do exercício marcado por último (`atual`), senão de um já começado, senão o primeiro que falta. */
+function proximaSerie(exercicios: ExercicioSessao[], atual: number | null): { e: ExercicioSessao; ordem: number } | null {
+  const faltam = exercicios.filter((e) => primeiraLivre(e) >= 0);
+  const e = faltam.find((x) => x.ordem === atual) ?? faltam.find((x) => x.feitas.length > 0) ?? faltam[0];
+  return e ? { e, ordem: primeiraLivre(e) } : null;
+}
+
+/** O que vem a seguir, para a barra e para a notificação de fim do descanso. */
+function textoProxima(exercicios: ExercicioSessao[], atual: number | null): string {
+  if (!exercicios.length) return "Acrescente um exercício para começar.";
+  const p = proximaSerie(exercicios, atual);
+  if (!p) return "Última série feita. Hora de finalizar?";
+  if (atual !== null && p.e.ordem !== atual) return `Próximo: ${p.e.nome}`;
+  return `${p.e.nome} · série ${p.ordem + 1} de ${p.e.series_planejadas}`;
 }
 
 /** Carga digitada: vazio = peso do corpo (null); "32,5" ou "32.5" = 32.5; qualquer outra coisa = inválida. */
@@ -26,13 +46,8 @@ export function lerCarga(texto: string): number | null | undefined {
   return /^\d{1,4}(\.\d{1,2})?$/.test(t) ? Number(t) : undefined;
 }
 
-const kg = (v: number | null) => (v === null ? "corpo" : `${String(v).replace(".", ",")} kg`);
+const kg = (v: number | null) => (v === null ? "corpo" : String(v).replace(".", ","));
 const relogio = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
-
-function textoUltima(u: UltimaVez): string {
-  const series = u.series.map((s) => `${kg(s.carga_kg)} × ${s.reps}`).join(", ");
-  return `Última vez: ${series}` + (u.local ? ` · ${u.local}` : "");
-}
 
 /** Valores iniciais de uma linha: o que já foi feito, senão a última vez, senão vazio. */
 function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: string } {
@@ -43,9 +58,6 @@ function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: stri
   if (anterior) return { carga: texto(anterior.carga_kg), reps: String(anterior.reps) };
   return { carga: "", reps: String(e.reps_min) };
 }
-
-/** Rascunho da sessão no aparelho: o que ainda não tem ✓ sobrevive a sair da tela ou ao iPhone descartar o app. */
-const RASCUNHO = "hachibu:sessao:";
 
 function useRascunho<T>(chave: string, inicial: T) {
   const [valor, setValor] = useState<T>(() => {
@@ -64,18 +76,6 @@ function useRascunho<T>(chave: string, inicial: T) {
     }
   }, [chave, valor]);
   return [valor, setValor] as const;
-}
-
-/** Apaga os rascunhos de sessões, menos os da sessão `manter`. */
-function limparRascunhos(manter?: number) {
-  const fica = manter === undefined ? null : `${RASCUNHO}${manter}:`;
-  try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith(RASCUNHO) && !(fica && k.startsWith(fica)))
-      .forEach((k) => localStorage.removeItem(k));
-  } catch {
-    // sem acesso ao armazenamento: nada a limpar
-  }
 }
 
 type Substituto = { id: string; nome: string; tipo: "movimento" | "musculo" };
@@ -197,17 +197,69 @@ function Buscar({
   );
 }
 
+/** Descanso do exercício: o botão mostra os segundos e abre o ajuste de 5 em 5. */
+function DescansoPadrao({ segundos, onMudar }: { segundos: number; onMudar: (s: number) => Promise<boolean> }) {
+  const [aberto, setAberto] = useState(false);
+  const [valor, setValor] = useState(segundos);
+  const mudar = useRef(onMudar);
+  mudar.current = onMudar;
+  // Espera os toques pararem: vários "+5" viram um salvamento só.
+  useEffect(() => {
+    if (valor === segundos) return;
+    const t = window.setTimeout(() => {
+      void mudar.current(valor).then((ok) => {
+        if (!ok) setValor(segundos);
+      });
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [valor, segundos]);
+  const somar = (n: number) => setValor((v) => Math.min(DESCANSO_MAX, Math.max(DESCANSO_MIN, v + n)));
+  return (
+    <>
+      <button
+        type="button"
+        className="sessao__padrao"
+        aria-expanded={aberto}
+        aria-label={`Descanso: ${valor} s. Mudar`}
+        onClick={() => setAberto((a) => !a)}
+      >
+        descanso {valor} s
+      </button>
+      {aberto && (
+        <div className="sessao__ajuste-padrao" role="group" aria-label="Descanso deste exercício">
+          <button type="button" aria-label="Menos 5 segundos" onClick={() => somar(-5)}>
+            −5 s
+          </button>
+          {[60, 90, 120].map((s) => (
+            <button key={s} type="button" aria-pressed={valor === s} onClick={() => setValor(s)}>
+              {s} s
+            </button>
+          ))}
+          <button type="button" aria-label="Mais 5 segundos" onClick={() => somar(5)}>
+            +5 s
+          </button>
+          <p className="mudo">Vale só para o treino de hoje.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Exercicio({
   e,
+  vez,
   rascunho,
   ocupado,
   somenteLeitura,
   onMarcar,
   onDesmarcar,
   onTrocar,
+  onDescanso,
   naSessao,
 }: {
   e: ExercicioSessao;
+  /** A série que vem agora, se for deste exercício. */
+  vez: number | null;
   /** Chave do rascunho deste exercício no aparelho. */
   rascunho: string;
   naSessao: string[];
@@ -216,15 +268,33 @@ function Exercicio({
   onMarcar: (ordem: number, carga: number | null, reps: number) => void;
   onDesmarcar: (ordem: number) => void;
   onTrocar: (exercicioId: string) => void;
+  onDescanso: (segundos: number) => Promise<boolean>;
 }) {
   const feitasMax = e.feitas.reduce((m, f) => Math.max(m, f.ordem + 1), 0);
   const [extras, setExtras] = useRascunho(`${rascunho}:extras`, 0);
   const linhas = Math.max(e.series_planejadas + extras, feitasMax);
-  const [valores, setValores] = useRascunho<Record<number, { carga: string; reps: string }>>(`${rascunho}:valores`, {});
+  const [valores, setValores] = useRascunho<Record<number, { carga: string; reps: string; editada?: boolean }>>(
+    `${rascunho}:valores`,
+    {},
+  );
   const [trocando, setTrocando] = useState(false);
   const valor = (ordem: number) => valores[ordem] ?? inicial(e, ordem);
-  const mudar = (ordem: number, campo: "carga" | "reps", v: string) =>
-    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), [campo]: v } }));
+  const feita = (ordem: number) => e.feitas.some((f) => f.ordem === ordem);
+  const mudarReps = (ordem: number, reps: string) =>
+    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), reps } }));
+  /** A carga desce para as séries de baixo que ainda não foram feitas nem editadas à mão. */
+  const mudarCarga = (ordem: number, carga: string) =>
+    setValores((atual) => {
+      const novo = { ...atual, [ordem]: { ...valor(ordem), carga, editada: true } };
+      for (let i = ordem + 1; i < linhas; i++)
+        if (!feita(i) && !atual[i]?.editada) novo[i] = { ...valor(i), carga };
+      return novo;
+    });
+  /** A série nova começa igual à de cima, que já tem a carga de hoje. */
+  const acrescentar = () => {
+    if (linhas > 0) setValores((atual) => ({ ...atual, [linhas]: { ...valor(linhas - 1), editada: false } }));
+    setExtras((n) => n + 1);
+  };
 
   return (
     <section className="sessao__exercicio" aria-label={e.nome}>
@@ -242,10 +312,15 @@ function Exercicio({
           </button>
         )}
       </header>
-      <p className="mudo sessao__meta">
-        {e.ultima ? textoUltima(e.ultima) : "Primeira vez com este exercício."} · alvo {e.reps_min}–
-        {e.reps_max} reps
-      </p>
+      <div className="sessao__alvo">
+        <p className="mudo sessao__meta">
+          Alvo {e.reps_min}–{e.reps_max} reps ·{" "}
+          {e.ultima
+            ? `última vez: ${e.ultima.data.slice(8, 10)}/${e.ultima.data.slice(5, 7)}${e.ultima.local ? ` · ${e.ultima.local}` : ""}`
+            : "primeira vez com este exercício"}
+        </p>
+        {!somenteLeitura && <DescansoPadrao segundos={e.descanso_s} onMudar={onDescanso} />}
+      </div>
       {trocando && e.feitas.length > 0 && (
         <p className="mudo sessao__aviso-busca">
           {e.feitas.length === 1 ? "A série feita fica" : `As ${e.feitas.length} séries feitas ficam`} neste
@@ -267,14 +342,29 @@ function Exercicio({
           }}
         />
       )}
+      <div className="sessao__cabecalho mudo" aria-hidden="true">
+        <span>Série</span>
+        <span>Anterior</span>
+        <span>kg</span>
+        <span>Reps</span>
+      </div>
       <ol className="sessao__series">
         {Array.from({ length: linhas }, (_, ordem) => {
-          const feita = e.feitas.some((f) => f.ordem === ordem);
+          const marcada = feita(ordem);
           const v = valor(ordem);
+          const anterior = e.ultima?.series[ordem];
+          const classe = marcada ? " sessao__serie--feita" : vez === ordem ? " sessao__serie--vez" : "";
           return (
-            <li key={ordem} className={feita ? "sessao__serie sessao__serie--feita" : "sessao__serie"}>
+            <li
+              key={ordem}
+              className={`sessao__serie${classe}`}
+              aria-current={vez === ordem ? "step" : undefined}
+            >
               <span className="vt sessao__n">{ordem + 1}</span>
-              <label>
+              <span className="vt mudo sessao__anterior">
+                <span className="so-leitor">Anterior: </span>
+                {anterior ? `${kg(anterior.carga_kg)} × ${anterior.reps}` : "—"}
+              </span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -282,37 +372,32 @@ function Exercicio({
                   aria-invalid={lerCarga(v.carga) === undefined}
                   placeholder="kg"
                   value={v.carga}
-                  disabled={feita || somenteLeitura}
-                  onChange={(ev) => mudar(ordem, "carga", ev.target.value)}
+                  disabled={marcada || somenteLeitura}
+                  onChange={(ev) => mudarCarga(ordem, ev.target.value)}
                 />
-                <span className="mudo">kg</span>
-              </label>
-              <label>
                 <input
                   type="number"
                   inputMode="numeric"
                   min={1}
                   aria-label={`Reps da série ${ordem + 1}`}
                   value={v.reps}
-                  disabled={feita || somenteLeitura}
-                  onChange={(ev) => mudar(ordem, "reps", ev.target.value)}
+                  disabled={marcada || somenteLeitura}
+                  onChange={(ev) => mudarReps(ordem, ev.target.value)}
                 />
-                <span className="mudo">reps</span>
-              </label>
               {!somenteLeitura && (
                 <button
                   type="button"
-                  className={feita ? "sessao__check sessao__check--on" : "sessao__check"}
-                  aria-label={feita ? `Desmarcar série ${ordem + 1}` : `Marcar série ${ordem + 1}`}
-                  aria-pressed={feita}
+                  className={marcada ? "sessao__check sessao__check--on" : "sessao__check"}
+                  aria-label={marcada ? `Desmarcar série ${ordem + 1}` : `Marcar série ${ordem + 1}`}
+                  aria-pressed={marcada}
                   disabled={
                     ocupado ||
-                    (!feita &&
+                    (!marcada &&
                       (!(Number.isInteger(Number(v.reps)) && Number(v.reps) >= 1) ||
                         lerCarga(v.carga) === undefined))
                   }
                   onClick={() =>
-                    feita ? onDesmarcar(ordem) : onMarcar(ordem, lerCarga(v.carga) ?? null, Number(v.reps))
+                    marcada ? onDesmarcar(ordem) : onMarcar(ordem, lerCarga(v.carga) ?? null, Number(v.reps))
                   }
                 >
                   ✓
@@ -323,7 +408,7 @@ function Exercicio({
         })}
       </ol>
       {!somenteLeitura && (
-        <button type="button" className="sessao__link" onClick={() => setExtras((n) => n + 1)}>
+        <button type="button" className="sessao__link" onClick={acrescentar}>
           + série
         </button>
       )}
@@ -353,7 +438,10 @@ export default function SessaoTreino() {
   // `canceladoId` guarda o descanso cancelado (pular, finalizar, tela aberta no fim). Um agendamento que
   // responde depois do cancelamento é desfeito na chegada.
   const descansoId = useRef(0);
-  const pushPedido = useRef(false);
+  // Voltou à tela no meio do descanso: o aviso pode ter sido pedido antes de sair, e pular precisa cancelá-lo.
+  const pushPedido = useRef(descansoFim !== null);
+  // Exercício da última série marcada: a próxima sai dele enquanto faltar série.
+  const [atual, setAtual] = useState<number | null>(null);
   const canceladoId = useRef(0);
   // O app foi para segundo plano durante o descanso: o push já avisou, então a volta não bipa.
   const escondido = useRef(false);
@@ -417,7 +505,7 @@ export default function SessaoTreino() {
     api
       .sessao(sessaoId)
       .then((s) => {
-        limparRascunhos(s.finalizada_em === null ? sessaoId : undefined);
+        if (!abrirRascunho(s)) setDescansoFim(null);
         setSessao(s);
         setLocal(s.local ?? "");
       })
@@ -433,18 +521,26 @@ export default function SessaoTreino() {
     return () => window.clearInterval(t);
   }, []);
 
-  const acao = useCallback(async (fazer: () => Promise<Sessao>) => {
-    setOcupado(true);
-    setErro(null);
-    try {
-      setSessao(await fazer());
-      return true;
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-      return false;
-    } finally {
-      setOcupado(false);
-    }
+  // Uma por vez, na ordem dos toques: cada resposta traz a sessão inteira, e uma atrasada apagaria da tela o ✓ da outra.
+  const ultimaAcao = useRef<Promise<unknown>>(Promise.resolve());
+  const acao = useCallback((fazer: () => Promise<Sessao>) => {
+    const executar = async () => {
+      setOcupado(true);
+      setErro(null);
+      try {
+        const nova = await fazer();
+        setSessao(nova);
+        return nova;
+      } catch (e) {
+        setErro(mensagemDeErro(e));
+        return null;
+      } finally {
+        setOcupado(false);
+      }
+    };
+    const resultado = ultimaAcao.current.then(executar);
+    ultimaAcao.current = resultado;
+    return resultado;
   }, []);
 
   if (resumo)
@@ -476,16 +572,22 @@ export default function SessaoTreino() {
   const restante = descansoFim ? Math.round((descansoFim - agora) / 1000) : 0;
   const decorrido = Math.round((agora - new Date(sessao.iniciada_em).getTime()) / 1000);
 
-  function iniciarDescanso(e: ExercicioSessao) {
+  const vez = somenteLeitura ? null : proximaSerie(sessao.exercicios, atual);
+  const total = sessao.exercicios.reduce((n, e) => n + Math.max(e.series_planejadas, e.feitas.length), 0);
+  const feitas = sessao.exercicios.reduce((n, e) => n + e.feitas.length, 0);
+
+  /** Começa (ou recomeça, no ±15 s) o descanso e o aviso por push, que no servidor substitui o anterior. */
+  function descansar(segundos: number, corpo: string) {
     setAgora(Date.now());
     setAcabou(false);
-    setDescansoFim(Date.now() + e.descanso_s * 1000);
+    setDescansoFim(Date.now() + segundos * 1000);
     const meu = ++descansoId.current;
     escondido.current = false;
-    pushPedido.current = push === "ativo";
-    if (push !== "ativo") return;
+    // Reaberto no meio do descanso, o estado do push ainda pode não ter chegado: o aviso antigo é substituído assim mesmo.
+    if (push !== "ativo" && !pushPedido.current) return;
+    pushPedido.current = true;
     api
-      .agendarDescanso({ segundos: e.descanso_s, corpo: proximaSerie(sessao!.exercicios, e), sessao_id: sessaoId })
+      .agendarDescanso({ segundos, corpo: corpo.slice(0, 120), sessao_id: sessaoId })
       .then((r) => {
         // Pulou ou finalizou antes de o servidor responder: o cancelamento chegou antes do agendamento.
         if (r.agendado && canceladoId.current === meu) api.cancelarDescanso().catch(() => {});
@@ -496,6 +598,13 @@ export default function SessaoTreino() {
   function pularDescanso() {
     setDescansoFim(null);
     cancelarPush();
+  }
+
+  function ajustarDescanso(delta: number) {
+    if (descansoFim === null) return;
+    const segundos = Math.round((descansoFim - Date.now()) / 1000) + delta;
+    if (segundos <= 0) pularDescanso();
+    else descansar(Math.min(segundos, DESCANSO_ATUAL_MAX), textoProxima(sessao!.exercicios, atual));
   }
 
   async function ligarAviso() {
@@ -511,7 +620,6 @@ export default function SessaoTreino() {
   }
 
   async function finalizar() {
-    const feitas = sessao!.exercicios.reduce((n, e) => n + e.feitas.length, 0);
     if (feitas === 0 && !window.confirm("Nenhuma série marcada. Finalizar mesmo assim?")) return;
     pularDescanso();
     setOcupado(true);
@@ -542,7 +650,7 @@ export default function SessaoTreino() {
     <div className="sessao">
       <header className="sessao__topo">
         <div>
-          <span className="rotulo px">TREINO</span>
+          <span className="rotulo px">{somenteLeitura ? "TREINO" : "EM ANDAMENTO"}</span>
           <h1>{sessao.nome}</h1>
         </div>
         {!somenteLeitura && (
@@ -552,6 +660,23 @@ export default function SessaoTreino() {
         )}
       </header>
       {somenteLeitura && <p className="mudo">Treino finalizado: só leitura.</p>}
+      {!somenteLeitura && (
+        <div>
+          <div className="sessao__progresso" aria-hidden="true">
+            {Array.from({ length: total }, (_, i) => (
+              <i key={i} className={i < feitas ? "on" : undefined} />
+            ))}
+          </div>
+          <div className="sessao__sub">
+            <span className="mudo">
+              {feitas} de {total} séries
+            </span>
+            <Link to="/treino/musculacao" className="sessao__link">
+              ver plano
+            </Link>
+          </div>
+        </div>
+      )}
 
       <label className="sessao__local">
         <span className="mudo">Local</span>
@@ -578,6 +703,7 @@ export default function SessaoTreino() {
         <Exercicio
           key={`${e.ordem}-${e.exercicio_id}`}
           e={e}
+          vez={vez?.e.ordem === e.ordem ? vez.ordem : null}
           rascunho={`${RASCUNHO}${sessaoId}:${e.ordem}-${e.exercicio_id}`}
           naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
           ocupado={ocupado}
@@ -586,12 +712,20 @@ export default function SessaoTreino() {
             destravarSom(); // ainda dentro do toque: o iPhone só libera o som assim
             void acao(() =>
               api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg: carga, reps }),
-            ).then((ok) => {
-              if (ok) iniciarDescanso(e);
+            ).then((nova) => {
+              if (!nova) return;
+              setAtual(e.ordem);
+              descansar(e.descanso_s, textoProxima(nova.exercicios, e.ordem));
             });
           }}
           onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
-          onTrocar={(novo) => void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo))}
+          onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
+          onTrocar={(novo) =>
+            void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo)).then((nova) => {
+              // A troca pode deslocar as posições: a vez passa para onde o exercício novo ficou.
+              if (nova) setAtual(nova.exercicios.find((x) => x.exercicio_id === novo)?.ordem ?? null);
+            })
+          }
         />
       ))}
 
@@ -612,21 +746,6 @@ export default function SessaoTreino() {
       {erro && (
         <p className="aviso" role="alert">
           {erro}
-        </p>
-      )}
-
-      {descansoFim && restante > 0 && (
-        <div className="sessao__descanso" role="timer" aria-label="Descanso">
-          <span className="rotulo px">DESCANSO</span>
-          <span className="vt">{relogio(restante)}</span>
-          <button type="button" className="sessao__link" onClick={pularDescanso}>
-            pular
-          </button>
-        </div>
-      )}
-      {acabou && (
-        <p className="sessao__descanso sessao__descanso--fim" role="status">
-          <span className="rotulo px">DESCANSO ACABOU</span>
         </p>
       )}
 
@@ -666,6 +785,32 @@ export default function SessaoTreino() {
           <button type="button" className="sessao__link" onClick={() => void descartar()} disabled={ocupado}>
             descartar treino
           </button>
+        </div>
+      )}
+
+      {!somenteLeitura && (
+        <div className="sessao__barra">
+          {descansoFim && restante > 0 ? (
+            <div className="sessao__descanso" role="timer" aria-label="Descanso">
+              <span className="vt">{relogio(restante)}</span>
+              <button type="button" aria-label="Tirar 15 segundos" onClick={() => ajustarDescanso(-15)}>
+                −15
+              </button>
+              <button type="button" aria-label="Somar 15 segundos" onClick={() => ajustarDescanso(15)}>
+                +15
+              </button>
+              <button type="button" onClick={pularDescanso}>
+                Pular
+              </button>
+            </div>
+          ) : (
+            acabou && (
+              <p className="sessao__descanso--fim px" role="status">
+                DESCANSO ACABOU
+              </p>
+            )
+          )}
+          <p className="sessao__proxima">{textoProxima(sessao.exercicios, atual)}</p>
         </div>
       )}
     </div>

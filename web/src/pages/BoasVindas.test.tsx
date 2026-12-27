@@ -118,6 +118,36 @@ describe("Shell: erros e sessão expirada", () => {
     for (const link of treino) expect(link).toHaveAttribute("aria-current", "page");
   });
 
+  it("abrir o app com treino em andamento vai direto para ele; de outro dia, fica no Hoje", async () => {
+    const d = new Date();
+    const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const abrir = (data: string) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (u: RequestInfo | URL) =>
+          String(u) === "/api/sessoes/aberta"
+            ? json({ id: 4, nome: "Push", data, plano_dia: 0, exercicios: [{ feitas: [{ ordem: 0, carga_kg: 20, reps: 10 }] }] })
+            : json({ email: "a@x.com", perfil_completo: true }),
+        ),
+      );
+      return render(
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route index element={<p>TELA DO HOJE</p>} />
+              <Route path="treino/sessao/:id" element={<p>SESSAO</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+    };
+    const { unmount } = abrir(hoje);
+    expect(await screen.findByText("SESSAO")).toBeInTheDocument();
+    unmount();
+    abrir("2020-01-01");
+    expect(await screen.findByText("TELA DO HOJE")).toBeInTheDocument();
+  });
+
   it("falha de rede mostra erro com tentar de novo, em vez de tela vazia", async () => {
     const fetchMock = vi
       .fn()

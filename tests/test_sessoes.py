@@ -268,3 +268,25 @@ def test_series_feitas_com_lacuna_mantem_a_posicao(com_plano):
     serie(com_plano, s["id"], 0, 2, 40, 8)  # pulou a segunda
     ex = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "supino_maquina"}).json()
     assert ex["exercicios"][0]["series_planejadas"] == 3
+
+
+def test_mudar_o_descanso_vale_na_sessao_e_nao_muda_o_plano(com_plano):
+    s = iniciar(com_plano, plano_dia=0)
+    antes = com_plano.get("/api/plano").json()["dias"][0]["exercicios"][0]["descanso_s"]
+    r = com_plano.patch(f"/api/sessoes/{s['id']}/exercicios/0", json={"descanso_s": 125})
+    assert r.status_code == 200 and r.json()["exercicios"][0]["descanso_s"] == 125
+    assert com_plano.get(f"/api/sessoes/{s['id']}").json()["exercicios"][0]["descanso_s"] == 125
+    assert com_plano.get("/api/plano").json()["dias"][0]["exercicios"][0]["descanso_s"] == antes
+
+
+def test_mudar_o_descanso_recusa_fora_da_faixa_inexistente_finalizada_e_de_outro(com_plano, make_user):
+    s = iniciar(com_plano, plano_dia=0)
+    url = f"/api/sessoes/{s['id']}/exercicios/0"
+    assert com_plano.patch(url, json={"descanso_s": 10}).status_code == 422
+    assert com_plano.patch(url, json={"descanso_s": 605}).status_code == 422
+    assert (
+        com_plano.patch(f"/api/sessoes/{s['id']}/exercicios/39", json={"descanso_s": 60}).status_code == 404
+    )
+    assert make_user("outro@x.com").patch(url, json={"descanso_s": 60}).status_code == 404
+    com_plano.post(f"/api/sessoes/{s['id']}/finalizar")
+    assert com_plano.patch(url, json={"descanso_s": 60}).status_code == 409

@@ -2986,7 +2986,6 @@ a.abas__aba {
   flex-direction: column;
   gap: 14px;
   max-width: 720px;
-  padding-bottom: 96px;
 }
 .sessao__topo {
   display: flex;
@@ -3049,21 +3048,57 @@ a.abas__aba {
   flex-direction: column;
   gap: 6px;
 }
-.sessao__serie {
+.sessao__serie,
+.sessao__cabecalho {
   display: grid;
-  grid-template-columns: 24px 1fr 1fr 44px;
+  grid-template-columns: 34px minmax(0, 1fr) 68px 54px 48px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
-.sessao__serie label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
+.sessao__serie {
+  padding: 3px 4px;
+  border-radius: 10px;
+}
+.sessao__cabecalho {
+  padding: 0 4px;
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 360px) {
+  .sessao__exercicio {
+    padding: 12px 8px;
+  }
+  .sessao__serie,
+  .sessao__cabecalho {
+    grid-template-columns: 32px minmax(0, 1fr) 58px 46px 48px;
+    gap: 4px;
+  }
+}
+.sessao__serie--vez {
+  background: var(--acento-fundo);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.sessao__anterior {
+  font-size: 18px;
+  text-align: center;
+  white-space: nowrap;
 }
 .sessao__serie input {
   width: 100%;
   min-width: 0;
+  height: 48px;
+  padding: 0 4px;
+  text-align: center;
+  font-weight: 600;
+}
+/* Sem as setinhas do navegador: roubam a largura do número. */
+.sessao__serie input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.sessao__serie input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
 }
 .sessao__serie--feita input {
   color: var(--acento);
@@ -3074,7 +3109,7 @@ a.abas__aba {
   color: var(--mudo);
 }
 .sessao__check {
-  height: 40px;
+  height: 48px;
   border-radius: 8px;
   border: 1px solid var(--trilho);
   background: var(--bg);
@@ -3126,49 +3161,125 @@ a.abas__aba {
   font-size: 13px;
   margin: 0;
 }
-.sessao__descanso {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 88px;
-  z-index: 20;
+.sessao__progresso {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--card);
-  border: 1px solid var(--acento-sombra);
-  border-radius: 999px;
-  padding: 8px 16px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  gap: 3px;
 }
-.sessao__descanso .vt {
-  font-size: 24px;
+.sessao__progresso i {
+  flex: 1;
+  height: 8px;
+  background: var(--trilho);
+}
+.sessao__progresso i.on {
+  background: var(--acento);
+}
+.sessao__sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sessao__sub .sessao__link {
+  padding: 12px 0;
+}
+.sessao__padrao,
+.sessao__ajuste-padrao button,
+.sessao__descanso button {
+  min-height: 48px;
+  border: 1px solid var(--gota-vazia);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 0 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sessao__alvo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sessao__alvo .sessao__meta {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sessao__ajuste-padrao {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.sessao__ajuste-padrao button {
+  padding: 0;
+}
+.sessao__ajuste-padrao button[aria-pressed="true"] {
+  border-color: var(--acento);
   color: var(--acento);
 }
+.sessao__ajuste-padrao p {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+/* Presa logo acima da navegação: o descanso e o que vem a seguir, sempre à mão. */
+.sessao__barra {
+  position: sticky;
+  bottom: calc(var(--nav-altura) + var(--seguro-baixo));
+  z-index: 9;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--chao);
+  border-top: 1px solid var(--acento-sombra);
+}
+.sessao__descanso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px 56px auto;
+  align-items: center;
+  gap: 8px;
+}
+.sessao__descanso .vt {
+  font-size: 38px;
+  line-height: 1;
+  color: var(--acento);
+}
+.sessao__proxima {
+  font-size: 14px;
+  color: var(--mudo);
+  padding-top: 4px;
+}
+/* O treino termina na barra: sem a folga do botão AI, que sobe para não cobrir o "pular". */
+.conteudo:has(.sessao__barra) {
+  padding-bottom: calc(var(--nav-altura) + var(--seguro-baixo));
+}
+.shell:has(.sessao__barra) .fab {
+  bottom: calc(var(--nav-altura) + var(--seguro-baixo) + 104px);
+}
+@media (min-width: 1024px) {
+  .sessao__barra {
+    bottom: 0;
+  }
+  .conteudo:has(.sessao__barra) {
+    padding-bottom: 0;
+  }
+}
 .sessao__descanso--fim {
-  margin: 0;
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 8px;
+  font-size: 10px;
+  color: var(--bg);
   background: var(--acento);
   animation: descanso-fim 0.5s steps(2) 4;
-}
-.sessao__descanso--fim .rotulo {
-  color: var(--bg);
-  animation: descanso-fim-texto 0.5s steps(2) 4;
 }
 /* Pisca invertendo fundo e texto: o rótulo fica legível nas duas fases. */
 @keyframes descanso-fim {
   50% {
     background: var(--card);
-  }
-}
-@keyframes descanso-fim-texto {
-  50% {
     color: var(--acento);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sessao__descanso--fim,
-  .sessao__descanso--fim .rotulo {
+  .sessao__descanso--fim {
     animation: none;
   }
 }

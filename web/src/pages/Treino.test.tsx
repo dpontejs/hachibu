@@ -337,9 +337,13 @@ describe("Treino", () => {
       }
       if (u.startsWith("/api/sessoes?")) return json([]);
     });
-    renderTreino();
+    const { unmount } = renderTreino("/treino/musculacao");
     expect(await screen.findByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
     expect(screen.getByText(/em andamento: superior a/i)).toBeInTheDocument();
+    unmount();
+    // Pelo menu (/treino), vai direto para o treino em andamento.
+    renderTreino();
+    expect(await screen.findByTestId("sessao")).toHaveTextContent("4");
   });
 
   it("dia com treino finalizado aparece como feito", async () => {
@@ -1013,7 +1017,7 @@ describe("Treino", () => {
           return json({ ...SESSAO_COACH, exercicios: [{ ...SESSAO_COACH.exercicios[0], feitas: [{ ordem: 0, carga_kg: 20, reps: 10 }] }] });
         if (u.startsWith("/api/sessoes?")) return json([]);
       });
-      renderTreino();
+      renderTreino("/treino/musculacao");
       const hoje = await screen.findByRole("region", { name: /hoje/i });
       expect(await within(hoje).findByText("Push curto")).toBeInTheDocument();
       expect(within(hoje).getByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
@@ -1036,6 +1040,34 @@ describe("Treino", () => {
       await user.click(within(hoje).getByRole("button", { name: /iniciar treino/i }));
       await waitFor(() => expect(chamadas.some((c) => c.url === "/api/sessoes/4/comecar")).toBe(true));
       expect(await screen.findByTestId("sessao")).toHaveTextContent("4");
+    });
+
+    it("treino iniciado neste aparelho, ainda sem série marcada, já conta como em andamento", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      localStorage.setItem("hachibu:sessao:4:aberta", SESSAO_COACH.iniciada_em); // a tela da sessão já foi aberta aqui
+      servidor((u) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 2, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json(SESSAO_COACH);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+      });
+      renderTreino();
+      expect(await screen.findByTestId("sessao")).toHaveTextContent("4");
+      localStorage.clear();
+    });
+
+    it("rascunho de uma sessão descartada com o mesmo id não faz o treino do coach abrir sozinho", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      localStorage.setItem("hachibu:sessao:4:aberta", "2026-01-01T10:00:00Z");
+      localStorage.setItem("hachibu:sessao:4:descanso", "null");
+      servidor((u) => {
+        if (u === "/api/plano") return json(comFila({ proximo: 2, depois: 2, feito_hoje: null, alerta: null }));
+        if (u === "/api/sessoes/aberta") return json(SESSAO_COACH);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+      });
+      renderTreino();
+      expect(await screen.findByRole("button", { name: /iniciar treino/i })).toBeInTheDocument();
+      expect(screen.queryByTestId("sessao")).not.toBeInTheDocument();
+      localStorage.clear();
     });
 
     it("depois de treinar hoje, dá para começar também o próximo", async () => {

@@ -77,7 +77,10 @@ describe("SessaoTreino", () => {
     servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
     renderSessao();
     const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
-    expect(within(ex).getByText(/última vez: 30 kg × 10, 30 kg × 9/i)).toBeInTheDocument();
+    // Coluna "Anterior": a série correspondente da última vez, e o local dela no cabeçalho.
+    expect(within(ex).getByText("30 × 10")).toBeInTheDocument();
+    expect(within(ex).getByText("30 × 9")).toBeInTheDocument();
+    expect(within(ex).getByText(/última vez: 25\/11 · smart fit/i)).toBeInTheDocument();
     const cargas = within(ex).getAllByRole("textbox", { name: /carga/i });
     expect(cargas).toHaveLength(3);
     expect(cargas[0]).toHaveValue("30");
@@ -212,6 +215,113 @@ describe("SessaoTreino", () => {
     const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
     await user.click(within(ex).getByRole("button", { name: /trocar/i }));
     expect(within(ex).getByText(/as 2 séries feitas ficam neste exercício/i)).toBeInTheDocument();
+  });
+
+  it("mudar o peso propaga para as séries de baixo, menos as editadas e as feitas", async () => {
+    const quatro = { ...SUPINO, series_planejadas: 5, feitas: [{ ordem: 3, carga_kg: 28, reps: 8 }] };
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [quatro] }) : undefined));
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const cargas = within(ex).getAllByRole("textbox", { name: /carga/i });
+    await user.clear(cargas[2]);
+    await user.type(cargas[2], "20");
+    await user.clear(cargas[1]);
+    await user.type(cargas[1], "32,5");
+    // 1 fica acima; 3 foi editada; 4 já foi feita; só a 5 acompanha a 2.
+    expect(cargas.map((c) => (c as HTMLInputElement).value)).toEqual(["30", "32,5", "20", "28", "32,5"]);
+  });
+
+  it("a série nova nasce com a carga da linha de cima", async () => {
+    servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const carga = within(ex).getAllByRole("textbox", { name: /carga/i })[2];
+    await user.clear(carga);
+    await user.type(carga, "40");
+    await user.click(within(ex).getByRole("button", { name: /\+ série/i }));
+    expect(within(ex).getAllByRole("textbox", { name: /carga/i })[3]).toHaveValue("40");
+  });
+
+  it("destaca a próxima série e conta o progresso", async () => {
+    const feito = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] };
+    const rosca = { ...SUPINO, ordem: 1, exercicio_id: "rosca_direta", nome: "Rosca direta" };
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [feito, rosca] }) : undefined));
+    renderSessao();
+    expect(await screen.findByText("1 de 6 séries")).toBeInTheDocument();
+    const vez = screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step");
+    expect(vez).toHaveLength(1);
+    expect(within(vez[0]).getByRole("button", { name: "Marcar série 2" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver plano/i })).toHaveAttribute("href", "/treino/musculacao");
+  });
+
+  it("rascunho de outra sessão que tinha o mesmo id é descartado", async () => {
+    localStorage.setItem("hachibu:sessao:7:aberta", "2020-01-01T10:00:00Z");
+    localStorage.setItem("hachibu:sessao:7:0-supino_reto:valores", JSON.stringify({ 0: { carga: "99", reps: "1" } }));
+    localStorage.setItem("hachibu:sessao:7:descanso", String(Date.now() + 60000));
+    servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    expect(within(ex).getAllByRole("textbox", { name: /carga/i })[0]).toHaveValue("30");
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+  });
+
+  it("treino livre vazio convida a acrescentar, não a finalizar", async () => {
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [] }) : undefined));
+    renderSessao();
+    expect(await screen.findByText(/acrescente um exercício para começar/i)).toBeInTheDocument();
+    expect(screen.queryByText(/hora de finalizar/i)).not.toBeInTheDocument();
+  });
+
+  it("depois da troca, a próxima série é a do exercício novo, mesmo com as posições deslocadas", async () => {
+    const pulado = { ...SUPINO, exercicio_id: "crossover", nome: "Crossover" };
+    const feito = { ...SUPINO, ordem: 1, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] };
+    const novo = { ...SUPINO, ordem: 2, exercicio_id: "supino_maquina", nome: "Supino máquina", series_planejadas: 2, ultima: null };
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json({ ...SESSAO, exercicios: [pulado, feito] });
+      if (u === "/api/exercicios/supino_reto/substitutos")
+        return json([{ id: "supino_maquina", nome: "Supino máquina", grupo: "peito", tipo: "movimento" }]);
+      if (u === "/api/sessoes/7/exercicios/1" && method === "PUT")
+        return json({ ...SESSAO, exercicios: [pulado, { ...feito, series_planejadas: 1 }, novo] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    await user.click(await screen.findByRole("button", { name: "Supino máquina" }));
+    expect(await screen.findByText("Supino máquina · série 1 de 2")).toBeInTheDocument();
+  });
+
+  it("o descanso do exercício muda de 5 em 5 s e é salvo", async () => {
+    const chamadas = servidor((u, method, body) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/sessoes/7/exercicios/0" && method === "PATCH")
+        return json({ ...SESSAO, exercicios: [{ ...SUPINO, ...(body as object) }] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /descanso: 90 s/i }));
+    await user.click(within(ex).getByRole("button", { name: /mais 5 segundos/i }));
+    await user.click(within(ex).getByRole("button", { name: /mais 5 segundos/i }));
+    // Dois toques seguidos, um salvamento só.
+    await waitFor(() => expect(chamadas.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ descanso_s: 100 }]));
+    expect(within(ex).getByRole("button", { name: /descanso: 100 s/i })).toBeInTheDocument();
+  });
+
+  it("descanso que não salvou volta ao valor anterior e avisa", async () => {
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (method === "PATCH") return json({ detail: "x" }, 500);
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /descanso: 90 s/i }));
+    await user.click(within(ex).getByRole("button", { name: "120 s" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(within(ex).getByRole("button", { name: /descanso: 90 s/i })).toBeInTheDocument();
   });
 
   it("finalizar mostra o resumo", async () => {
@@ -416,6 +526,45 @@ describe("aviso de fim do descanso", () => {
     });
     await user.click(within(await screen.findByRole("timer")).getByRole("button", { name: /pular/i }));
     await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "DELETE")).toBe(true));
+  });
+
+  it("+15 e −15 mudam o descanso e reagendam o push; −15 no fim encerra", async () => {
+    comPush({ inscrito: true });
+    const chamadas = sessaoComMarcar((u, method) => {
+      if (u === "/api/push/chave") return json({ chave: "BPublica" });
+      if (u === "/api/push/inscricao") return json(null, 204);
+      if (u === "/api/push/descanso" && method === "POST") return json({ agendado: true });
+      if (u === "/api/push/descanso" && method === "DELETE") return json(null, 204);
+    }, 20);
+    const user = userEvent.setup();
+    renderSessao();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/inscricao")).toBe(true));
+    await marcarPrimeira(user);
+    const timer = await screen.findByRole("timer");
+    await user.click(within(timer).getByRole("button", { name: /somar 15 segundos/i }));
+    expect(timer).toHaveTextContent(/0:3[45]/);
+    const agendados = () => chamadas.filter((c) => c.url === "/api/push/descanso" && c.method === "POST").map((c) => c.body as { segundos: number; corpo: string });
+    await waitFor(() => expect(agendados()).toHaveLength(2));
+    expect(agendados()[1].segundos).toBeGreaterThanOrEqual(33);
+    expect(agendados()[1].corpo).toBe("Supino reto com barra · série 2 de 3");
+    for (let i = 0; i < 3; i++) {
+      const tirar = screen.queryByRole("button", { name: /tirar 15 segundos/i });
+      if (tirar) await user.click(tirar);
+    }
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "DELETE")).toBe(true));
+  });
+
+  it("reabrir no meio do descanso: +15 antes de saber do push já reagenda", async () => {
+    localStorage.setItem("hachibu:sessao:7:descanso", String(Date.now() + 60000));
+    localStorage.setItem("hachibu:sessao:7:aberta", SESSAO.iniciada_em);
+    const chamadas = sessaoComMarcar((u, method) =>
+      u === "/api/push/descanso" && method === "POST" ? json({ agendado: true }) : undefined,
+    ); // sem /push/chave: o estado do push nunca chega
+    const user = userEvent.setup();
+    renderSessao();
+    await user.click(await screen.findByRole("button", { name: /somar 15 segundos/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "POST")).toBe(true));
   });
 
   it("pular antes de o agendamento responder ainda cancela o push", async () => {
