@@ -122,7 +122,20 @@ export interface Alimento {
   proteina_g: number;
   carbo_g: number;
   gordura_g: number;
+  /** Porção do rótulo, nos alimentos do aluno. */
+  porcao_g?: number | null;
 }
+
+/** Produto cadastrado pelo aluno, com os valores da porção do rótulo. */
+export interface AlimentoProprioIn {
+  nome: string;
+  porcao_g: number;
+  kcal: number;
+  proteina_g: number;
+  carbo_g: number;
+  gordura_g: number;
+}
+export type AlimentoProprio = AlimentoProprioIn & { id: number };
 
 /** Refeição montada com a TACO: o servidor calcula kcal e macros. */
 export interface RefeicaoTacoIn {
@@ -800,6 +813,11 @@ export const api = {
   /** Desfaz um registro de água (ex.: digitou 3300 no lugar de 330). */
   desfazerAgua: (id: number) => request<unknown>("DELETE", `/agua/${id}`),
   buscarAlimentos: (q: string) => request<Alimento[]>("GET", `/alimentos?q=${encodeURIComponent(q)}`),
+  meusAlimentos: () => request<AlimentoProprio[]>("GET", "/alimentos/meus"),
+  criarAlimento: (a: AlimentoProprioIn) => request<AlimentoProprio & { avisos: string[] }>("POST", "/alimentos/meus", a),
+  corrigirAlimento: (id: number, a: AlimentoProprioIn) =>
+    request<AlimentoProprio & { avisos: string[] }>("PUT", `/alimentos/meus/${id}`, a),
+  apagarAlimento: (id: number) => request<unknown>("DELETE", `/alimentos/meus/${id}`),
   addRefeicaoTaco: (r: RefeicaoTacoIn) => request<unknown>("POST", "/refeicoes", r),
   apagarRefeicao: (id: number) => request<unknown>("DELETE", `/refeicoes/${id}`),
   diagnostico: () => request<Diagnostico>("GET", "/diagnostico"),
@@ -994,6 +1012,8 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
+    if (e.detail === "alimento_repetido") return "Você já tem um produto com esse nome. Corrija o que existe ou mude o nome.";
+    if (e.detail === "limite_de_alimentos") return "Sua lista de produtos está cheia. Apague algum que não usa mais.";
     if (e.detail === "plano_mudou") return "O plano mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";

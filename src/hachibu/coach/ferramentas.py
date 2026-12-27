@@ -10,10 +10,10 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from hachibu import alimentos, compras, gasto_real, memorias, peso
 from hachibu import cardapio as _cardapio
-from hachibu import compras, gasto_real, memorias, peso
 from hachibu import suplementos as suplementos_mod
-from hachibu.alimentos import buscar_alimentos
+from hachibu.alimentos import AlimentoIn, buscar_alimentos
 from hachibu.diario import (
     MACROS,
     AlimentoInexistente,
@@ -102,7 +102,26 @@ def saldo_do_dia(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> 
 def buscar_alimento_taco(db, user_id: int, termo: str) -> list[dict]:
     if len(termo.strip()) < 2:
         raise ErroFerramenta("Use pelo menos 2 letras na busca.")
-    return buscar_alimentos(db, termo, limite=8)
+    return buscar_alimentos(db, termo, limite=8, user_id=user_id)
+
+
+def salvar_alimento(db, user_id: int, alimento_id: int | None = None, **campos) -> dict:
+    try:
+        salvo = alimentos.salvar_alimento(db, user_id, AlimentoIn(**campos), alimento_id)
+    except ValidationError as e:
+        campo = ".".join(str(x) for x in e.errors()[0]["loc"])
+        motivo = e.errors()[0]["msg"].removeprefix("Value error, ")
+        raise ErroFerramenta(f"alimento recusado: {campo + ': ' if campo else ''}{motivo}") from None
+    except alimentos.NomeRepetido as e:
+        raise ErroFerramenta(
+            f"o aluno já tem um alimento com esse nome (id {e.alimento_id}). Use esse, ou chame de novo com "
+            f"alimento_id={e.alimento_id} para corrigir os valores."
+        ) from None
+    except alimentos.LimiteDeAlimentos:
+        raise ErroFerramenta("a lista de alimentos do aluno está cheia: ele precisa apagar algum.") from None
+    if salvo is None:
+        raise ErroFerramenta(f"o alimento {alimento_id} não é do aluno (os da TACO não mudam).")
+    return salvo
 
 
 def registrar_refeicao(
@@ -123,7 +142,7 @@ def registrar_refeicao(
             raise ErroFerramenta(f"Gramas inválidas no item {item}: use de 1 a 2000.")
         pares.append((int(item["alimento_id"]), gramas))
     try:
-        calculados = itens_da_taco(db, pares)
+        calculados = itens_da_taco(db, user_id, pares)
     except AlimentoInexistente as e:
         raise ErroFerramenta(
             f"O alimento_id {e.alimento_id} não existe. Use buscar_alimento_taco para achar o id certo."
@@ -346,7 +365,7 @@ def validar_cardapio(
     restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
     try:
         resumo, erros, contrarias = _cardapio.problemas(
-            db, cardapio, metas.kcal, metas.proteina_g, restricoes
+            db, cardapio, metas.kcal, metas.proteina_g, restricoes, user_id
         )
     except _cardapio.AlimentosInexistentes as e:
         raise ErroFerramenta(
@@ -414,7 +433,7 @@ def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = 
         if any(not 0 < i.gramas <= 2000 for i in prato.itens):
             raise ErroFerramenta(f"no prato '{prato.nome}', cada alimento precisa ter entre 1 e 2000 g.")
         try:
-            itens = itens_da_taco(db, [(i.alimento_id, i.gramas) for i in prato.itens])
+            itens = itens_da_taco(db, user_id, [(i.alimento_id, i.gramas) for i in prato.itens])
         except AlimentoInexistente as e:
             raise ErroFerramenta(
                 f"alimento_id {e.args[0]} não existe na TACO (prato '{prato.nome}'). "

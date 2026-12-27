@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
+from hachibu.alimentos import VISIVEL
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.perfil import ler_metas
@@ -88,12 +89,14 @@ class AlimentoInexistente(ValueError):
         self.alimento_id = alimento_id
 
 
-def itens_da_taco(db, itens: list[tuple[int, float]]) -> list[dict]:
-    """Calcula cada item (alimento_id, gramas) a partir da TACO. Os macros nunca vêm de fora."""
+def itens_da_taco(db, user_id: int, itens: list[tuple[int, float]]) -> list[dict]:
+    """Calcula cada item (alimento_id, gramas) a partir da TACO ou dos alimentos do próprio aluno. Os
+    macros nunca vêm de fora."""
     calculados = []
     for alimento_id, gramas in itens:
         alimento = db.execute(
-            "SELECT id, nome, kcal, proteina_g, carbo_g, gordura_g FROM foods WHERE id = ?", (alimento_id,)
+            f"SELECT id, nome, kcal, proteina_g, carbo_g, gordura_g FROM foods WHERE id = ? AND {VISIVEL}",
+            (alimento_id, user_id),
         ).fetchone()
         if alimento is None:
             raise AlimentoInexistente(alimento_id)
@@ -160,7 +163,7 @@ def gravar_agua(db, user_id: int, dia: str, criado_em: str, ml: int) -> int:
 def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db: Db) -> dict:
     if isinstance(dados, RefeicaoTacoIn):
         try:
-            itens = itens_da_taco(db, [(i.alimento_id, i.gramas) for i in dados.itens])
+            itens = itens_da_taco(db, user_id, [(i.alimento_id, i.gramas) for i in dados.itens])
         except AlimentoInexistente:
             raise HTTPException(422, "alimento_inexistente") from None
         totais = {m: sum(i[m] for i in itens) for m in MACROS}

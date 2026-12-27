@@ -53,12 +53,14 @@ afterEach(() => {
 });
 
 describe("Cardápio", () => {
-  it("abas: Diário mostra a busca, Cardápio troca o painel e fica na URL", async () => {
+  it("abre no Cardápio; Registrar mostra a busca e a aba volta para ele", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: null })));
     const user = userEvent.setup();
     abrir("/comida");
     const abas = screen.getByRole("tablist", { name: /comida/i });
-    expect(within(abas).getByRole("tab", { name: "DIÁRIO" })).toHaveAttribute("aria-selected", "true");
+    expect(within(abas).getByRole("tab", { name: "CARDÁPIO" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: /\+ registrar/i }));
+    expect(within(abas).queryByRole("tab", { selected: true })).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: /buscar alimento/i })).toBeInTheDocument();
 
     await user.click(within(abas).getByRole("tab", { name: "CARDÁPIO" }));
@@ -67,7 +69,7 @@ describe("Cardápio", () => {
     expect(await screen.findByText(/ainda não tem cardápio/i)).toBeInTheDocument();
   });
 
-  it("trocar de aba não perde o prato montado no Diário", async () => {
+  it("trocar de aba não perde o prato em montagem", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: RequestInfo | URL) =>
@@ -77,11 +79,11 @@ describe("Cardápio", () => {
       ),
     );
     const user = userEvent.setup();
-    abrir("/comida");
+    abrir("/comida?aba=diario");
     await user.type(screen.getByRole("searchbox", { name: /buscar alimento/i }), "arroz");
     await user.click(await screen.findByRole("button", { name: /Arroz, integral, cozido/ }));
     await user.click(screen.getByRole("tab", { name: "CARDÁPIO" }));
-    await user.click(screen.getByRole("tab", { name: "DIÁRIO" }));
+    await user.click(screen.getByRole("button", { name: /\+ registrar/i }));
     expect(screen.getByRole("spinbutton", { name: /gramas de Arroz, integral, cozido/i })).toBeInTheDocument();
   });
 
@@ -89,10 +91,11 @@ describe("Cardápio", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ cardapio: null })));
     const user = userEvent.setup();
     abrir("/comida");
-    const diario = screen.getByRole("tab", { name: "DIÁRIO" });
-    expect(screen.getByRole("tab", { name: "CARDÁPIO" })).toHaveAttribute("tabindex", "-1");
-    diario.focus();
+    expect(screen.getByRole("tab", { name: "COMPRAS" })).toHaveAttribute("tabindex", "-1");
+    screen.getByRole("tab", { name: "CARDÁPIO" }).focus();
     await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "COMPRAS" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
     const cardapio = screen.getByRole("tab", { name: "CARDÁPIO" });
     expect(cardapio).toHaveAttribute("aria-selected", "true");
     expect(cardapio).toHaveFocus();

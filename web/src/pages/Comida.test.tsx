@@ -28,7 +28,7 @@ function LerBusca() {
 
 function renderComida() {
   return render(
-    <MemoryRouter initialEntries={["/comida"]}>
+    <MemoryRouter initialEntries={["/comida?aba=diario"]}>
       <Routes>
         <Route path="/comida" element={<Comida />} />
         <Route path="/" element={<p>TELA HOJE</p>} />

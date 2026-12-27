@@ -11,6 +11,8 @@ export const EVENTO_MENSAGEM = "hachibu:coach-mensagem";
 export const EVENTO_PLANO = "hachibu:plano-mudou";
 /** Um cardápio foi aprovado no coach: a aba Cardápio recarrega. */
 export const EVENTO_CARDAPIO = "hachibu:cardapio-mudou";
+/** O aluno corrigiu um produto (`detail` = o produto): o prato em montagem usa os valores novos. */
+export const EVENTO_ALIMENTO = "hachibu:alimento-mudou";
 /** O coach registrou ou apagou algo (treino, refeição, água): Hoje e Treino recarregam (painel do desktop). */
 export const EVENTO_REGISTRO = "hachibu:registro-mudou";
 
@@ -18,6 +20,7 @@ export const EVENTO_REGISTRO = "hachibu:registro-mudou";
 const FERRAMENTAS_QUE_REGISTRAM = new Set([
   "registrar_refeicao",
   "corrigir_refeicao",
+  "salvar_alimento",
   "apagar_refeicao",
   "registrar_agua",
   "apagar_agua",
@@ -34,6 +37,8 @@ export function avisarSeRegistrou(mensagens: { papel: string; ferramentas?: stri
   const resposta = mensagens.slice(ultimaDoAluno + 1);
   if (resposta.some((m) => (m.ferramentas ?? []).some((f) => FERRAMENTAS_QUE_REGISTRAM.has(f))))
     window.dispatchEvent(new Event(EVENTO_REGISTRO));
+  // Um produto corrigido muda as contas do cardápio e o nome na lista de compras.
+  if (resposta.some((m) => m.ferramentas?.includes("salvar_alimento"))) window.dispatchEvent(new Event(EVENTO_CARDAPIO));
 }
 
 const CONSULTA_DESKTOP = "(min-width: 1024px)";

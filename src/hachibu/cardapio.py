@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from hachibu.alimentos import normalizar
+from hachibu.alimentos import VISIVEL, normalizar
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
@@ -288,8 +288,25 @@ def viola_restricao(nome_alimento: str, restricao: str) -> bool:
     return any(termos <= nome for termos in _partes(restricao))
 
 
-def problemas(db, cardapio: CardapioIn, meta_kcal: float, meta_proteina: float, restricoes: list[str]):
-    """Devolve (resumo, problemas de meta, alimentos que contrariam restrições), em português."""
+def problemas(
+    db,
+    cardapio: CardapioIn,
+    meta_kcal: float,
+    meta_proteina: float,
+    restricoes: list[str],
+    user_id: int | None = None,
+):
+    """Devolve (resumo, problemas de meta, alimentos que contrariam restrições), em português. Alimento de
+    outro usuário não existe para `user_id`."""
+    ids = list(_alimentos(db, cardapio))
+    visiveis = {
+        r["id"]
+        for r in db.execute(
+            f"SELECT id FROM foods WHERE id IN ({', '.join('?' for _ in ids)}) AND {VISIVEL}", (*ids, user_id)
+        )
+    }
+    if alheios := [i for i in ids if i not in visiveis]:
+        raise AlimentosInexistentes(alheios)
     resumo = resumir(db, cardapio)
     erros = []
     for bloco in resumo:
