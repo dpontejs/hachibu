@@ -58,6 +58,11 @@ class ExercicioIn(BaseModel):
         return self
 
 
+class DescansoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    descanso_s: int = Field(ge=15, le=600)
+
+
 class TrocaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     exercicio_id: str = Field(max_length=60)
@@ -493,6 +498,19 @@ def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: 
     except BaseException:
         db.execute("ROLLBACK")
         raise
+    return montar(db, user_id, sessao)
+
+
+@router.patch("/sessoes/{id_}/exercicios/{ordem}")
+def mudar_descanso(id_: int, ordem: int, dados: DescansoIn, user_id: UserId, db: Db) -> dict:
+    """Descanso deste exercício só nesta sessão: o plano não muda."""
+    sessao = _sessao(db, user_id, id_, escrita=True)
+    cur = db.execute(
+        "UPDATE sessao_exercicios SET descanso_s = ? WHERE sessao_id = ? AND ordem = ?",
+        (dados.descanso_s, id_, ordem),
+    )
+    if cur.rowcount == 0:
+        raise HTTPException(404, "exercicio_inexistente_na_sessao")
     return montar(db, user_id, sessao)
 
 

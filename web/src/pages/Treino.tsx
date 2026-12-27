@@ -17,6 +17,7 @@ import {
 import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
+import { emAndamento, isoLocal } from "../sessaoAberta";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
@@ -28,9 +29,6 @@ const SEMANAS_PROGRESSAO = 9;
 
 /** 0 = segunda, pelo relógio do aparelho (o fuso de quem treina). */
 const diaDeHoje = () => (new Date().getDay() + 6) % 7;
-
-const isoLocal = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Segunda e domingo desta semana, em datas locais. */
 function semanaAtual(): [string, string] {
@@ -719,6 +717,7 @@ export default function Treino() {
   const pedir = (texto: string) => abrirCoachCom(texto, navegar);
   const [apagando, setApagando] = useState(false);
   const [aberta, setAberta] = useState<SessaoTreino | null>(null);
+  const [procurouAberta, setProcurouAberta] = useState(false);
   const [feitas, setFeitas] = useState<SessaoFeita[]>([]);
   const [iniciando, setIniciando] = useState(false);
   // Troca do treino de hoje feita na tela (sem o coach): a divisão escolhida e a lista aberta.
@@ -729,7 +728,11 @@ export default function Treino() {
   // Sessão em andamento e treinos feitos na semana: opcionais (se falhar, a semana aparece sem as marcas).
   const carregarSessoes = useCallback(() => {
     const [de, ate] = semanaAtual();
-    api.sessaoAberta().then(setAberta).catch(() => {});
+    api
+      .sessaoAberta()
+      .then(setAberta)
+      .catch(() => {})
+      .finally(() => setProcurouAberta(true));
     api.sessoesFeitas(de, ate).then(setFeitas).catch(() => {});
   }, []);
 
@@ -803,8 +806,7 @@ export default function Treino() {
   const hojeIso = isoLocal(new Date());
   const abertaVelha = aberta !== null && aberta.data !== hojeIso;
   // Aberta pelo coach (treino do dia aprovado) e sem série marcada: para o aluno, ainda é o treino a iniciar.
-  const naoComecada =
-    aberta !== null && !abertaVelha && aberta.plano_dia != null && aberta.exercicios.every((e) => e.feitas.length === 0);
+  const naoComecada = aberta !== null && !abertaVelha && !emAndamento(aberta);
   const blocoSessao = (temTreinoHoje: boolean, planoDia: number = hojeIdx) => (
     <div className="treino__iniciar">
       {aberta && abertaVelha ? (
@@ -936,7 +938,9 @@ export default function Treino() {
   }, [carregar]);
 
   if (aba !== undefined && !ABAS.includes(aba)) return <Navigate to="/treino/musculacao" replace />;
-  if (plano === undefined && !erro) return <p className="carregando px">CARREGANDO</p>;
+  // Pelo menu (/treino), o treino em andamento vem na frente; o plano fica em /treino/musculacao ("ver plano").
+  if (aba === undefined && aberta && emAndamento(aberta)) return <Navigate to={`/treino/sessao/${aberta.id}`} replace />;
+  if ((plano === undefined && !erro) || (aba === undefined && !procurouAberta)) return <p className="carregando px">CARREGANDO</p>;
 
   if (plano === null)
     return (

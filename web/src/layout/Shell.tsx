@@ -4,6 +4,7 @@ import { ApiError, api, type Me } from "../api";
 import Coach from "../coach/Coach";
 import { useDesktop } from "../coach/abrir";
 import { desligarPush } from "../push";
+import { emAndamento } from "../sessaoAberta";
 import { Icone, Marca, type NomeIcone } from "../ui";
 
 const TELAS: { para: string; nome: string; curto: string; icone: NomeIcone }[] = [
@@ -32,8 +33,12 @@ export default function Shell() {
     setFalhou(false);
     api
       .meSemRedirecionar()
-      .then((m) => {
+      .then(async (m) => {
+        // Fechou o app no meio do treino: a abertura (sempre pela raiz) volta direto para ele.
+        const aberta =
+          pathname === "/" && m.perfil_completo ? await api.sessaoAberta().catch(() => null) : null;
         if (!vivo) return;
+        if (aberta && emAndamento(aberta)) navegar(`/treino/sessao/${aberta.id}`);
         setMe(m);
         if (!m.perfil_completo && pathname !== "/perfil") navegar("/perfil", { replace: true });
       })
