@@ -103,7 +103,7 @@ describe("SessaoTreino", () => {
     await user.type(carga, "32.5");
     await user.click(within(ex).getAllByRole("button", { name: /marcar série/i })[0]);
     await waitFor(() => expect(chamadas.some((c) => c.method === "PUT")).toBe(true));
-    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ ordem_exercicio: 0, ordem: 0, carga_kg: 32.5, reps: 10 });
+    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ ordem_exercicio: 0, ordem: 0, carga_kg: 32.5, reps: 10, tipo: "normal" });
     expect(await screen.findByRole("timer", { name: /descanso/i })).toHaveTextContent("1:30");
     expect(within(ex).getAllByRole("button", { name: /desmarcar série/i })).toHaveLength(1);
   });
@@ -256,14 +256,135 @@ describe("SessaoTreino", () => {
     expect(screen.getByRole("link", { name: /ver plano/i })).toHaveAttribute("href", "/treino/musculacao");
   });
 
+  /** Servidor que guarda as séries marcadas, para seguir o treino por vários passos. */
+  function servidorVivo(exercicios: (typeof SUPINO)[]) {
+    const estado = exercicios.map((e) => ({ ...e, feitas: [...e.feitas] as { ordem: number; carga_kg: number | null; reps: number; tipo?: string }[] }));
+    return servidor((u, method, body) => {
+      if (u === "/api/sessoes/7/series" && method === "PUT") {
+        const b = body as { ordem_exercicio: number; ordem: number; carga_kg: number | null; reps: number; tipo: string };
+        const e = estado.find((x) => x.ordem === b.ordem_exercicio)!;
+        e.feitas = [...e.feitas.filter((f) => f.ordem !== b.ordem), { ordem: b.ordem, carga_kg: b.carga_kg, reps: b.reps, tipo: b.tipo }];
+      } else if (u !== "/api/sessoes/7") return;
+      return json({ ...SESSAO, exercicios: estado });
+    });
+  }
+
+  it("drop set do plano: a queda vem sugerida com 80% da carga, sem descanso antes, e é gravada como drop", async () => {
+    const chamadas = servidorVivo([{ ...SUPINO, series_planejadas: 1, tecnica: "drop_set" } as typeof SUPINO]);
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const cargas = within(ex).getAllByRole("textbox", { name: /carga/i });
+    await user.clear(cargas[0]);
+    await user.type(cargas[0], "50");
+    expect(cargas[1]).toHaveValue("40");
+    await user.click(within(ex).getByRole("button", { name: "Marcar série 1" }));
+    expect(await screen.findByText(/drop, sem descanso/i)).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    await user.click(within(ex).getByRole("button", { name: "Marcar série 2" }));
+    expect(await screen.findByRole("timer")).toBeInTheDocument();
+    expect(chamadas.filter((c) => c.method === "PUT").at(-1)!.body).toMatchObject({ carga_kg: 40, tipo: "drop" });
+    expect(screen.getByText("1 de 1 séries")).toBeInTheDocument(); // a queda não é série a mais
+  });
+
+  it("trocar o tipo: antes do ✓ vai junto na gravação; depois, regrava sem reiniciar o descanso", async () => {
+    const chamadas = servidorVivo([SUPINO]);
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /tipo da linha 1: normal/i }));
+    await user.click(within(ex).getByRole("button", { name: /^aquecimento/i }));
+    // As séries de trabalho passam a contar da linha 2, com a carga da primeira série da última vez.
+    expect(screen.getByText("0 de 2 séries")).toBeInTheDocument();
+    expect(within(ex).getAllByRole("spinbutton", { name: /reps/i })[1]).toHaveValue(10);
+    await user.click(within(ex).getByRole("button", { name: "Marcar série 1" }));
+    const puts = () => chamadas.filter((c) => c.method === "PUT").map((c) => (c.body as { tipo: string }).tipo);
+    await waitFor(() => expect(puts()).toEqual(["aquecimento"]));
+    await user.click(await screen.findByRole("button", { name: /pular/i }));
+    await user.click(within(ex).getByRole("button", { name: /tipo da linha 1: aquecimento/i }));
+    await user.click(within(ex).getByRole("button", { name: /^falha/i }));
+    await waitFor(() => expect(puts()).toEqual(["aquecimento", "falha"]));
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+  });
+
+  const trocarTipo = async (user: ReturnType<typeof userEvent.setup>, ex: HTMLElement, linha: number, tipo: RegExp) => {
+    await user.click(within(ex).getByRole("button", { name: new RegExp(`tipo da linha ${linha}:`, "i") }));
+    await user.click(within(ex).getByRole("button", { name: tipo }));
+  };
+
+  it("trocar o tipo não perde a carga que desceu nem as reps digitadas", async () => {
+    servidorVivo([{ ...SUPINO, ultima: null } as unknown as typeof SUPINO]);
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const carga = (i: number) => within(ex).getAllByRole("textbox", { name: /carga/i })[i];
+    const reps = (i: number) => within(ex).getAllByRole("spinbutton", { name: /reps/i })[i];
+    await user.type(carga(0), "60");
+    await user.clear(reps(2));
+    await user.type(reps(2), "5");
+    await trocarTipo(user, ex, 2, /^drop/i);
+    await user.type(carga(0), "{Backspace}5"); // 60 → 65: a queda acompanha
+    expect(carga(1)).toHaveValue("52");
+    await trocarTipo(user, ex, 2, /^normal/i);
+    expect(carga(1)).toHaveValue("65");
+    await user.type(carga(0), "{Backspace}0");
+    await trocarTipo(user, ex, 3, /^falha/i);
+    expect(carga(2)).toHaveValue("60");
+    expect(reps(2)).toHaveValue(5);
+    // Virou queda: a carga passa a ser a sugerida; de volta a normal, a de cima. As reps digitadas ficam.
+    await trocarTipo(user, ex, 3, /^drop/i);
+    expect(carga(2)).toHaveValue("48");
+    expect(reps(2)).toHaveValue(5);
+    await trocarTipo(user, ex, 3, /^normal/i);
+    expect(carga(2)).toHaveValue("60");
+    expect(reps(2)).toHaveValue(5);
+  });
+
+  it("desmarcar uma série mantém o tipo trocado depois do ✓", async () => {
+    const chamadas = servidor((u, method, body) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u === "/api/sessoes/7/series/0/0") return json(SESSAO);
+      if (method === "PUT") return json({ ...SESSAO, exercicios: [{ ...SUPINO, feitas: [body as { ordem: number; carga_kg: number; reps: number }] }] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: "Marcar série 1" }));
+    await within(ex).findByRole("button", { name: "Desmarcar série 1" });
+    await trocarTipo(user, ex, 1, /^aquecimento/i);
+    await waitFor(() => expect(chamadas.filter((c) => c.method === "PUT")).toHaveLength(2));
+    await user.click(await within(ex).findByRole("button", { name: "Desmarcar série 1" }));
+    await user.click(await within(ex).findByRole("button", { name: "Marcar série 1" }));
+    await waitFor(() => expect(chamadas.filter((c) => c.method === "PUT")).toHaveLength(3));
+    expect(chamadas.filter((c) => c.method === "PUT").at(-1)!.body).toMatchObject({ tipo: "aquecimento" });
+  });
+
+  it("biset: agrupa os dois, vai para o par sem descanso e descansa pelo último", async () => {
+    const rosca = { ...SUPINO, ordem: 1, exercicio_id: "rosca_direta", nome: "Rosca direta", descanso_s: 75 };
+    servidorVivo([{ ...SUPINO, biset: true } as typeof SUPINO, rosca]);
+    const user = userEvent.setup();
+    renderSessao();
+    const grupo = await screen.findByRole("group", { name: "biset" });
+    expect(within(grupo).getAllByRole("region")).toHaveLength(2);
+    expect(within(grupo).getAllByRole("button", { name: /^descanso:/i })).toHaveLength(1);
+    await user.click(within(grupo).getAllByRole("button", { name: "Marcar série 1" })[0]);
+    expect(await screen.findByText("Sem descanso: Rosca direta")).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    await user.click(within(grupo).getByRole("button", { name: "Marcar série 1" }));
+    expect(await screen.findByRole("timer")).toHaveTextContent("1:15");
+    expect(screen.getByText("Próximo: Supino reto com barra")).toBeInTheDocument();
+  });
+
   it("rascunho de outra sessão que tinha o mesmo id é descartado", async () => {
     localStorage.setItem("hachibu:sessao:7:aberta", "2020-01-01T10:00:00Z");
     localStorage.setItem("hachibu:sessao:7:0-supino_reto:valores", JSON.stringify({ 0: { carga: "99", reps: "1" } }));
     localStorage.setItem("hachibu:sessao:7:descanso", String(Date.now() + 60000));
+    localStorage.setItem("hachibu:sessao:7:linhas", JSON.stringify({ "0-supino_reto": { extras: 2, tipos: { 0: "aquecimento" } } }));
     servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
     renderSessao();
     const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
-    expect(within(ex).getAllByRole("textbox", { name: /carga/i })[0]).toHaveValue("30");
+    expect(within(ex).getAllByRole("textbox", { name: /carga/i }).map((c) => (c as HTMLInputElement).value)).toEqual(["30", "30", "30"]);
+    expect(within(ex).getByRole("button", { name: /tipo da linha 1: normal/i })).toBeInTheDocument();
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
   });
 

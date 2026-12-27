@@ -41,7 +41,7 @@ from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_s
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
 from hachibu.treino.exercicios import por_id
 from hachibu.treino.fila import dados_da_fila
-from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
+from hachibu.treino.modelos import DE_TRABALHO, DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
 from hachibu.treino.sessoes import (
     ErroRegistro,
@@ -677,7 +677,8 @@ def validar_treino_do_dia(
         "base": plano.dias[base_dia].nome,
         "minutos": round(minutos_musculacao(dia)),
         "itens": [
-            f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}" for e in exercicios
+            f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}{e.tecnicas()}"
+            for e in dia.exercicios
         ],
     }
 
@@ -720,7 +721,7 @@ def aplicar_treino_do_dia(
             meta["id"],
             base_dia,
             local["local"] if local else None,
-            exercicios,
+            DiaPlano(dia=base_dia, nome=card["nome"], exercicios=exercicios).exercicios,
         )
     except SessaoJaAberta:
         raise ErroFerramenta("já há um treino aberto: nada foi criado.") from None
@@ -885,7 +886,7 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
     melhor = db.execute(
         "SELECT x.carga_kg, x.reps, s.data FROM series x JOIN sessoes s ON s.id = x.sessao_id "
         "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.finalizada_em IS NOT NULL "
-        f"AND x.carga_kg IS NOT NULL{filtro} "
+        f"AND x.carga_kg IS NOT NULL AND x.tipo != 'aquecimento'{filtro} "
         "ORDER BY x.carga_kg DESC, x.reps DESC LIMIT 1",
         args,
     ).fetchone()
@@ -899,7 +900,7 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
                 "series": [
                     dict(r)
                     for r in db.execute(
-                        "SELECT carga_kg, reps FROM series WHERE sessao_id = ? AND exercicio_id = ? "
+                        "SELECT carga_kg, reps, tipo FROM series WHERE sessao_id = ? AND exercicio_id = ? "
                         "ORDER BY ordem_exercicio, ordem",
                         (s["id"], exercicio_id),
                     )
@@ -919,7 +920,7 @@ def treinos_da_semana(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO
     feitos = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.local, s.duracao_min, s.distancia_km, s.esforco, "
         "s.modalidade, s.intensidade, s.sem_detalhes, COUNT(x.ordem) AS series FROM sessoes s "
-        "LEFT JOIN series x ON x.sessao_id = s.id "
+        f"LEFT JOIN series x ON x.sessao_id = s.id AND x.{DE_TRABALHO} "
         "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data BETWEEN ? AND ? "
         "GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, seg.isoformat(), dom.isoformat()),

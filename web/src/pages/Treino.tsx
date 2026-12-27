@@ -18,6 +18,7 @@ import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
 import { emAndamento, isoLocal } from "../sessaoAberta";
+import EditarDia from "../components/EditarDia";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
@@ -563,6 +564,8 @@ function RegistroCardio(props: {
   );
 }
 
+const TECNICA = { drop_set: "drop set na última", rest_pause: "rest-pause na última", falha: "última até a falha" };
+
 function Exercicios({ d }: { d: DiaTreino }) {
   if (!d.exercicios.length) return null;
   return (
@@ -571,8 +574,14 @@ function Exercicios({ d }: { d: DiaTreino }) {
         <li key={`${e.exercicio_id}-${i}`}>
           <span>{e.nome}</span>
           <span className="vt mudo">
-            {e.series} × {e.reps_min}–{e.reps_max} · {e.descanso_s} s
+            {e.series} × {e.reps_min}–{e.reps_max}
+            {!e.biset && ` · ${e.descanso_s} s`}
           </span>
+          {(e.tecnica || e.biset) && (
+            <span className="treino__tecnica">
+              {[e.tecnica && TECNICA[e.tecnica], e.biset && "biset com o próximo"].filter(Boolean).join(" · ")}
+            </span>
+          )}
         </li>
       ))}
     </ol>
@@ -723,6 +732,8 @@ export default function Treino() {
   // Troca do treino de hoje feita na tela (sem o coach): a divisão escolhida e a lista aberta.
   const [escolhido, setEscolhido] = useState<number | null>(null);
   const [trocando, setTrocando] = useState(false);
+  // Divisão (dia) com a edição à mão aberta.
+  const [editando, setEditando] = useState<number | null>(null);
   const [avisoCorrida, setAvisoCorrida] = useState<string | null>(null);
 
   // Sessão em andamento e treinos feitos na semana: opcionais (se falhar, a semana aparece sem as marcas).
@@ -1009,6 +1020,8 @@ export default function Treino() {
             reps_min: e.reps_min,
             reps_max: e.reps_max,
             descanso_s: e.descanso_s,
+            tecnica: e.tecnica,
+            biset: e.biset,
           })),
         }
       : plano.dias[muscHojeIdx];
@@ -1262,7 +1275,29 @@ export default function Treino() {
                     </span>
                     <span className="mudo">{d.exercicios.length} exercícios</span>
                   </summary>
-                  <Exercicios d={d} />
+                  {editando === d.dia ? (
+                    <EditarDia
+                      dia={d}
+                      versao={plano.versao}
+                      aoFechar={() => setEditando(null)}
+                      aoSalvar={(p) => {
+                        setPlano(p);
+                        setEditando(null);
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <Exercicios d={d} />
+                      <button
+                        type="button"
+                        className="treino__livre treino__editar"
+                        aria-label={`Editar ${d.nome}`}
+                        onClick={() => setEditando(d.dia)}
+                      >
+                        editar séries, descanso e técnicas
+                      </button>
+                    </>
+                  )}
                 </details>
               </li>
             ))}

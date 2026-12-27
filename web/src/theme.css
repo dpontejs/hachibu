@@ -2820,6 +2820,55 @@ a.abas__aba {
 .treino__exercicios .vt {
   font-size: 18px;
 }
+.treino__tecnica {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--agua);
+}
+.treino__editar {
+  min-height: 48px;
+}
+.editar-dia {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+.editar-dia fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--trilho);
+  border-radius: 10px;
+}
+.editar-dia legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.editar-dia__campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.editar-dia input[type="text"],
+.editar-dia select {
+  min-height: 48px;
+}
+.editar-dia__biset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.editar-dia__biset input {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--acento);
+}
 .treino__corrida {
   border-top: 1px dashed var(--trilho);
   padding-top: 10px;
@@ -3107,6 +3156,75 @@ a.abas__aba {
 .sessao__n {
   font-size: 20px;
   color: var(--mudo);
+}
+button.sessao__n {
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline dotted 1px;
+  text-underline-offset: 5px;
+  cursor: pointer;
+}
+button.sessao__n:disabled {
+  cursor: default;
+  text-decoration: none;
+}
+.sessao__n--aquecimento {
+  color: var(--carb);
+}
+.sessao__n--drop {
+  color: var(--agua);
+}
+.sessao__n--rest_pause {
+  color: var(--streak);
+}
+.sessao__n--falha {
+  color: var(--prot);
+}
+.sessao__tipos {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+}
+.sessao__tipos button {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  min-height: 48px;
+  border: 0;
+  border-top: 1px solid var(--trilho);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.sessao__tipos button[aria-pressed="true"] {
+  background: var(--acento-fundo);
+}
+.sessao__tipos .vt {
+  font-size: 24px;
+  text-align: center;
+}
+.sessao__tipos .mudo {
+  font-size: 13px;
+}
+.sessao__biset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px 8px;
+  border: 1px solid var(--agua);
+  border-radius: 12px;
+}
+.sessao__biset > .px {
+  font-size: 10px;
+  color: var(--agua);
+}
+.sessao__biset > .mudo {
+  font-size: 13px;
+}
+.sessao__biset .sessao__exercicio {
+  padding: 12px 8px;
 }
 .sessao__check {
   height: 48px;
@@ -3711,6 +3829,7 @@ a.abas__aba {
   gap: 10px;
   margin-top: 10px;
 }
+.editar-dia select,
 .treino__passado select {
   min-height: 44px;
   font-size: 16px;
@@ -3720,6 +3839,7 @@ a.abas__aba {
   border-radius: var(--raio-p);
   padding: 0 10px;
 }
+.editar-dia select:focus-visible,
 .treino__passado select:focus-visible {
   outline: 2px solid var(--acento);
   outline-offset: 2px;

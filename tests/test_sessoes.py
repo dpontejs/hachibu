@@ -55,14 +55,14 @@ def test_uma_sessao_aberta_por_vez_e_ela_pode_ser_retomada(com_plano):
     serie(com_plano, s["id"], 0, 0, 40, 10)
     aberta = com_plano.get("/api/sessoes/aberta").json()
     assert aberta["id"] == s["id"]
-    assert aberta["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 40, "reps": 10}]
+    assert aberta["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 40, "reps": 10, "tipo": "normal"}]
 
 
 def test_serie_marcada_de_novo_atualiza_e_desmarcar_apaga(com_plano):
     s = iniciar(com_plano, plano_dia=0)
     serie(com_plano, s["id"], 0, 0, 40, 10)
     depois = serie(com_plano, s["id"], 0, 0, 42.5, 8)
-    assert depois["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 42.5, "reps": 8}]
+    assert depois["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 42.5, "reps": 8, "tipo": "normal"}]
     assert com_plano.delete(f"/api/sessoes/{s['id']}/series/0/0").status_code == 200
     assert com_plano.get(f"/api/sessoes/{s['id']}").json()["exercicios"][0]["feitas"] == []
 
@@ -106,7 +106,9 @@ def test_ultima_carga_prefere_o_mesmo_local(com_plano):
     com_plano.post(f"/api/sessoes/{b['id']}/finalizar")
 
     ultima = com_plano.get("/api/exercicios/supino_reto/ultima", params={"local": "Smart Fit centro"}).json()
-    assert ultima["local"] == "Smart Fit centro" and ultima["series"] == [{"carga_kg": 30, "reps": 10}]
+    assert ultima["local"] == "Smart Fit centro" and ultima["series"] == [
+        {"carga_kg": 30, "reps": 10, "tipo": "normal"}
+    ]
     assert com_plano.get("/api/exercicios/supino_reto/ultima").json()["series"][0]["carga_kg"] == 24
     # Sem registro naquele local, vale a última de qualquer local.
     outro = com_plano.get("/api/exercicios/supino_reto/ultima", params={"local": "Hotel"}).json()
@@ -118,7 +120,7 @@ def test_sessao_nova_ja_traz_a_ultima_vez_do_mesmo_local(com_plano):
     serie(com_plano, a["id"], 0, 0, 30, 10)
     com_plano.post(f"/api/sessoes/{a['id']}/finalizar")
     b = iniciar(com_plano, plano_dia=0, local="Smart Fit centro")
-    assert b["exercicios"][0]["ultima"]["series"] == [{"carga_kg": 30, "reps": 10}]
+    assert b["exercicios"][0]["ultima"]["series"] == [{"carga_kg": 30, "reps": 10, "tipo": "normal"}]
     # A sessão atual não conta como "última".
     serie(com_plano, b["id"], 0, 0, 35, 10)
     assert (
@@ -201,7 +203,7 @@ def test_trocar_pelo_mesmo_exercicio_nao_apaga_as_series(com_plano):
     s = iniciar(com_plano, plano_dia=0)
     serie(com_plano, s["id"], 0, 0, 40, 10)
     r = com_plano.put(f"/api/sessoes/{s['id']}/exercicios/0", json={"exercicio_id": "supino_reto"})
-    assert r.json()["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 40, "reps": 10}]
+    assert r.json()["exercicios"][0]["feitas"] == [{"ordem": 0, "carga_kg": 40, "reps": 10, "tipo": "normal"}]
 
 
 def test_exercicio_com_faixa_invertida_422(com_plano):
@@ -239,7 +241,7 @@ def test_trocar_com_series_feitas_mantem_as_feitas_e_o_novo_entra_abaixo(com_pla
     assert ex[1]["series_planejadas"] == max(planejadas - 2, 1) and ex[1]["feitas"] == []
     assert (ex[1]["reps_min"], ex[1]["reps_max"]) == (antes[0]["reps_min"], antes[0]["reps_max"])
     # A série do exercício seguinte acompanhou a nova posição dele.
-    assert ex[2]["feitas"] == [{"ordem": 0, "carga_kg": 50, "reps": 8}]
+    assert ex[2]["feitas"] == [{"ordem": 0, "carga_kg": 50, "reps": 8, "tipo": "normal"}]
     assert len(ex) == len(antes) + 1
 
 

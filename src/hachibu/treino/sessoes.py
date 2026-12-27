@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from hachibu import geral
 from hachibu.auth import UserId
@@ -18,6 +18,7 @@ from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.treino.aerobico import apagar_registro, ocupado
 from hachibu.treino.exercicios import por_id
+from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
 
 router = APIRouter(prefix="/api")
@@ -36,6 +37,7 @@ class SerieIn(BaseModel):
     ordem: int = Field(ge=0, le=30)
     carga_kg: float | None = Field(default=None, ge=0, le=1000)  # vazio = peso do corpo
     reps: int = Field(ge=1, le=100)
+    tipo: TipoSerie = "normal"
 
 
 class LocalIn(BaseModel):
@@ -43,19 +45,13 @@ class LocalIn(BaseModel):
     local: Local | None = None
 
 
-class ExercicioIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ExercicioIn(ExercicioPlano):
+    """Exercício acrescentado na sessão: a prescrição do plano, com padrões."""
+
     exercicio_id: str = Field(max_length=60)
     series: int = Field(default=3, ge=1, le=10)
     reps_min: int = Field(default=8, ge=1, le=30)
     reps_max: int = Field(default=12, ge=1, le=30)
-    descanso_s: int = Field(default=90, ge=15, le=600)
-
-    @model_validator(mode="after")
-    def _faixa(self):
-        if self.reps_max < self.reps_min:
-            raise ValueError("reps_max menor que reps_min")
-        return self
 
 
 class DescansoIn(BaseModel):
@@ -98,7 +94,8 @@ def ultima_vez(
             args.append(local)
         return db.execute(
             "SELECT s.id, s.data, s.local FROM series x JOIN sessoes s ON s.id = x.sessao_id "
-            "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.id != ? AND s.finalizada_em IS NOT NULL"
+            "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.id != ? AND s.finalizada_em IS NOT NULL "
+            "AND x.tipo != 'aquecimento'"
             f"{filtro} "
             "ORDER BY s.iniciada_em DESC LIMIT 1",
             args,
@@ -108,7 +105,7 @@ def ultima_vez(
     if sessao is None:
         return None
     series = db.execute(
-        "SELECT carga_kg, reps FROM series WHERE sessao_id = ? AND exercicio_id = ? "
+        "SELECT carga_kg, reps, tipo FROM series WHERE sessao_id = ? AND exercicio_id = ? "
         "ORDER BY ordem_exercicio, ordem",
         (sessao["id"], exercicio_id),
     ).fetchall()
@@ -121,7 +118,7 @@ def montar(db, user_id: int, sessao) -> dict:
         "SELECT * FROM sessao_exercicios WHERE sessao_id = ? ORDER BY ordem", (sessao["id"],)
     ):
         feitas = db.execute(
-            "SELECT ordem, carga_kg, reps FROM series WHERE sessao_id = ? AND ordem_exercicio = ? "
+            "SELECT ordem, carga_kg, reps, tipo FROM series WHERE sessao_id = ? AND ordem_exercicio = ? "
             "ORDER BY ordem",
             (sessao["id"], e["ordem"]),
         ).fetchall()
@@ -135,6 +132,9 @@ def montar(db, user_id: int, sessao) -> dict:
                 "reps_min": e["reps_min"],
                 "reps_max": e["reps_max"],
                 "descanso_s": e["descanso_s"],
+                "tecnica": e["tecnica"],
+                "biset": bool(e["biset"]),
+                "volta": e["volta"],
                 "feitas": [dict(f) for f in feitas],
                 "ultima": ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"]),
             }
@@ -151,11 +151,22 @@ def montar(db, user_id: int, sessao) -> dict:
     }
 
 
-def _inserir_exercicio(db, sessao_id: int, ordem: int, e: ExercicioIn) -> None:
+def _inserir_exercicio(db, sessao_id: int, ordem: int, e: ExercicioPlano, volta: int = 0) -> None:
     db.execute(
         "INSERT INTO sessao_exercicios (sessao_id, ordem, exercicio_id, series_planejadas, reps_min, "
-        "reps_max, descanso_s) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (sessao_id, ordem, e.exercicio_id, e.series, e.reps_min, e.reps_max, e.descanso_s),
+        "reps_max, descanso_s, tecnica, biset, volta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            sessao_id,
+            ordem,
+            e.exercicio_id,
+            e.series,
+            e.reps_min,
+            e.reps_max,
+            e.descanso_s,
+            e.tecnica,
+            e.biset,
+            volta,
+        ),
     )
 
 
@@ -183,13 +194,7 @@ def abrir_sessao(db, user_id, data, nome, plano_id, plano_dia, local, exercicios
                 db,
                 cur.lastrowid,
                 ordem,
-                ExercicioIn(
-                    exercicio_id=e.exercicio_id,
-                    series=e.series,
-                    reps_min=e.reps_min,
-                    reps_max=e.reps_max,
-                    descanso_s=e.descanso_s,
-                ),
+                e,
             )
         db.execute("COMMIT")
     except sqlite3.IntegrityError:
@@ -282,7 +287,8 @@ def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: dat
         if db.execute(
             "SELECT 1 FROM sessoes s WHERE user_id = ? AND tipo = 'musculacao' AND data = ? "
             "AND plano_dia = ? AND finalizada_em IS NOT NULL "
-            "AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id))",
+            "AND (sem_detalhes = 1 OR EXISTS "
+            f"(SELECT 1 FROM series WHERE sessao_id = s.id AND {DE_TRABALHO}))",
             (user_id, dados.data.isoformat(), dados.plano_dia),
         ).fetchone():
             raise ErroRegistro(409, f"{dia.nome} já está registrado em {dados.data.isoformat()}")
@@ -314,13 +320,7 @@ def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: dat
                 db,
                 cur.lastrowid,
                 ordem,
-                ExercicioIn(
-                    exercicio_id=e.exercicio_id,
-                    series=e.series,
-                    reps_min=e.reps_min,
-                    reps_max=e.reps_max,
-                    descanso_s=e.descanso_s,
-                ),
+                e,
             )
         feitas: dict[int, int] = {}
         for serie in dados.series:
@@ -379,7 +379,8 @@ def historico(user_id: UserId, db: Db, de: str, ate: str) -> list[dict]:
     rows = db.execute(
         "SELECT s.id, s.tipo, s.data, s.nome, s.plano_dia, s.local, s.duracao_min, s.distancia_km, "
         "s.esforco, s.modalidade, s.intensidade, s.sem_detalhes, COUNT(x.ordem) AS series FROM sessoes s "
-        "LEFT JOIN series x ON x.sessao_id = s.id WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL "
+        f"LEFT JOIN series x ON x.sessao_id = s.id AND x.{DE_TRABALHO} "
+        "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL "
         "AND s.data BETWEEN ? AND ? GROUP BY s.id ORDER BY s.data, s.id",
         (user_id, de, ate),
     ).fetchall()
@@ -409,12 +410,13 @@ def marcar_serie(id_: int, dados: SerieIn, user_id: UserId, db: Db) -> dict:
     sessao = _sessao(db, user_id, id_, escrita=True)
     # Uma instrução só: o exercicio_id vem da mesma leitura da posição (uma troca no meio não o desalinha).
     cur = db.execute(
-        "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, feita_em) "
-        "SELECT sessao_id, ordem, ?, exercicio_id, ?, ?, ? FROM sessao_exercicios "
+        "INSERT INTO series (sessao_id, ordem_exercicio, ordem, exercicio_id, carga_kg, reps, tipo, "
+        "feita_em) SELECT sessao_id, ordem, ?, exercicio_id, ?, ?, ?, ? FROM sessao_exercicios "
         "WHERE sessao_id = ? AND ordem = ? "
         "ON CONFLICT(sessao_id, ordem_exercicio, ordem) DO UPDATE SET "
-        "carga_kg = excluded.carga_kg, reps = excluded.reps, feita_em = excluded.feita_em",
-        (dados.ordem, dados.carga_kg, dados.reps, _agora(), id_, dados.ordem_exercicio),
+        "carga_kg = excluded.carga_kg, reps = excluded.reps, tipo = excluded.tipo, "
+        "feita_em = excluded.feita_em",
+        (dados.ordem, dados.carga_kg, dados.reps, dados.tipo, _agora(), id_, dados.ordem_exercicio),
     )
     if cur.rowcount == 0:
         raise HTTPException(404, "exercicio_inexistente_na_sessao")
@@ -522,6 +524,17 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
     ]
     if total > 40:
         raise HTTPException(422, "exercicios_demais")
+    # No biset, os dois ficam no grupo, e o novo entra na volta em que o antigo
+    # parou (a queda não é uma volta).
+    voltas = db.execute(
+        "SELECT COUNT(*) AS n FROM series WHERE sessao_id = ? AND ordem_exercicio = ? "
+        "AND tipo NOT IN ('drop', 'rest_pause')",
+        (id_, ordem),
+    ).fetchone()["n"]
+    anterior = db.execute(
+        "SELECT biset FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem - 1)
+    ).fetchone()
+    no_biset = bool(atual["biset"] or (anterior and anterior["biset"]))
     # Em dois passos (negativo e de volta): somar 1 direto colidiria com a chave (sessao_id, ordem).
     for tabela, coluna in (("sessao_exercicios", "ordem"), ("series", "ordem_exercicio")):
         db.execute(
@@ -531,8 +544,9 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
         db.execute(f"UPDATE {tabela} SET {coluna} = -{coluna} WHERE sessao_id = ? AND {coluna} < 0", (id_,))
     # Até a última série feita (com lacuna, a posição dela continua valendo).
     db.execute(
-        "UPDATE sessao_exercicios SET series_planejadas = ? WHERE sessao_id = ? AND ordem = ?",
-        (ate, id_, ordem),
+        "UPDATE sessao_exercicios SET series_planejadas = ?, tecnica = NULL, biset = ? "
+        "WHERE sessao_id = ? AND ordem = ?",
+        (ate, no_biset, id_, ordem),
     )
     restantes = max(atual["series_planejadas"] - ate, 1)
     _inserir_exercicio(
@@ -545,7 +559,10 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
             reps_min=atual["reps_min"],
             reps_max=atual["reps_max"],
             descanso_s=atual["descanso_s"],
+            tecnica=atual["tecnica"],
+            biset=atual["biset"],
         ),
+        volta=atual["volta"] + voltas if no_biset else 0,
     )
 
 
@@ -555,8 +572,10 @@ def finalizar(id_: int, request: Request, user_id: UserId, db: Db) -> dict:
     fim = datetime.now(UTC)
     db.execute("UPDATE sessoes SET finalizada_em = ? WHERE id = ?", (fim.isoformat(), id_))
     totais = db.execute(
-        "SELECT COUNT(*) AS series, COALESCE(SUM(COALESCE(carga_kg, 0) * reps), 0) AS volume FROM series "
-        "WHERE sessao_id = ?",
+        # Aquecimento não é volume; a queda do drop e o rest-pause são carga movida, mas não uma série a mais.
+        f"SELECT COALESCE(SUM({DE_TRABALHO}), 0) AS series, "
+        "COALESCE(SUM(COALESCE(carga_kg, 0) * reps), 0) AS volume FROM series "
+        "WHERE sessao_id = ? AND tipo != 'aquecimento'",
         (id_,),
     ).fetchone()
     if totais["series"]:  # sessão vazia não é treino (o mesmo critério da fila)

@@ -191,6 +191,9 @@ export interface ConversaCoach {
 
 // ---------- treino ----------
 
+export type Tecnica = "drop_set" | "rest_pause" | "falha";
+export type TipoSerie = "normal" | "aquecimento" | "drop" | "rest_pause" | "falha";
+
 export interface ExercicioDia {
   exercicio_id: string;
   nome: string;
@@ -199,6 +202,10 @@ export interface ExercicioDia {
   reps_min: number;
   reps_max: number;
   descanso_s: number;
+  /** Só na última série. */
+  tecnica?: Tecnica | null;
+  /** Emendado com o próximo exercício da lista. */
+  biset?: boolean;
 }
 
 export interface CorridaDia {
@@ -333,12 +340,13 @@ export interface SerieFeita {
   ordem: number;
   carga_kg: number | null;
   reps: number;
+  tipo?: TipoSerie;
 }
 
 export interface UltimaVez {
   data: string;
   local: string | null;
-  series: { carga_kg: number | null; reps: number }[];
+  series: { carga_kg: number | null; reps: number; tipo?: TipoSerie }[];
 }
 
 export interface ExercicioSessao {
@@ -349,6 +357,10 @@ export interface ExercicioSessao {
   reps_min: number;
   reps_max: number;
   descanso_s: number;
+  tecnica?: Tecnica | null;
+  biset?: boolean;
+  /** Volta do biset em que entrou, quando substitui outro no meio do treino. */
+  volta?: number;
   feitas: SerieFeita[];
   ultima: UltimaVez | null;
 }
@@ -842,6 +854,9 @@ export const api = {
       throw e;
     }
   },
+  /** Muda à mão a musculação de um dia do plano: vira uma versão nova. */
+  editarDiaDoPlano: (dia: number, versao_base: number, exercicios: Omit<ExercicioDia, "nome" | "grupo">[]) =>
+    request<PlanoTreino>("PUT", `/plano/dias/${dia}/exercicios`, { versao_base, exercicios }),
   /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
   apagarPlano: () => request<unknown>("DELETE", "/plano"),
   registrarTreinoPassado: (corpo: { plano_dia: number; data: string }) =>
@@ -864,7 +879,7 @@ export const api = {
   sessao: (id: number) => request<SessaoTreino>("GET", `/sessoes/${id}`),
   sessoesFeitas: (de: string, ate: string) =>
     request<SessaoFeita[]>("GET", `/sessoes?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`),
-  marcarSerie: (id: number, corpo: { ordem_exercicio: number; ordem: number; carga_kg: number | null; reps: number }) =>
+  marcarSerie: (id: number, corpo: { ordem_exercicio: number; ordem: number; carga_kg: number | null; reps: number; tipo: TipoSerie }) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/series`, corpo),
   desmarcarSerie: (id: number, ordemExercicio: number, ordem: number) =>
     request<SessaoTreino>("DELETE", `/sessoes/${id}/series/${ordemExercicio}/${ordem}`),
@@ -979,6 +994,7 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
+    if (e.detail === "plano_mudou") return "O plano mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";
     if (e.status === 429) return "Muitas tentativas. Espere alguns minutos.";

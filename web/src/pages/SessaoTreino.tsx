@@ -5,10 +5,25 @@ import {
   mensagemDeErro,
   type ExercicioSessao,
   type ResumoSessao,
+  type SerieFeita,
   type SessaoTreino as Sessao,
+  type TipoSerie,
 } from "../api";
 import { bipe, destravarSom, useTelaAcesa } from "../aviso";
 import { ativarPush, estadoPush, type EstadoPush } from "../push";
+import {
+  SEM_MUDANCA,
+  TIPOS,
+  anteriorDe,
+  continua,
+  descansoAntesDe,
+  deTrabalho,
+  gruposDe,
+  proximaSerie,
+  rotuloDe,
+  tiposDe,
+  type Linhas,
+} from "../series";
 import { RASCUNHO, abrirRascunho, limparRascunhos } from "../sessaoAberta";
 
 const DESCANSO_MIN = 15;
@@ -16,27 +31,23 @@ const DESCANSO_MAX = 600;
 /** Teto do aviso por push no servidor: o descanso em andamento não passa dele. */
 const DESCANSO_ATUAL_MAX = 900;
 
-/** A primeira série planejada sem ✓ do exercício, ou -1. */
-function primeiraLivre(e: ExercicioSessao): number {
-  for (let ordem = 0; ordem < e.series_planejadas; ordem++)
-    if (!e.feitas.some((f) => f.ordem === ordem)) return ordem;
-  return -1;
-}
-
-/** A próxima série: do exercício marcado por último (`atual`), senão de um já começado, senão o primeiro que falta. */
-function proximaSerie(exercicios: ExercicioSessao[], atual: number | null): { e: ExercicioSessao; ordem: number } | null {
-  const faltam = exercicios.filter((e) => primeiraLivre(e) >= 0);
-  const e = faltam.find((x) => x.ordem === atual) ?? faltam.find((x) => x.feitas.length > 0) ?? faltam[0];
-  return e ? { e, ordem: primeiraLivre(e) } : null;
-}
+type LinhasDe = (e: ExercicioSessao) => Linhas;
 
 /** O que vem a seguir, para a barra e para a notificação de fim do descanso. */
-function textoProxima(exercicios: ExercicioSessao[], atual: number | null): string {
+function textoProxima(exercicios: ExercicioSessao[], atual: number | null, linhasDe: LinhasDe): string {
   if (!exercicios.length) return "Acrescente um exercício para começar.";
-  const p = proximaSerie(exercicios, atual);
+  const p = proximaSerie(exercicios, atual, linhasDe);
   if (!p) return "Última série feita. Hora de finalizar?";
-  if (atual !== null && p.e.ordem !== atual) return `Próximo: ${p.e.nome}`;
-  return `${p.e.nome} · série ${p.ordem + 1} de ${p.e.series_planejadas}`;
+  const { e, ordem, tipo } = p;
+  if (atual !== null && e.ordem !== atual) {
+    const noBiset = gruposDe(exercicios).some((g) => g.includes(e) && g.some((x) => x.ordem === atual));
+    return `${noBiset && e.ordem > atual ? "Sem descanso" : "Próximo"}: ${e.nome}`;
+  }
+  if (tipo === "drop") return `${e.nome} · drop, sem descanso`;
+  if (tipo === "rest_pause") return `${e.nome} · rest-pause, mesma carga`;
+  if (tipo === "aquecimento") return `${e.nome} · aquecimento`;
+  const trabalho = tiposDe(e, linhasDe(e)).map((t, i) => (deTrabalho(t) ? i : -1)).filter((i) => i >= 0);
+  return `${e.nome} · série ${trabalho.indexOf(ordem) + 1} de ${trabalho.length}`;
 }
 
 /** Carga digitada: vazio = peso do corpo (null); "32,5" ou "32.5" = 32.5; qualquer outra coisa = inválida. */
@@ -48,16 +59,6 @@ export function lerCarga(texto: string): number | null | undefined {
 
 const kg = (v: number | null) => (v === null ? "corpo" : String(v).replace(".", ","));
 const relogio = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
-
-/** Valores iniciais de uma linha: o que já foi feito, senão a última vez, senão vazio. */
-function inicial(e: ExercicioSessao, ordem: number): { carga: string; reps: string } {
-  const feita = e.feitas.find((f) => f.ordem === ordem);
-  const texto = (c: number | null) => (c === null ? "" : String(c).replace(".", ","));
-  if (feita) return { carga: texto(feita.carga_kg), reps: String(feita.reps) };
-  const anterior = e.ultima?.series[ordem] ?? e.ultima?.series.at(-1);
-  if (anterior) return { carga: texto(anterior.carga_kg), reps: String(anterior.reps) };
-  return { carga: "", reps: String(e.reps_min) };
-}
 
 function useRascunho<T>(chave: string, inicial: T) {
   const [valor, setValor] = useState<T>(() => {
@@ -245,14 +246,27 @@ function DescansoPadrao({ segundos, onMudar }: { segundos: number; onMudar: (s: 
   );
 }
 
+const textoCarga = (c: number | null) => (c === null ? "" : String(c).replace(".", ","));
+/** Sugestão da queda quando não há uma anterior: 80% da carga de cima, de 0,5 em 0,5 kg. */
+const QUEDA = 0.8;
+
+/** `editada` e `repsEditadas`: digitadas à mão, não vindas da última vez nem da série de cima. */
+type Valor = { carga: string; reps: string; editada?: boolean; repsEditadas?: boolean };
+/** O aquecimento e a queda do drop têm carga própria: não passam nem recebem a das outras. */
+const cargaPropria = (t: TipoSerie) => t === "aquecimento" || t === "drop";
+
 function Exercicio({
   e,
   vez,
+  linhas,
+  onLinhas,
+  mostrarDescanso,
   rascunho,
   ocupado,
   somenteLeitura,
   onMarcar,
   onDesmarcar,
+  onTipo,
   onTrocar,
   onDescanso,
   naSessao,
@@ -260,40 +274,84 @@ function Exercicio({
   e: ExercicioSessao;
   /** A série que vem agora, se for deste exercício. */
   vez: number | null;
+  linhas: Linhas;
+  onLinhas: (l: Linhas) => void;
+  /** No biset, só o último exercício tem descanso. */
+  mostrarDescanso: boolean;
   /** Chave do rascunho deste exercício no aparelho. */
   rascunho: string;
   naSessao: string[];
   ocupado: boolean;
   somenteLeitura: boolean;
-  onMarcar: (ordem: number, carga: number | null, reps: number) => void;
+  onMarcar: (ordem: number, carga: number | null, reps: number, tipo: TipoSerie) => void;
   onDesmarcar: (ordem: number) => void;
+  /** Troca o tipo de uma série já feita. */
+  onTipo: (feita: SerieFeita, tipo: TipoSerie) => void;
   onTrocar: (exercicioId: string) => void;
   onDescanso: (segundos: number) => Promise<boolean>;
 }) {
-  const feitasMax = e.feitas.reduce((m, f) => Math.max(m, f.ordem + 1), 0);
-  const [extras, setExtras] = useRascunho(`${rascunho}:extras`, 0);
-  const linhas = Math.max(e.series_planejadas + extras, feitasMax);
-  const [valores, setValores] = useRascunho<Record<number, { carga: string; reps: string; editada?: boolean }>>(
-    `${rascunho}:valores`,
-    {},
-  );
+  const tipos = tiposDe(e, linhas);
+  const [valores, setValores] = useRascunho<Record<number, Valor>>(`${rascunho}:valores`, {});
   const [trocando, setTrocando] = useState(false);
-  const valor = (ordem: number) => valores[ordem] ?? inicial(e, ordem);
-  const feita = (ordem: number) => e.feitas.some((f) => f.ordem === ordem);
+  const [tipoAberto, setTipoAberto] = useState<number | null>(null);
+  const feitaEm = (ordem: number) => e.feitas.find((f) => f.ordem === ordem);
+
+  /** O que a linha mostra: o digitado, senão o feito, senão a série correspondente da última vez. */
+  const valor = (ordem: number): Valor => valores[ordem] ?? sugestao(ordem, tipos);
+  function sugestao(ordem: number, tipos: TipoSerie[]): Valor {
+    const base = feitaEm(ordem) ?? anteriorDe(e, tipos, ordem).igual;
+    if (base) return { carga: textoCarga(base.carga_kg), reps: String(base.reps) };
+    if (ordem > 0 && continua(tipos[ordem])) {
+      const { carga } = valor(ordem - 1);
+      const n = lerCarga(carga);
+      return {
+        carga: n && tipos[ordem] === "drop" ? textoCarga(Math.round(n * QUEDA * 2) / 2) : carga,
+        reps: String(e.reps_min),
+      };
+    }
+    const { ultimaDoTipo } = anteriorDe(e, tipos, ordem);
+    return { carga: ultimaDoTipo ? textoCarga(ultimaDoTipo.carga_kg) : "", reps: String(ultimaDoTipo?.reps ?? e.reps_min) };
+  }
   const mudarReps = (ordem: number, reps: string) =>
-    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), reps } }));
+    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), reps, repsEditadas: true } }));
   /** A carga desce para as séries de baixo que ainda não foram feitas nem editadas à mão. */
   const mudarCarga = (ordem: number, carga: string) =>
     setValores((atual) => {
       const novo = { ...atual, [ordem]: { ...valor(ordem), carga, editada: true } };
-      for (let i = ordem + 1; i < linhas; i++)
-        if (!feita(i) && !atual[i]?.editada) novo[i] = { ...valor(i), carga };
+      if (!cargaPropria(tipos[ordem]))
+        for (let i = ordem + 1; i < tipos.length; i++)
+          if (!cargaPropria(tipos[i]) && !feitaEm(i) && !atual[i]?.editada) novo[i] = { ...valor(i), carga };
       return novo;
     });
-  /** A série nova começa igual à de cima, que já tem a carga de hoje. */
+  /** A série nova começa igual à de cima, que já tem a carga de hoje; depois de uma queda, vem outra queda. */
   const acrescentar = () => {
-    if (linhas > 0) setValores((atual) => ({ ...atual, [linhas]: { ...valor(linhas - 1), editada: false } }));
-    setExtras((n) => n + 1);
+    const nova = tipos.length;
+    const tipo = nova > 0 && continua(tipos[nova - 1]) ? tipos[nova - 1] : "normal";
+    if (nova > 0 && tipo !== "drop") setValores((atual) => ({ ...atual, [nova]: { ...valor(nova - 1), editada: false } }));
+    onLinhas({ extras: linhas.extras + 1, tipos: { ...linhas.tipos, [nova]: tipo } });
+  };
+  const mudarTipo = (ordem: number, tipo: TipoSerie) => {
+    setTipoAberto(null);
+    // Também na série já feita: se ela for desmarcada, a linha guarda o tipo.
+    onLinhas({ ...linhas, tipos: { ...linhas.tipos, [ordem]: tipo } });
+    const feita = feitaEm(ordem);
+    if (feita) return onTipo(feita, tipo);
+    const v = valor(ordem);
+    if (v.editada || (!cargaPropria(tipo) && !cargaPropria(tipos[ordem]))) return;
+    // Passou a ter (ou deixou de ter) carga própria: a sugestão muda; o que foi digitado fica.
+    // Sem reps digitadas, a linha fica sem rascunho e a queda acompanha a carga de cima.
+    if (cargaPropria(tipo) && !v.repsEditadas) return setValores(({ [ordem]: _, ...resto }) => resto);
+    const novos = tipos.map((t, i) => (i === ordem ? tipo : t));
+    const deCima = novos.slice(0, ordem).map(cargaPropria).lastIndexOf(false);
+    const nova = sugestao(ordem, novos);
+    setValores((atual) => ({
+      ...atual,
+      [ordem]: {
+        ...nova,
+        ...(!cargaPropria(tipo) && deCima >= 0 && { carga: valor(deCima).carga }),
+        ...(v.repsEditadas && { reps: v.reps, repsEditadas: true }),
+      },
+    }));
   };
 
   return (
@@ -319,7 +377,7 @@ function Exercicio({
             ? `última vez: ${e.ultima.data.slice(8, 10)}/${e.ultima.data.slice(5, 7)}${e.ultima.local ? ` · ${e.ultima.local}` : ""}`
             : "primeira vez com este exercício"}
         </p>
-        {!somenteLeitura && <DescansoPadrao segundos={e.descanso_s} onMudar={onDescanso} />}
+        {!somenteLeitura && mostrarDescanso && <DescansoPadrao segundos={e.descanso_s} onMudar={onDescanso} />}
       </div>
       {trocando && e.feitas.length > 0 && (
         <p className="mudo sessao__aviso-busca">
@@ -336,7 +394,7 @@ function Exercicio({
           onEscolher={(id) => {
             setTrocando(false);
             // Com séries feitas, este exercício continua: só as linhas extras somem (o novo entra abaixo).
-            if (e.feitas.length) setExtras(0);
+            if (e.feitas.length) onLinhas(SEM_MUDANCA);
             else setValores({});
             onTrocar(id);
           }}
@@ -349,41 +407,46 @@ function Exercicio({
         <span>Reps</span>
       </div>
       <ol className="sessao__series">
-        {Array.from({ length: linhas }, (_, ordem) => {
-          const marcada = feita(ordem);
+        {tipos.map((tipo, ordem) => {
+          const marcada = feitaEm(ordem) !== undefined;
           const v = valor(ordem);
-          const anterior = e.ultima?.series[ordem];
+          const anterior = anteriorDe(e, tipos, ordem).igual;
           const classe = marcada ? " sessao__serie--feita" : vez === ordem ? " sessao__serie--vez" : "";
           return (
-            <li
-              key={ordem}
-              className={`sessao__serie${classe}`}
-              aria-current={vez === ordem ? "step" : undefined}
-            >
-              <span className="vt sessao__n">{ordem + 1}</span>
+            <li key={ordem} className={`sessao__serie${classe}`} aria-current={vez === ordem ? "step" : undefined}>
+              <button
+                type="button"
+                className={`vt sessao__n sessao__n--${tipo}`}
+                aria-label={`Tipo da linha ${ordem + 1}: ${TIPOS[tipo].nome}. Mudar`}
+                aria-expanded={tipoAberto === ordem}
+                disabled={somenteLeitura || ocupado}
+                onClick={() => setTipoAberto((t) => (t === ordem ? null : ordem))}
+              >
+                {rotuloDe(tipos, ordem)}
+              </button>
               <span className="vt mudo sessao__anterior">
                 <span className="so-leitor">Anterior: </span>
                 {anterior ? `${kg(anterior.carga_kg)} × ${anterior.reps}` : "—"}
               </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`Carga da série ${ordem + 1} (kg)`}
-                  aria-invalid={lerCarga(v.carga) === undefined}
-                  placeholder="kg"
-                  value={v.carga}
-                  disabled={marcada || somenteLeitura}
-                  onChange={(ev) => mudarCarga(ordem, ev.target.value)}
-                />
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  aria-label={`Reps da série ${ordem + 1}`}
-                  value={v.reps}
-                  disabled={marcada || somenteLeitura}
-                  onChange={(ev) => mudarReps(ordem, ev.target.value)}
-                />
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label={`Carga da série ${ordem + 1} (kg)`}
+                aria-invalid={lerCarga(v.carga) === undefined}
+                placeholder="kg"
+                value={v.carga}
+                disabled={marcada || somenteLeitura}
+                onChange={(ev) => mudarCarga(ordem, ev.target.value)}
+              />
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                aria-label={`Reps da série ${ordem + 1}`}
+                value={v.reps}
+                disabled={marcada || somenteLeitura}
+                onChange={(ev) => mudarReps(ordem, ev.target.value)}
+              />
               {!somenteLeitura && (
                 <button
                   type="button"
@@ -397,11 +460,25 @@ function Exercicio({
                         lerCarga(v.carga) === undefined))
                   }
                   onClick={() =>
-                    marcada ? onDesmarcar(ordem) : onMarcar(ordem, lerCarga(v.carga) ?? null, Number(v.reps))
+                    marcada ? onDesmarcar(ordem) : onMarcar(ordem, lerCarga(v.carga) ?? null, Number(v.reps), tipo)
                   }
                 >
                   ✓
                 </button>
+              )}
+              {tipoAberto === ordem && (
+                <div className="sessao__tipos" role="group" aria-label={`Tipo da linha ${ordem + 1}`}>
+                  {(Object.keys(TIPOS) as TipoSerie[]).map((t) => (
+                    <button key={t} type="button" aria-pressed={t === tipo} onClick={() => mudarTipo(ordem, t)}>
+                      <span className={`vt sessao__n--${t}`} aria-hidden="true">
+                        {TIPOS[t].letra}
+                      </span>
+                      <span>
+                        {TIPOS[t].nome} <span className="mudo">{TIPOS[t].explica}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
             </li>
           );
@@ -442,6 +519,10 @@ export default function SessaoTreino() {
   const pushPedido = useRef(descansoFim !== null);
   // Exercício da última série marcada: a próxima sai dele enquanto faltar série.
   const [atual, setAtual] = useState<number | null>(null);
+  // Linhas a mais e tipos trocados, por exercício: ficam aqui porque decidem a próxima série e o descanso.
+  const [linhas, setLinhas] = useRascunho<Record<string, Linhas>>(`${RASCUNHO}${sessaoId}:linhas`, {});
+  const chaveDe = (e: ExercicioSessao) => `${e.ordem}-${e.exercicio_id}`;
+  const linhasDe = (e: ExercicioSessao) => linhas[chaveDe(e)] ?? SEM_MUDANCA;
   const canceladoId = useRef(0);
   // O app foi para segundo plano durante o descanso: o push já avisou, então a volta não bipa.
   const escondido = useRef(false);
@@ -505,7 +586,10 @@ export default function SessaoTreino() {
     api
       .sessao(sessaoId)
       .then((s) => {
-        if (!abrirRascunho(s)) setDescansoFim(null);
+        if (!abrirRascunho(s)) {
+          setDescansoFim(null);
+          setLinhas({});
+        }
         setSessao(s);
         setLocal(s.local ?? "");
       })
@@ -572,9 +656,13 @@ export default function SessaoTreino() {
   const restante = descansoFim ? Math.round((descansoFim - agora) / 1000) : 0;
   const decorrido = Math.round((agora - new Date(sessao.iniciada_em).getTime()) / 1000);
 
-  const vez = somenteLeitura ? null : proximaSerie(sessao.exercicios, atual);
-  const total = sessao.exercicios.reduce((n, e) => n + Math.max(e.series_planejadas, e.feitas.length), 0);
-  const feitas = sessao.exercicios.reduce((n, e) => n + e.feitas.length, 0);
+  const vez = somenteLeitura ? null : proximaSerie(sessao.exercicios, atual, linhasDe);
+  // A barra anda a cada linha; o texto conta só séries de trabalho, como o resumo do fim.
+  const todas = sessao.exercicios.flatMap((e) =>
+    tiposDe(e, linhasDe(e)).map((tipo, i) => ({ tipo, feita: e.feitas.some((f) => f.ordem === i) })),
+  );
+  const feitas = todas.filter((l) => l.feita).length;
+  const trabalho = todas.filter((l) => deTrabalho(l.tipo));
 
   /** Começa (ou recomeça, no ±15 s) o descanso e o aviso por push, que no servidor substitui o anterior. */
   function descansar(segundos: number, corpo: string) {
@@ -604,7 +692,7 @@ export default function SessaoTreino() {
     if (descansoFim === null) return;
     const segundos = Math.round((descansoFim - Date.now()) / 1000) + delta;
     if (segundos <= 0) pularDescanso();
-    else descansar(Math.min(segundos, DESCANSO_ATUAL_MAX), textoProxima(sessao!.exercicios, atual));
+    else descansar(Math.min(segundos, DESCANSO_ATUAL_MAX), textoProxima(sessao!.exercicios, atual, linhasDe));
   }
 
   async function ligarAviso() {
@@ -663,13 +751,13 @@ export default function SessaoTreino() {
       {!somenteLeitura && (
         <div>
           <div className="sessao__progresso" aria-hidden="true">
-            {Array.from({ length: total }, (_, i) => (
+            {todas.map((_, i) => (
               <i key={i} className={i < feitas ? "on" : undefined} />
             ))}
           </div>
           <div className="sessao__sub">
             <span className="mudo">
-              {feitas} de {total} séries
+              {trabalho.filter((l) => l.feita).length} de {trabalho.length} séries
             </span>
             <Link to="/treino/musculacao" className="sessao__link">
               ver plano
@@ -699,35 +787,57 @@ export default function SessaoTreino() {
         </datalist>
       </label>
 
-      {sessao.exercicios.map((e) => (
-        <Exercicio
-          key={`${e.ordem}-${e.exercicio_id}`}
-          e={e}
-          vez={vez?.e.ordem === e.ordem ? vez.ordem : null}
-          rascunho={`${RASCUNHO}${sessaoId}:${e.ordem}-${e.exercicio_id}`}
-          naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
-          ocupado={ocupado}
-          somenteLeitura={somenteLeitura}
-          onMarcar={(ordem, carga, reps) => {
-            destravarSom(); // ainda dentro do toque: o iPhone só libera o som assim
-            void acao(() =>
-              api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg: carga, reps }),
-            ).then((nova) => {
-              if (!nova) return;
-              setAtual(e.ordem);
-              descansar(e.descanso_s, textoProxima(nova.exercicios, e.ordem));
-            });
-          }}
-          onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
-          onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
-          onTrocar={(novo) =>
-            void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo)).then((nova) => {
-              // A troca pode deslocar as posições: a vez passa para onde o exercício novo ficou.
-              if (nova) setAtual(nova.exercicios.find((x) => x.exercicio_id === novo)?.ordem ?? null);
-            })
-          }
-        />
-      ))}
+      {gruposDe(sessao.exercicios).map((grupo) => {
+        const itens = grupo.map((e, i) => (
+          <Exercicio
+            key={chaveDe(e)}
+            e={e}
+            vez={vez?.e.ordem === e.ordem ? vez.ordem : null}
+            linhas={linhasDe(e)}
+            onLinhas={(l) => setLinhas((todas) => ({ ...todas, [chaveDe(e)]: l }))}
+            mostrarDescanso={i === grupo.length - 1}
+            rascunho={`${RASCUNHO}${sessaoId}:${chaveDe(e)}`}
+            naSessao={sessao.exercicios.map((x) => x.exercicio_id)}
+            ocupado={ocupado}
+            somenteLeitura={somenteLeitura}
+            onMarcar={(ordem, carga, reps, tipo) => {
+              destravarSom(); // ainda dentro do toque: o iPhone só libera o som assim
+              void acao(() =>
+                api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg: carga, reps, tipo }),
+              ).then((nova) => {
+                if (!nova) return;
+                setAtual(e.ordem);
+                const segundos = descansoAntesDe(nova.exercicios, e, proximaSerie(nova.exercicios, e.ordem, linhasDe));
+                if (segundos > 0) return descansar(segundos, textoProxima(nova.exercicios, e.ordem, linhasDe));
+                setAcabou(false);
+                pularDescanso();
+              });
+            }}
+            onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
+            onTipo={({ ordem, carga_kg, reps }, tipo) =>
+              void acao(() => api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg, reps, tipo }))
+            }
+            onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
+            onTrocar={(novo) =>
+              void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo)).then((nova) => {
+                // A troca pode deslocar as posições: a vez passa para onde o exercício novo ficou.
+                if (nova) setAtual(nova.exercicios.find((x) => x.exercicio_id === novo)?.ordem ?? null);
+              })
+            }
+          />
+        ));
+        if (grupo.length === 1) return itens[0];
+        // Quem entrou no lugar de outro não aumenta o grupo.
+        const membros = grupo.filter((e) => !e.volta).length;
+        const nome = membros <= 2 ? "BISET" : membros === 3 ? "TRISET" : "CIRCUITO";
+        return (
+          <div key={`grupo-${chaveDe(grupo[0])}`} className="sessao__biset" role="group" aria-label={nome.toLowerCase()}>
+            <p className="px">{nome}</p>
+            <p className="mudo">Uma série de cada, sem descanso entre elas.</p>
+            {itens}
+          </div>
+        );
+      })}
 
       {somenteLeitura ? null : acrescentando ? (
         <Buscar
@@ -810,7 +920,7 @@ export default function SessaoTreino() {
               </p>
             )
           )}
-          <p className="sessao__proxima">{textoProxima(sessao.exercicios, atual)}</p>
+          <p className="sessao__proxima">{textoProxima(sessao.exercicios, atual, linhasDe)}</p>
         </div>
       )}
     </div>

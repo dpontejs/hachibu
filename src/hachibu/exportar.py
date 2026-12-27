@@ -70,11 +70,10 @@ def _carga(carga: float | None, reps: int) -> str:
 def _ultima(db, user_id: int, exercicio_id: str) -> str | None:
     """A melhor série (1RM estimada; reps no peso do corpo) da última sessão com o exercício."""
     ultima = ultima_vez(db, user_id, exercicio_id, None)
-    if not ultima or not ultima["series"]:
+    series = [x for x in ultima["series"] if x["tipo"] != "aquecimento"] if ultima else []
+    if not series:
         return None
-    melhor = max(
-        ultima["series"], key=lambda x: e1rm(x["carga_kg"], x["reps"]) if x["carga_kg"] else x["reps"]
-    )
+    melhor = max(series, key=lambda x: e1rm(x["carga_kg"], x["reps"]) if x["carga_kg"] else x["reps"])
     return _carga(melhor["carga_kg"], melhor["reps"])
 
 
@@ -117,7 +116,7 @@ def _plano(db, user_id: int, hoje: date) -> str:
     for d in divisoes:
         linhas = "".join(
             f"<tr><td>{escape(ex.nome if (ex := por_id(e.exercicio_id)) else e.exercicio_id)}</td>"
-            f'<td class="num">{e.series} × {e.reps_min}–{e.reps_max}</td>'
+            f'<td class="num">{e.series} × {e.reps_min}–{e.reps_max}{e.tecnicas()}</td>'
             f'<td class="num">{e.descanso_s} s</td>'
             + (f'<td class="num">{ultimas[e.exercicio_id] or "—"}</td>' if com_historico else "")
             + "</tr>"
@@ -194,7 +193,11 @@ def _dieta(db, user_id: int) -> str:
 
 
 def _series(series: list) -> str:
-    return ", ".join(_carga(s["carga_kg"], s["reps"]) for s in series)
+    return ", ".join(
+        _carga(s["carga_kg"], s["reps"])
+        + ("" if s["tipo"] == "normal" else f" ({s['tipo'].replace('_', '-')})")
+        for s in series
+    )
 
 
 def _aerobico(row) -> str:
@@ -230,7 +233,7 @@ def _historico(db, user_id: int, hoje: date, semanas: int) -> str:
             continue
         por_ex: dict[str, list] = {}
         for x in db.execute(
-            "SELECT exercicio_id, carga_kg, reps FROM series WHERE sessao_id = ? "
+            "SELECT exercicio_id, carga_kg, reps, tipo FROM series WHERE sessao_id = ? "
             "ORDER BY ordem_exercicio, ordem",
             (s["id"],),
         ):

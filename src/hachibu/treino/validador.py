@@ -48,7 +48,15 @@ def piso_musculacao(perfil: PerfilIn, dias_musculacao: int) -> float:
 
 
 def minutos_musculacao(dia: DiaPlano) -> float:
-    return sum(e.series * (SEGUNDOS_POR_SERIE + e.descanso_s) for e in dia.exercicios) / 60
+    """No biset não há descanso até o próximo exercício; drop set e rest-pause somam uma série curta."""
+    return (
+        sum(
+            e.series * (SEGUNDOS_POR_SERIE + (0 if e.biset else e.descanso_s))
+            + (SEGUNDOS_POR_SERIE if e.tecnica in ("drop_set", "rest_pause") else 0)
+            for e in dia.exercicios
+        )
+        / 60
+    )
 
 
 def series_de_perna(dia: DiaPlano) -> int:
@@ -147,7 +155,9 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, "
                 f"acima dos {perfil.minutos_sessao} min por sessão."
             )
-        if dia.exercicios and musc < piso:
+        # O piso protege o volume: o descanso que o biset poupa não conta como treino a menos.
+        poupado = sum(e.series * e.descanso_s for e in dia.exercicios if e.biset) / 60
+        if dia.exercicios and musc + poupado < piso:
             # Lido pelo aluno (avisos na tela Treino) e pelo coach: curto; a orientação está na skill.
             erros.append(
                 f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, abaixo do mínimo de {piso:.0f} min "
