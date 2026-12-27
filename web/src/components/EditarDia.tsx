@@ -41,6 +41,8 @@ export default function EditarDia({
   aoFechar: () => void;
 }) {
   const [linhas, setLinhas] = useState(() => dia.exercicios.map(inicial));
+  // As linhas são uma cópia de quando a edição abriu: a versão também. Se o plano mudar no meio, o servidor recusa.
+  const [versaoBase] = useState(versao);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const mudar = (i: number, m: Partial<Linha>) => setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, ...m } : l)));
@@ -56,7 +58,7 @@ export default function EditarDia({
       aoSalvar(
         await api.editarDiaDoPlano(
           dia.dia,
-          versao,
+          versaoBase,
           linhas.map((l) => ({
             exercicio_id: l.exercicio_id,
             series: Number(l.series),

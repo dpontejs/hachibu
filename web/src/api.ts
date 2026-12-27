@@ -359,6 +359,8 @@ export interface ExercicioSessao {
   descanso_s: number;
   tecnica?: Tecnica | null;
   biset?: boolean;
+  /** Volta do biset em que entrou, quando substitui outro no meio do treino. */
+  volta?: number;
   feitas: SerieFeita[];
   ultima: UltimaVez | null;
 }
@@ -852,10 +854,10 @@ export const api = {
       throw e;
     }
   },
-  /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
   /** Muda à mão a musculação de um dia do plano: vira uma versão nova. */
   editarDiaDoPlano: (dia: number, versao_base: number, exercicios: Omit<ExercicioDia, "nome" | "grupo">[]) =>
     request<PlanoTreino>("PUT", `/plano/dias/${dia}/exercicios`, { versao_base, exercicios }),
+  /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
   apagarPlano: () => request<unknown>("DELETE", "/plano"),
   registrarTreinoPassado: (corpo: { plano_dia: number; data: string }) =>
     request<{ sessao_id: number; nome: string; data: string; sem_detalhes: boolean; series: number }>(

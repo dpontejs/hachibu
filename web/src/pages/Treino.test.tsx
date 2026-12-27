@@ -384,6 +384,32 @@ describe("Treino", () => {
     });
   });
 
+  it("plano recarregado com a edição aberta: salvar ainda usa a versão em que a edição começou", async () => {
+    let versao = 1;
+    let base: number | null = null;
+    servidor((u, init) => {
+      if (u === "/api/plano") return json({ ...PLANO, versao });
+      if (init?.method === "PUT") {
+        base = JSON.parse(String(init.body)).versao_base;
+        return json({ detail: "plano_mudou" }, 409);
+      }
+      if (u.startsWith("/api/sessoes?")) return json([]);
+    });
+    const user = userEvent.setup();
+    renderTreino("/treino/musculacao");
+    const divisoes = await screen.findByRole("list", { name: "Divisões" });
+    await user.click(within(divisoes).getByRole("button", { name: "Editar Corpo inteiro A", hidden: true }));
+    versao = 2;
+    const pedidos = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === "/api/plano").length;
+    const antes = pedidos();
+    window.dispatchEvent(new Event(EVENTO_PLANO));
+    await waitFor(() => expect(pedidos()).toBe(antes + 1));
+    await new Promise((r) => setTimeout(r, 20));
+    await user.click(within(divisoes).getByRole("button", { name: /salvar no plano/i, hidden: true }));
+    expect(await within(divisoes).findByText(/o plano mudou em outro lugar/i)).toBeInTheDocument();
+    expect(base).toBe(1);
+  });
+
   it("dia com treino finalizado aparece como feito", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
     servidor((u) => {

@@ -41,6 +41,12 @@ describe("ordem das séries e descanso", () => {
       "0.0>0", "1.0>61", "0.1>0", "1.1>61", "0.2>fim",
     ]);
   });
+  it("quem entrou no lugar de outro no meio do biset continua da volta em que ele estava", () => {
+    const feita = { ordem: 0, carga_kg: 10, reps: 10, tipo: "normal" as const };
+    const a = ex(0, { biset: true, series_planejadas: 3, feitas: [feita] });
+    const trocado = ex(1, { biset: true, series_planejadas: 1, feitas: [feita] });
+    expect(roteiro([a, trocado, ex(2, { volta: 1 })])).toEqual(["0.1>0", "2.0>62", "0.2>0", "2.1>fim"]);
+  });
   it("drop vem colado na última série, também dentro do biset; rest-pause pausa 15 s", () => {
     expect(roteiro([ex(0, { biset: true, tecnica: "drop_set" }), ex(1, { tecnica: "rest_pause" })])).toEqual([
       "0.0>0", "1.0>61", "0.1>0", "0.2>0", "1.1>15", "1.2>fim",

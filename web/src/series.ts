@@ -74,9 +74,9 @@ type LinhasDe = (e: ExercicioSessao) => Linhas;
  * rest-pause colado na série que ele continua. */
 function livreNoGrupo(grupo: ExercicioSessao[], linhasDe: LinhasDe): Proxima | null {
   const blocos = grupo.map((e) => {
-    const porVolta: Proxima[][] = [];
+    const porVolta: Proxima[][] = Array.from({ length: e.volta ?? 0 }, () => []);
     tiposDe(e, linhasDe(e)).forEach((tipo, ordem) => {
-      if (continua(tipo) && porVolta.length) porVolta[porVolta.length - 1].push({ e, ordem, tipo });
+      if (continua(tipo) && ordem > 0) porVolta[porVolta.length - 1].push({ e, ordem, tipo });
       else porVolta.push([{ e, ordem, tipo }]);
     });
     return porVolta;

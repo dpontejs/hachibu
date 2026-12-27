@@ -8,7 +8,7 @@ Corrida, cardio e outras atividades seguem o dia da semana do plano.
 
 from datetime import date
 
-from hachibu.treino.modelos import PlanoIn
+from hachibu.treino.modelos import DE_TRABALHO, PlanoIn
 from hachibu.treino.validador import corrida_efetiva, perna_pesada
 
 NOMES_DIA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
@@ -120,7 +120,7 @@ def musculacoes_feitas(db, user_id: int, plano: PlanoIn) -> list[tuple[int, date
     rows = db.execute(
         "SELECT plano_dia, data FROM sessoes s WHERE user_id = ? AND tipo = 'musculacao' "
         f"AND plano_dia IN ({', '.join('?' for _ in dias)}) AND finalizada_em IS NOT NULL "
-        "AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id)) "
+        f"AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id AND {DE_TRABALHO})) "
         f"ORDER BY data DESC, finalizada_em DESC, id DESC LIMIT {HISTORICO}",
         (user_id, *dias),
     ).fetchall()

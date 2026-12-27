@@ -250,7 +250,10 @@ const textoCarga = (c: number | null) => (c === null ? "" : String(c).replace(".
 /** Sugestão da queda quando não há uma anterior: 80% da carga de cima, de 0,5 em 0,5 kg. */
 const QUEDA = 0.8;
 
-type Valor = { carga: string; reps: string; editada?: boolean };
+/** `editada` e `repsEditadas`: digitadas à mão, não vindas da última vez nem da série de cima. */
+type Valor = { carga: string; reps: string; editada?: boolean; repsEditadas?: boolean };
+/** O aquecimento e a queda do drop têm carga própria: não passam nem recebem a das outras. */
+const cargaPropria = (t: TipoSerie) => t === "aquecimento" || t === "drop";
 
 function Exercicio({
   e,
@@ -294,8 +297,8 @@ function Exercicio({
   const feitaEm = (ordem: number) => e.feitas.find((f) => f.ordem === ordem);
 
   /** O que a linha mostra: o digitado, senão o feito, senão a série correspondente da última vez. */
-  function valor(ordem: number): Valor {
-    if (valores[ordem]) return valores[ordem];
+  const valor = (ordem: number): Valor => valores[ordem] ?? sugestao(ordem, tipos);
+  function sugestao(ordem: number, tipos: TipoSerie[]): Valor {
     const base = feitaEm(ordem) ?? anteriorDe(e, tipos, ordem).igual;
     if (base) return { carga: textoCarga(base.carga_kg), reps: String(base.reps) };
     if (ordem > 0 && continua(tipos[ordem])) {
@@ -310,16 +313,14 @@ function Exercicio({
     return { carga: ultimaDoTipo ? textoCarga(ultimaDoTipo.carga_kg) : "", reps: String(ultimaDoTipo?.reps ?? e.reps_min) };
   }
   const mudarReps = (ordem: number, reps: string) =>
-    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), reps } }));
-  /** A carga desce para as séries de baixo que ainda não foram feitas nem editadas à mão. O aquecimento e a queda do
-   * drop têm carga própria: não passam nem recebem. */
+    setValores((atual) => ({ ...atual, [ordem]: { ...valor(ordem), reps, repsEditadas: true } }));
+  /** A carga desce para as séries de baixo que ainda não foram feitas nem editadas à mão. */
   const mudarCarga = (ordem: number, carga: string) =>
     setValores((atual) => {
-      const propria = (i: number) => tipos[i] === "aquecimento" || tipos[i] === "drop";
       const novo = { ...atual, [ordem]: { ...valor(ordem), carga, editada: true } };
-      if (!propria(ordem))
+      if (!cargaPropria(tipos[ordem]))
         for (let i = ordem + 1; i < tipos.length; i++)
-          if (!propria(i) && !feitaEm(i) && !atual[i]?.editada) novo[i] = { ...valor(i), carga };
+          if (!cargaPropria(tipos[i]) && !feitaEm(i) && !atual[i]?.editada) novo[i] = { ...valor(i), carga };
       return novo;
     });
   /** A série nova começa igual à de cima, que já tem a carga de hoje; depois de uma queda, vem outra queda. */
@@ -331,11 +332,26 @@ function Exercicio({
   };
   const mudarTipo = (ordem: number, tipo: TipoSerie) => {
     setTipoAberto(null);
+    // Também na série já feita: se ela for desmarcada, a linha guarda o tipo.
+    onLinhas({ ...linhas, tipos: { ...linhas.tipos, [ordem]: tipo } });
     const feita = feitaEm(ordem);
     if (feita) return onTipo(feita, tipo);
-    // A carga sugerida depende do tipo: só o que foi digitado fica.
-    if (!valores[ordem]?.editada) setValores(({ [ordem]: _, ...resto }) => resto);
-    onLinhas({ ...linhas, tipos: { ...linhas.tipos, [ordem]: tipo } });
+    const v = valor(ordem);
+    if (v.editada || (!cargaPropria(tipo) && !cargaPropria(tipos[ordem]))) return;
+    // Passou a ter (ou deixou de ter) carga própria: a sugestão muda; o que foi digitado fica.
+    // Sem reps digitadas, a linha fica sem rascunho e a queda acompanha a carga de cima.
+    if (cargaPropria(tipo) && !v.repsEditadas) return setValores(({ [ordem]: _, ...resto }) => resto);
+    const novos = tipos.map((t, i) => (i === ordem ? tipo : t));
+    const deCima = novos.slice(0, ordem).map(cargaPropria).lastIndexOf(false);
+    const nova = sugestao(ordem, novos);
+    setValores((atual) => ({
+      ...atual,
+      [ordem]: {
+        ...nova,
+        ...(!cargaPropria(tipo) && deCima >= 0 && { carga: valor(deCima).carga }),
+        ...(v.repsEditadas && { reps: v.reps, repsEditadas: true }),
+      },
+    }));
   };
 
   return (
@@ -570,7 +586,10 @@ export default function SessaoTreino() {
     api
       .sessao(sessaoId)
       .then((s) => {
-        if (!abrirRascunho(s)) setDescansoFim(null);
+        if (!abrirRascunho(s)) {
+          setDescansoFim(null);
+          setLinhas({});
+        }
         setSessao(s);
         setLocal(s.local ?? "");
       })
@@ -808,7 +827,9 @@ export default function SessaoTreino() {
           />
         ));
         if (grupo.length === 1) return itens[0];
-        const nome = grupo.length === 2 ? "BISET" : grupo.length === 3 ? "TRISET" : "CIRCUITO";
+        // Quem entrou no lugar de outro não aumenta o grupo.
+        const membros = grupo.filter((e) => !e.volta).length;
+        const nome = membros <= 2 ? "BISET" : membros === 3 ? "TRISET" : "CIRCUITO";
         return (
           <div key={`grupo-${chaveDe(grupo[0])}`} className="sessao__biset" role="group" aria-label={nome.toLowerCase()}>
             <p className="px">{nome}</p>

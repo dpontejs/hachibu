@@ -179,4 +179,52 @@ def test_trocar_no_meio_passa_a_tecnica_e_o_biset_para_o_exercicio_novo(aluno, d
     r = aluno.put(f"/api/sessoes/{s}/exercicios/0", json={"exercicio_id": "supino_maquina"}).json()[
         "exercicios"
     ]
-    assert [(e["tecnica"], e["biset"]) for e in r[:2]] == [(None, False), ("rest_pause", True)]
+    assert [(e["tecnica"], e["biset"], e["volta"]) for e in r[:2]] == [
+        (None, True, 0),
+        ("rest_pause", True, 1),
+    ]
+
+
+def test_trocar_o_ultimo_do_biset_mantem_o_grupo_e_a_volta(aluno, db):
+    exs = do_dia(db)
+    exs[0] |= {"biset": True}
+    editar(aluno, exs)
+    s = iniciar(aluno, plano_dia=0)["id"]
+    marcar(aluno, s, 0, 60, 8)
+    corpo = {"ordem_exercicio": 1, "carga_kg": 50, "reps": 8}
+    aluno.put(f"/api/sessoes/{s}/series", json=corpo | {"ordem": 0})
+    aluno.put(f"/api/sessoes/{s}/series", json=corpo | {"ordem": 1, "tipo": "drop"})
+    r = aluno.put(f"/api/sessoes/{s}/exercicios/1", json={"exercicio_id": "remada_maquina"}).json()[
+        "exercicios"
+    ]
+    # O par que sobrou segue emendado com o novo, que entra na segunda volta (a queda não é uma volta).
+    assert [(e["biset"], e["volta"]) for e in r[:4]] == [(True, 0), (True, 0), (False, 1), (False, 0)]
+
+
+def test_treino_do_dia_do_coach_nao_deixa_biset_sobrando_no_ultimo(aluno, db):
+    from datetime import UTC, datetime
+
+    exs = [ex(biset=True), ex("rosca_direta", biset=True)]
+    card = f.validar_treino_do_dia(db, 1, 0, "Curto", exs)
+    assert ["biset" in i for i in card["itens"]] == [True, False]
+    f.aplicar_treino_do_dia(db, 1, 0, "Curto", exs, datetime.now(UTC), "America/Sao_Paulo")
+    aberta = aluno.get("/api/sessoes/aberta").json()
+    assert [e["biset"] for e in aberta["exercicios"]] == [True, False]
+
+
+def test_sessao_so_de_aquecimento_nao_conta_como_treino_nem_vira_a_ultima_vez(aluno, db):
+    s = iniciar(aluno, plano_dia=0)["id"]
+    marcar(aluno, s, 0, 60, 8)
+    aluno.post(f"/api/sessoes/{s}/finalizar")
+    fila = aluno.get("/api/plano").json()["fila"]
+    outra = iniciar(aluno, plano_dia=fila["proximo"])["id"]
+    marcar(aluno, outra, 0, 20, 12, tipo="aquecimento")
+    aluno.post(f"/api/sessoes/{outra}/finalizar")
+    assert aluno.get("/api/plano").json()["fila"]["proximo"] == fila["proximo"]
+    hoje = aluno.get("/api/hoje").json()["data"]
+    feitas = aluno.get(f"/api/sessoes?de={hoje}&ate={hoje}").json()
+    assert [x["series"] for x in feitas] == [1, 0]
+    terceira = iniciar(aluno, plano_dia=0)["id"]
+    marcar(aluno, terceira, 0, 20, 12, tipo="aquecimento")
+    aluno.post(f"/api/sessoes/{terceira}/finalizar")
+    assert aluno.get("/api/exercicios/supino_reto/ultima").json()["series"][0]["carga_kg"] == 60

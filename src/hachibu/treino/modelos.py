@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 Tecnica = Literal["drop_set", "rest_pause", "falha"]
 TipoSerie = Literal["normal", "aquecimento", "drop", "rest_pause", "falha"]
+# SQL: série que conta como treino feito (aquecimento, queda do drop e rest-pause não são uma série a mais).
+DE_TRABALHO = "tipo IN ('normal', 'falha')"
 TECNICAS = {"drop_set": "drop set", "rest_pause": "rest-pause", "falha": "até a falha"}
 
 
