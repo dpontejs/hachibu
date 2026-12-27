@@ -113,7 +113,8 @@ def _bloco_do_aluno(settings: Settings, user_id: int) -> str:
 def _anexo_lido(settings: Settings, thread_id: str) -> str | None:
     """O que o coach leu desde a última fala do aluno. Aprovar um card retoma a mesma mensagem com ferramentas
     novas: sem isto, o texto do anexo poderia virar registro sem o aluno conferir. Olha os pedidos do modelo,
-    e não as respostas: a de uma ferramenta chamada junto com o card só entra no histórico depois da decisão."""
+    e não as respostas: a de uma ferramenta chamada junto com o card só entra no histórico depois da
+    decisão."""
     estado = _checkpointer(settings).get({"configurable": {"thread_id": thread_id}})
     lido = None
     for m in (estado or {}).get("channel_values", {}).get("messages", []):
