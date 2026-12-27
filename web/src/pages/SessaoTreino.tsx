@@ -9,7 +9,7 @@ import {
 } from "../api";
 import { bipe, destravarSom, useTelaAcesa } from "../aviso";
 import { ativarPush, estadoPush, type EstadoPush } from "../push";
-import { RASCUNHO } from "../sessaoAberta";
+import { RASCUNHO, abrirRascunho, limparRascunhos } from "../sessaoAberta";
 
 const DESCANSO_MIN = 15;
 const DESCANSO_MAX = 600;
@@ -32,6 +32,7 @@ function proximaSerie(exercicios: ExercicioSessao[], atual: number | null): { e:
 
 /** O que vem a seguir, para a barra e para a notificação de fim do descanso. */
 function textoProxima(exercicios: ExercicioSessao[], atual: number | null): string {
+  if (!exercicios.length) return "Acrescente um exercício para começar.";
   const p = proximaSerie(exercicios, atual);
   if (!p) return "Última série feita. Hora de finalizar?";
   if (atual !== null && p.e.ordem !== atual) return `Próximo: ${p.e.nome}`;
@@ -75,18 +76,6 @@ function useRascunho<T>(chave: string, inicial: T) {
     }
   }, [chave, valor]);
   return [valor, setValor] as const;
-}
-
-/** Apaga os rascunhos de sessões, menos os da sessão `manter`. */
-function limparRascunhos(manter?: number) {
-  const fica = manter === undefined ? null : `${RASCUNHO}${manter}:`;
-  try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith(RASCUNHO) && !(fica && k.startsWith(fica)))
-      .forEach((k) => localStorage.removeItem(k));
-  } catch {
-    // sem acesso ao armazenamento: nada a limpar
-  }
 }
 
 type Substituto = { id: string; nome: string; tipo: "movimento" | "musculo" };
@@ -373,6 +362,7 @@ function Exercicio({
             >
               <span className="vt sessao__n">{ordem + 1}</span>
               <span className="vt mudo sessao__anterior">
+                <span className="so-leitor">Anterior: </span>
                 {anterior ? `${kg(anterior.carga_kg)} × ${anterior.reps}` : "—"}
               </span>
                 <input
@@ -515,7 +505,7 @@ export default function SessaoTreino() {
     api
       .sessao(sessaoId)
       .then((s) => {
-        limparRascunhos(s.finalizada_em === null ? sessaoId : undefined);
+        if (!abrirRascunho(s)) setDescansoFim(null);
         setSessao(s);
         setLocal(s.local ?? "");
       })
@@ -531,19 +521,26 @@ export default function SessaoTreino() {
     return () => window.clearInterval(t);
   }, []);
 
-  const acao = useCallback(async (fazer: () => Promise<Sessao>) => {
-    setOcupado(true);
-    setErro(null);
-    try {
-      const nova = await fazer();
-      setSessao(nova);
-      return nova;
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-      return null;
-    } finally {
-      setOcupado(false);
-    }
+  // Uma por vez, na ordem dos toques: cada resposta traz a sessão inteira, e uma atrasada apagaria da tela o ✓ da outra.
+  const ultimaAcao = useRef<Promise<unknown>>(Promise.resolve());
+  const acao = useCallback((fazer: () => Promise<Sessao>) => {
+    const executar = async () => {
+      setOcupado(true);
+      setErro(null);
+      try {
+        const nova = await fazer();
+        setSessao(nova);
+        return nova;
+      } catch (e) {
+        setErro(mensagemDeErro(e));
+        return null;
+      } finally {
+        setOcupado(false);
+      }
+    };
+    const resultado = ultimaAcao.current.then(executar);
+    ultimaAcao.current = resultado;
+    return resultado;
   }, []);
 
   if (resumo)
@@ -586,8 +583,9 @@ export default function SessaoTreino() {
     setDescansoFim(Date.now() + segundos * 1000);
     const meu = ++descansoId.current;
     escondido.current = false;
-    pushPedido.current = push === "ativo";
-    if (push !== "ativo") return;
+    // Reaberto no meio do descanso, o estado do push ainda pode não ter chegado: o aviso antigo é substituído assim mesmo.
+    if (push !== "ativo" && !pushPedido.current) return;
+    pushPedido.current = true;
     api
       .agendarDescanso({ segundos, corpo: corpo.slice(0, 120), sessao_id: sessaoId })
       .then((r) => {
@@ -722,7 +720,12 @@ export default function SessaoTreino() {
           }}
           onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
           onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
-          onTrocar={(novo) => void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo))}
+          onTrocar={(novo) =>
+            void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo)).then((nova) => {
+              // A troca pode deslocar as posições: a vez passa para onde o exercício novo ficou.
+              if (nova) setAtual(nova.exercicios.find((x) => x.exercicio_id === novo)?.ordem ?? null);
+            })
+          }
         />
       ))}
 

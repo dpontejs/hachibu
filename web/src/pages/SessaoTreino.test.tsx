@@ -256,6 +256,43 @@ describe("SessaoTreino", () => {
     expect(screen.getByRole("link", { name: /ver plano/i })).toHaveAttribute("href", "/treino/musculacao");
   });
 
+  it("rascunho de outra sessão que tinha o mesmo id é descartado", async () => {
+    localStorage.setItem("hachibu:sessao:7:aberta", "2020-01-01T10:00:00Z");
+    localStorage.setItem("hachibu:sessao:7:0-supino_reto:valores", JSON.stringify({ 0: { carga: "99", reps: "1" } }));
+    localStorage.setItem("hachibu:sessao:7:descanso", String(Date.now() + 60000));
+    servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    expect(within(ex).getAllByRole("textbox", { name: /carga/i })[0]).toHaveValue("30");
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+  });
+
+  it("treino livre vazio convida a acrescentar, não a finalizar", async () => {
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [] }) : undefined));
+    renderSessao();
+    expect(await screen.findByText(/acrescente um exercício para começar/i)).toBeInTheDocument();
+    expect(screen.queryByText(/hora de finalizar/i)).not.toBeInTheDocument();
+  });
+
+  it("depois da troca, a próxima série é a do exercício novo, mesmo com as posições deslocadas", async () => {
+    const pulado = { ...SUPINO, exercicio_id: "crossover", nome: "Crossover" };
+    const feito = { ...SUPINO, ordem: 1, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] };
+    const novo = { ...SUPINO, ordem: 2, exercicio_id: "supino_maquina", nome: "Supino máquina", series_planejadas: 2, ultima: null };
+    servidor((u, method) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json({ ...SESSAO, exercicios: [pulado, feito] });
+      if (u === "/api/exercicios/supino_reto/substitutos")
+        return json([{ id: "supino_maquina", nome: "Supino máquina", grupo: "peito", tipo: "movimento" }]);
+      if (u === "/api/sessoes/7/exercicios/1" && method === "PUT")
+        return json({ ...SESSAO, exercicios: [pulado, { ...feito, series_planejadas: 1 }, novo] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /trocar/i }));
+    await user.click(await screen.findByRole("button", { name: "Supino máquina" }));
+    expect(await screen.findByText("Supino máquina · série 1 de 2")).toBeInTheDocument();
+  });
+
   it("o descanso do exercício muda de 5 em 5 s e é salvo", async () => {
     const chamadas = servidor((u, method, body) => {
       if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
@@ -516,6 +553,18 @@ describe("aviso de fim do descanso", () => {
     }
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
     await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "DELETE")).toBe(true));
+  });
+
+  it("reabrir no meio do descanso: +15 antes de saber do push já reagenda", async () => {
+    localStorage.setItem("hachibu:sessao:7:descanso", String(Date.now() + 60000));
+    localStorage.setItem("hachibu:sessao:7:aberta", SESSAO.iniciada_em);
+    const chamadas = sessaoComMarcar((u, method) =>
+      u === "/api/push/descanso" && method === "POST" ? json({ agendado: true }) : undefined,
+    ); // sem /push/chave: o estado do push nunca chega
+    const user = userEvent.setup();
+    renderSessao();
+    await user.click(await screen.findByRole("button", { name: /somar 15 segundos/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.url === "/api/push/descanso" && c.method === "POST")).toBe(true));
   });
 
   it("pular antes de o agendamento responder ainda cancela o push", async () => {
