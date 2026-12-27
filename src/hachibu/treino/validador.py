@@ -155,7 +155,9 @@ def validar_plano(
                 f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, "
                 f"acima dos {perfil.minutos_sessao} min por sessão."
             )
-        if dia.exercicios and musc < piso:
+        # O piso protege o volume: o descanso que o biset poupa não conta como treino a menos.
+        poupado = sum(e.series * e.descanso_s for e in dia.exercicios if e.biset) / 60
+        if dia.exercicios and musc + poupado < piso:
             # Lido pelo aluno (avisos na tela Treino) e pelo coach: curto; a orientação está na skill.
             erros.append(
                 f"{DIAS[dia.dia]}: cerca de {musc:.0f} min de musculação, abaixo do mínimo de {piso:.0f} min "

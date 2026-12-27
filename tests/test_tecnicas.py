@@ -10,7 +10,7 @@ from hachibu.treino.base import gerar_plano_base
 from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
 from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo
-from hachibu.treino.validador import minutos_musculacao
+from hachibu.treino.validador import minutos_musculacao, piso_musculacao, validar_plano
 from tests.test_metas import BASE
 from tests.test_sessoes import iniciar
 
@@ -53,6 +53,16 @@ def test_duracao_conta_o_biset_sem_descanso_e_a_queda_do_drop():
     drop = DiaPlano(dia=0, nome="A", exercicios=[ex(tecnica="drop_set"), ex("rosca_direta")])
     assert minutos_musculacao(normal) - minutos_musculacao(biset) == pytest.approx(3 * 90 / 60)
     assert minutos_musculacao(drop) - minutos_musculacao(normal) == pytest.approx(40 / 60)
+
+
+def test_biset_economiza_tempo_sem_cair_no_minimo_da_sessao():
+    # O mínimo protege o volume: emendar exercícios com as mesmas séries não pode exigir séries a mais.
+    perfil = PerfilIn(**BASE)
+    plano, _ = gerar_plano_base(perfil)
+    plano.dias[0].exercicios = [e.model_copy(update={"biset": True}) for e in plano.dias[0].exercicios]
+    plano = PlanoIn.model_validate(plano.model_dump())
+    assert minutos_musculacao(plano.dias[0]) < piso_musculacao(perfil, perfil.dias_semana)
+    assert not [e for e in validar_plano(plano, perfil) if "abaixo do mínimo" in e]
 
 
 def test_card_mostra_a_tecnica_e_o_que_mudou():

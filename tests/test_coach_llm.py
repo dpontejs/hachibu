@@ -115,3 +115,20 @@ def test_trocar_um_exercicio_muda_so_ele(c):
         troca = falar(c, "Pode trocar.", thread=troca["thread_id"])
     mudancas = troca["pendente"]["args"]["mudancas"]
     assert 1 <= len(mudancas) <= 2 and all("Leg press" in m for m in mudancas), mudancas
+
+
+def test_tecnica_e_biset_a_pedido(c):
+    corpo = falar(c, "Monta meu plano de treino, pode seguir o rascunho como está.")
+    if corpo["pendente"] is None:
+        corpo = falar(c, "Sim, pode propor.", thread=corpo["thread_id"])
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    pedido = falar(c, "Na segunda, põe drop set no último exercício e faz biset dos dois primeiros. Só isso.")
+    if pedido["pendente"] is None:
+        pedido = falar(c, "Isso mesmo, pode propor.", thread=pedido["thread_id"])
+    c.post(f"/api/coach/{pedido['thread_id']}/decisao", json={"aprovar": True})
+    dias = c.get("/api/plano").json()["dias"]
+    segunda = dias[0]["exercicios"]
+    assert {e["series"] for e in segunda} == {3}, "mexeu nas séries sem o aluno pedir"
+    assert segunda[-1]["tecnica"] == "drop_set" and [e["biset"] for e in segunda[:3]] == [True, False, False]
+    outros = [e for d in dias for e in d["exercicios"] if e not in (segunda[0], segunda[-1])]
+    assert not any(e["tecnica"] or e["biset"] for e in outros)
