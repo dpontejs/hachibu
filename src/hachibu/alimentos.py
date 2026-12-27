@@ -82,13 +82,21 @@ def buscar_alimentos(
     if not termos:
         return []
     filtros = " AND ".join("nome_busca LIKE ?" for _ in termos)
-    linhas = conn.execute(
-        f"SELECT id, nome, categoria, kcal, proteina_g, carbo_g, gordura_g, porcao_g FROM foods "
-        f"WHERE {filtros} AND apagado = 0 AND {VISIVEL} "
-        "ORDER BY user_id IS NULL, nome_busca NOT LIKE ?, length(nome_busca), nome_busca LIMIT ?",
-        (*(f"%{t}%" for t in termos), user_id, f"{termos[0]}%", limite),
-    ).fetchall()
-    return [dict(r) for r in linhas]
+
+    def buscar(dono: int | None) -> list[dict]:
+        linhas = conn.execute(
+            "SELECT id, nome, categoria, kcal, proteina_g, carbo_g, gordura_g, porcao_g FROM foods "
+            f"WHERE {filtros} AND apagado = 0 AND user_id IS ? "
+            "ORDER BY nome_busca NOT LIKE ?, length(nome_busca), nome_busca LIMIT ?",
+            (*(f"%{t}%" for t in termos), dono, f"{termos[0]}%", limite),
+        ).fetchall()
+        return [dict(r) for r in linhas]
+
+    de_todos = buscar(None)
+    proprios = buscar(user_id) if user_id is not None else []
+    # Os do aluno vêm primeiro, mas dividem o espaço: oito marcas de leite não podem esconder o leite da TACO.
+    proprios = proprios[: max(limite // 2, limite - len(de_todos))]
+    return proprios + de_todos[: limite - len(proprios)]
 
 
 router = APIRouter(prefix="/api")
@@ -109,7 +117,7 @@ class AlimentoIn(BaseModel):
     nome: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)] = Field(
         description="produto e marca, ex.: Iogurte natural Marca X"
     )
-    porcao_g: float = Field(gt=0, le=2000, description="porção do rótulo em gramas (ou ml)")
+    porcao_g: float = Field(ge=1, le=2000, description="porção do rótulo em gramas (ou ml)")
     kcal: float = Field(ge=0, le=5000, description="kcal da porção (kcal, não kJ)")
     proteina_g: float = Field(ge=0, le=500)
     carbo_g: float = Field(ge=0, le=1000)

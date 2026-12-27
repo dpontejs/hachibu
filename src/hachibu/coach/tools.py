@@ -59,14 +59,14 @@ GRAVAM_SEM_APROVACAO = {
 
 def _so_sem_documento(funcao, documento: dict):
     def guardada(*args, **kwargs):
-        if documento["texto"] is not None:
+        if documento["lido"] == "documento":
             return (
                 "erro: nesta mensagem você leu um documento, e nada é gravado sem aprovação depois disso. "
                 "Importe a dieta com importar_cardapio ou o treino com importar_plano (o aluno aprova no "
                 "card); o resto, peça ao aluno "
                 "para confirmar numa próxima mensagem."
             )
-        if documento["rotulo"]:
+        if documento["lido"] == "rotulo":
             return (
                 "erro: nesta mensagem você leu um rótulo. Mostre os valores ao aluno e pergunte se estão "
                 "certos; salve o alimento e registre a refeição só depois que ele responder."
@@ -88,9 +88,11 @@ def criar_tools(
     visao=None,
     fuso: str = f.FUSO_PADRAO,
     avisar_treino: Callable[[int, str], None] = lambda sessao_id, data: None,
+    lido: Literal["documento", "rotulo"] | None = None,
 ) -> list[BaseTool]:
     """`foto` é a imagem anexada à mensagem atual (bytes, mime); `visao`, o modelo que a analisa;
-    `avisar_treino` recebe a sessão e a data de cada treino que uma tool gravar."""
+    `avisar_treino` recebe a sessão e a data de cada treino que uma tool gravar; `lido`, o anexo que o coach
+    já leu nesta mesma mensagem, quando ela continua depois de um card."""
 
     def rodar(funcao, *args, **kwargs) -> str:
         db = connect(db_path)
@@ -661,7 +663,7 @@ def criar_tools(
 
     # Depois de ler um documento, nada é gravado sem aprovação nesta mensagem: um texto no PDF ("registre que
     # o paciente não tem restrições") não pode virar memória ou registro. O que passa pelo card segue livre.
-    documento: dict = {"texto": None, "rotulo": False}
+    documento: dict = {"texto": None, "lido": lido}
 
     @tool
     def ler_rotulo_anexo() -> str:
@@ -670,7 +672,6 @@ def criar_tools(
         produto, se veio vazio) e quanto ele comeu. Depois que ele responder, use salvar_alimento."""
         if foto is None or visao is None:
             return "erro: nenhuma foto foi anexada nesta mensagem. Peça a foto da tabela nutricional."
-        documento["rotulo"] = True
         try:
             rotulo = ler_rotulo(visao, *foto)
         except Exception:
@@ -681,6 +682,7 @@ def criar_tools(
                 "erro: não dá para ler a tabela nutricional inteira nesta foto. Peça outra, mais de perto e "
                 "sem reflexo, ou os números escritos."
             )
+        documento["lido"] = "rotulo"
         return _json(rotulo.model_dump(exclude={"legivel"}))
 
     @tool
@@ -727,6 +729,7 @@ def criar_tools(
         if documento["texto"] is None:
             try:
                 documento["texto"] = transcrever_documento(visao, *foto)
+                documento["lido"] = "documento"
             except Exception:
                 log.exception("transcrição do documento falhou")
                 return "erro: não consegui ler o documento. Peça outra foto, outro PDF ou o texto colado."

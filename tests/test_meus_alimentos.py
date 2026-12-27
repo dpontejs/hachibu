@@ -10,6 +10,7 @@ from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import ItensFoto, Rotulo
 from hachibu.coach.tools import criar_tools
 from hachibu.db import connect
+from tests.coach_fake import chamada, roteiro
 from tests.test_metas import BASE
 
 AGORA = datetime(2026, 12, 27, 15, 0, tzinfo=UTC)
@@ -64,7 +65,7 @@ def test_apagado_some_da_busca_mas_continua_valendo_onde_ja_e_usado(aluno):
     "ruim",
     [
         {"nome": " "},
-        {"porcao_g": 0},
+        {"porcao_g": 0.5},
         {"kcal": -1},
         {"proteina_g": 200},  # mais gramas de macro do que a porção
         {"kcal": 1700},  # mais de 9 kcal por grama: nem gordura pura
@@ -165,6 +166,46 @@ def test_coach_le_o_rotulo_e_so_grava_na_mensagem_seguinte(settings, aluno):
     corrigido = depois["salvar_alimento"].invoke(IOGURTE | {"kcal": 110, "alimento_id": salvo["id"]})
     assert json.loads(corrigido)["id"] == salvo["id"]
     assert "já" in depois["salvar_alimento"].invoke(IOGURTE)  # repetido: diz qual id corrigir
+
+
+def test_muitos_produtos_proprios_nao_escondem_os_da_taco(settings, aluno):
+    for i in range(10):
+        cadastrar(aluno, nome=f"Leite marca {i}")
+    db = connect(settings.db_path)
+    achados = [a["categoria"] for a in f.buscar_alimento_taco(db, 1, "leite")]
+    assert achados[:4] == ["Meus alimentos"] * 4 and "Meus alimentos" not in achados[4:] and len(achados) == 8
+    assert len(f.buscar_alimento_taco(db, 1, "leite marca")) == 8  # sem nada da TACO, sobra espaço
+    db.close()
+
+
+def test_leitura_que_falhou_nao_trava_os_outros_registros(settings, aluno):
+    ilegivel = Rotulo(nome=None, porcao_g=0, kcal=0, proteina_g=0, carbo_g=0, gordura_g=0, legivel=False)
+    tools = ferramentas_com(settings, VisaoDeRotulo(ilegivel))
+    tools["ler_rotulo_anexo"].invoke({})
+    assert not tools["registrar_agua"].invoke({"ml": 200}).startswith("erro:")
+
+
+@pytest.mark.parametrize("leitura", ["ler_rotulo_anexo", "ler_documento_anexo"])
+def test_aprovar_um_card_nao_libera_a_gravacao_do_que_foi_lido_na_mesma_mensagem(
+    app, settings, aluno, leitura
+):
+    ajuste = {"kcal": 2400, "justificativa": "x"}
+    app.state.modelo_coach = roteiro(
+        chamada(leitura, id_="c1"),
+        *(["Transcrição do papel."] if leitura == "ler_documento_anexo" else []),
+        chamada("ajustar_metas", ajuste, id_="c2"),
+        chamada("registrar_agua", {"ml": 300}, id_="c3"),
+        "Pronto.",
+        chamada("registrar_agua", {"ml": 300}, id_="c4"),
+        "Agora sim.",
+    )
+    r = aluno.post("/api/coach", data={"mensagem": "x"}, files={"foto": ("a.jpg", JPEG, "image/jpeg")}).json()
+    assert r["pendente"]["ferramenta"] == "ajustar_metas"
+    aluno.post(f"/api/coach/{r['thread_id']}/decisao", json={"aprovar": True})
+    assert aluno.get("/api/hoje").json()["agua_ml"] == 0
+    # Na mensagem seguinte, o aluno já viu e respondeu: grava.
+    aluno.post("/api/coach", data={"mensagem": "pode", "thread_id": r["thread_id"]})
+    assert aluno.get("/api/hoje").json()["agua_ml"] == 300
 
 
 class VisaoQueReconhece:

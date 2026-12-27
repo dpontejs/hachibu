@@ -110,7 +110,28 @@ def _bloco_do_aluno(settings: Settings, user_id: int) -> str:
         db.close()
 
 
-def _agente(settings: Settings, modelo, user_id: int, agora: Callable[[], datetime], foto=None):
+def _anexo_lido(settings: Settings, thread_id: str) -> str | None:
+    """O que o coach leu desde a última fala do aluno. Aprovar um card retoma a mesma mensagem com ferramentas
+    novas: sem isto, o texto do anexo poderia virar registro sem o aluno conferir. Olha os pedidos do modelo,
+    e não as respostas: a de uma ferramenta chamada junto com o card só entra no histórico depois da decisão."""
+    estado = _checkpointer(settings).get({"configurable": {"thread_id": thread_id}})
+    lido = None
+    for m in (estado or {}).get("channel_values", {}).get("messages", []):
+        if isinstance(m, HumanMessage):
+            lido = None
+        for c in getattr(m, "tool_calls", None) or []:
+            lido = {"ler_documento_anexo": "documento", "ler_rotulo_anexo": "rotulo"}.get(c["name"], lido)
+    return lido
+
+
+def _agente(
+    settings: Settings,
+    modelo,
+    user_id: int,
+    agora: Callable[[], datetime],
+    foto=None,
+    lido: str | None = None,
+):
     tools = criar_tools(
         settings.db_path,
         user_id,
@@ -119,6 +140,7 @@ def _agente(settings: Settings, modelo, user_id: int, agora: Callable[[], dateti
         visao=modelo,
         fuso=settings.app_tz,
         avisar_treino=geral.avisador(settings, user_id),
+        lido=lido,
     )
     return create_agent(
         modelo,
@@ -209,7 +231,8 @@ def responder(
 ) -> RespostaCoach:
     """`ao_passo` recebe o nome de cada ferramenta (ou `skill:x`) no momento em que o modelo a pede."""
     relogio = agora or (lambda: datetime.now(UTC))
-    agente = _agente(settings, modelo, user_id, relogio, foto)
+    lido = _anexo_lido(settings, thread_id) if decisao is not None else None
+    agente = _agente(settings, modelo, user_id, relogio, foto, lido)
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": LIMITE_PASSOS}
     estado = agente.get_state(config)
     if decisao is not None:

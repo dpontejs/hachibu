@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { api, ApiError, mensagemDeErro, type Alimento } from "../api";
-import { abrirCoachPorFoto } from "../coach/abrir";
+import { api, ApiError, mensagemDeErro, type Alimento, type AlimentoProprio } from "../api";
+import { EVENTO_ALIMENTO, abrirCoachPorFoto } from "../coach/abrir";
 import { gramasValidas, horaEmBrasilia } from "../formato";
-import MeusAlimentos, { FormAlimento } from "../components/MeusAlimentos";
+import MeusAlimentos, { FormAlimento, comoNaBusca } from "../components/MeusAlimentos";
 import { Icone } from "../ui";
 import Cardapio from "./Cardapio";
 import Compras from "./Compras";
@@ -38,7 +38,7 @@ const NOME_CAMPO: Record<string, string> = {
   itens: "Itens",
 };
 
-function Diario() {
+function Diario({ visivel }: { visivel: boolean }) {
   const navegar = useNavigate();
   const busca = useRef<HTMLInputElement>(null);
   const [termo, setTermo] = useState("");
@@ -49,6 +49,11 @@ function Diario() {
   const [nome, setNome] = useState(() => nomePorHora(horaEmBrasilia()));
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  // Quem chega pelo "+ Registrar": o botão saiu da tela, e o foco vem para cá (sem abrir o teclado).
+  useEffect(() => {
+    if (visivel) titulo.current?.focus();
+  }, [visivel]);
   const [cadastrando, setCadastrando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -80,8 +85,19 @@ function Diario() {
     };
   }, [consulta]);
 
+  // Produto corrigido na aba Alimentos com o prato em montagem: a prévia acompanha o que o servidor vai gravar.
+  useEffect(() => {
+    const corrigir = (ev: Event) => {
+      const novo = comoNaBusca((ev as CustomEvent<AlimentoProprio>).detail);
+      setPrato((p) => p.map((i) => (i.alimento.id === novo.id ? { ...i, alimento: novo } : i)));
+    };
+    window.addEventListener(EVENTO_ALIMENTO, corrigir);
+    return () => window.removeEventListener(EVENTO_ALIMENTO, corrigir);
+  }, []);
+
   function adicionar(a: Alimento) {
     setErro(null);
+    setAviso(null);
     setPrato((p) => {
       if (p.some((i) => i.alimento.id === a.id) || p.length >= MAX_ITENS) return p;
       return [...p, { alimento: a, gramas: a.porcao_g ? String(a.porcao_g) : GRAMAS_PADRAO }];
@@ -96,6 +112,7 @@ function Diario() {
   }
 
   function remover(id: number) {
+    setAviso(null);
     setPrato((p) => p.filter((i) => i.alimento.id !== id));
   }
 
@@ -145,7 +162,9 @@ function Diario() {
       <header className="comida__topo">
         <div className="comida__cabeca">
           <div>
-            <h1 className="comida__titulo">Montar refeição</h1>
+            <h1 className="comida__titulo" ref={titulo} tabIndex={-1}>
+              Montar refeição
+            </h1>
           </div>
           <button type="button" className="botao-foto" onClick={() => abrirCoachPorFoto(navegar)}>
             <Icone nome="camera" tamanho={16} />
@@ -217,20 +236,14 @@ function Diario() {
         )}
         {cadastrando ? (
           <FormAlimento
-            aoCancelar={() => setCadastrando(false)}
+            aoCancelar={() => {
+              setCadastrando(false);
+              titulo.current?.focus();
+            }}
             aoSalvar={(a, avisos) => {
               setCadastrando(false);
+              adicionar(comoNaBusca(a));
               setAviso([`${a.nome} salvo em Meus alimentos.`, ...avisos.map((x) => `Confira: ${x}.`)].join(" "));
-              // O cadastro fala por porção; o prato, por 100 g.
-              const por100 = (v: number) => (v * 100) / a.porcao_g;
-              adicionar({
-                ...a,
-                categoria: "Meus alimentos",
-                kcal: por100(a.kcal),
-                proteina_g: por100(a.proteina_g),
-                carbo_g: por100(a.carbo_g),
-                gordura_g: por100(a.gordura_g),
-              });
             }}
           />
         ) : (
@@ -421,7 +434,7 @@ export default function Comida() {
             ) : p === "alimentos" ? (
               <MeusAlimentos visivel={aba === "alimentos"} />
             ) : (
-              <Diario />
+              <Diario visivel={aba === "diario"} />
             ))}
         </div>
       ))}

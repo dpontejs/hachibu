@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { api, mensagemDeErro, type AlimentoProprio, type AlimentoProprioIn } from "../api";
-import { abrirCoachPorFoto } from "../coach/abrir";
+import { api, mensagemDeErro, type Alimento, type AlimentoProprio, type AlimentoProprioIn } from "../api";
+import { EVENTO_ALIMENTO, EVENTO_CARDAPIO, EVENTO_REGISTRO, abrirCoachPorFoto } from "../coach/abrir";
 
 const CAMPOS = [
   { campo: "porcao_g", rotulo: "Porção", unidade: "g ou ml", max: 2000 },
@@ -16,6 +16,19 @@ type Campo = (typeof CAMPOS)[number]["campo"];
 const numero = (t: string) => (/^\d+([.,]\d+)?$/.test(t.trim()) ? Number(t.trim().replace(",", ".")) : null);
 const texto = (n: number) => String(n).replace(".", ",");
 
+/** O produto como a busca o devolve: por 100 g (o cadastro fala por porção). */
+export function comoNaBusca(a: AlimentoProprio): Alimento {
+  const por100 = (v: number) => (v * 100) / a.porcao_g;
+  return {
+    ...a,
+    categoria: "Meus alimentos",
+    kcal: por100(a.kcal),
+    proteina_g: por100(a.proteina_g),
+    carbo_g: por100(a.carbo_g),
+    gordura_g: por100(a.gordura_g),
+  };
+}
+
 /** Lê o formulário: os valores, ou o que corrigir. */
 function ler(nome: string, v: Record<Campo, string>): AlimentoProprioIn | string {
   if (nome.trim().length < 2) return "Dê um nome ao produto.";
@@ -23,7 +36,7 @@ function ler(nome: string, v: Record<Campo, string>): AlimentoProprioIn | string
   for (const { campo, rotulo, max } of CAMPOS) {
     const lido = numero(v[campo]);
     if (lido === null) return `${rotulo}: digite um número (use 0 se o rótulo disser que não tem).`;
-    if (lido > max || (campo === "porcao_g" && lido === 0)) return `${rotulo}: vai de ${campo === "porcao_g" ? 1 : 0} a ${max}.`;
+    if (lido > max || (campo === "porcao_g" && lido < 1)) return `${rotulo}: vai de ${campo === "porcao_g" ? 1 : 0} a ${max}.`;
     n[campo] = lido;
   }
   if (n.proteina_g + n.carbo_g + n.gordura_g > n.porcao_g * 1.05)
@@ -76,7 +89,7 @@ export function FormAlimento({
       )}
       <label className="campo">
         <span className="campo__rotulo">Produto e marca</span>
-        <input type="text" maxLength={80} value={nome} onChange={(e) => setNome(e.target.value)} />
+        <input type="text" autoFocus maxLength={80} value={nome} onChange={(e) => setNome(e.target.value)} />
       </label>
       <div className="adicionar__grade">
         {CAMPOS.map(({ campo, rotulo, unidade }) => (
@@ -128,13 +141,26 @@ export default function MeusAlimentos({ visivel }: { visivel: boolean }) {
         setErro(null);
       })
       .catch((e) => setErro(mensagemDeErro(e)));
-  // A cada visita à aba: um produto pode ter entrado pelo registro ou pelo coach.
+  // A cada visita à aba (um produto pode ter entrado pelo registro) e quando o coach salva um, no painel ao lado.
   useEffect(() => {
-    if (visivel) void carregar();
+    if (!visivel) return;
+    const recarregar = () => void carregar();
+    recarregar();
+    window.addEventListener(EVENTO_REGISTRO, recarregar);
+    return () => window.removeEventListener(EVENTO_REGISTRO, recarregar);
   }, [visivel]);
 
-  function salvo(a: AlimentoProprio, avisos: string[]) {
+  /** Fecha o formulário com o foco num lugar conhecido: o campo que o tinha saiu da tela. */
+  function fechar() {
     setEditando(null);
+    titulo.current?.focus();
+  }
+
+  function salvo(a: AlimentoProprio, avisos: string[]) {
+    fechar();
+    // As outras abas ficam montadas: o cardápio, as compras e o prato em montagem usam os valores novos.
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+    window.dispatchEvent(new CustomEvent(EVENTO_ALIMENTO, { detail: a }));
     setAviso([`${a.nome} salvo.`, ...avisos.map((x) => `Confira: ${x}.`)].join(" "));
     void carregar();
   }
@@ -171,7 +197,7 @@ export default function MeusAlimentos({ visivel }: { visivel: boolean }) {
         </p>
       )}
       {editando === "novo" ? (
-        <FormAlimento aoSalvar={salvo} aoCancelar={() => setEditando(null)} />
+        <FormAlimento aoSalvar={salvo} aoCancelar={fechar} />
       ) : (
         <button type="button" className="botao" onClick={() => setEditando("novo")}>
           Cadastrar produto
@@ -184,7 +210,7 @@ export default function MeusAlimentos({ visivel }: { visivel: boolean }) {
           {lista.map((a) => (
             <li key={a.id}>
               {editando === a.id ? (
-                <FormAlimento atual={a} aoSalvar={salvo} aoCancelar={() => setEditando(null)} />
+                <FormAlimento atual={a} aoSalvar={salvo} aoCancelar={fechar} />
               ) : (
                 <>
                   <p>{a.nome}</p>
