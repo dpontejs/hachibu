@@ -677,7 +677,8 @@ def validar_treino_do_dia(
         "base": plano.dias[base_dia].nome,
         "minutos": round(minutos_musculacao(dia)),
         "itens": [
-            f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}" for e in exercicios
+            f"{por_id(e.exercicio_id).nome} · {e.series} × {e.reps_min}–{e.reps_max}{e.tecnicas()}"
+            for e in exercicios
         ],
     }
 
@@ -885,7 +886,7 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
     melhor = db.execute(
         "SELECT x.carga_kg, x.reps, s.data FROM series x JOIN sessoes s ON s.id = x.sessao_id "
         "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.finalizada_em IS NOT NULL "
-        f"AND x.carga_kg IS NOT NULL{filtro} "
+        f"AND x.carga_kg IS NOT NULL AND x.tipo != 'aquecimento'{filtro} "
         "ORDER BY x.carga_kg DESC, x.reps DESC LIMIT 1",
         args,
     ).fetchone()
@@ -899,7 +900,7 @@ def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None =
                 "series": [
                     dict(r)
                     for r in db.execute(
-                        "SELECT carga_kg, reps FROM series WHERE sessao_id = ? AND exercicio_id = ? "
+                        "SELECT carga_kg, reps, tipo FROM series WHERE sessao_id = ? AND exercicio_id = ? "
                         "ORDER BY ordem_exercicio, ordem",
                         (s["id"], exercicio_id),
                     )

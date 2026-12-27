@@ -125,7 +125,8 @@ def forca(db, user_id: int, hoje: date) -> list[dict]:
         for r in db.execute(
             "SELECT s.data, x.sessao_id, x.exercicio_id, x.carga_kg, x.reps FROM series x "
             "JOIN sessoes s ON s.id = x.sessao_id "
-            "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data >= ? AND s.data <= ?",
+            "WHERE s.user_id = ? AND s.finalizada_em IS NOT NULL AND s.data >= ? AND s.data <= ? "
+            "AND x.tipo != 'aquecimento'",
             (user_id, (_segunda(hoje) - timedelta(weeks=SEMANAS - 1)).isoformat(), hoje.isoformat()),
         )
     ]

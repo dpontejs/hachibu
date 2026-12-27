@@ -48,7 +48,15 @@ def piso_musculacao(perfil: PerfilIn, dias_musculacao: int) -> float:
 
 
 def minutos_musculacao(dia: DiaPlano) -> float:
-    return sum(e.series * (SEGUNDOS_POR_SERIE + e.descanso_s) for e in dia.exercicios) / 60
+    """No biset não há descanso até o próximo exercício; drop set e rest-pause somam uma série curta."""
+    return (
+        sum(
+            e.series * (SEGUNDOS_POR_SERIE + (0 if e.biset else e.descanso_s))
+            + (SEGUNDOS_POR_SERIE if e.tecnica in ("drop_set", "rest_pause") else 0)
+            for e in dia.exercicios
+        )
+        / 60
+    )
 
 
 def series_de_perna(dia: DiaPlano) -> int:

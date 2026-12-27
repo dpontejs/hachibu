@@ -2,7 +2,11 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Tecnica = Literal["drop_set", "rest_pause", "falha"]
+TipoSerie = Literal["normal", "aquecimento", "drop", "rest_pause", "falha"]
+TECNICAS = {"drop_set": "drop set", "rest_pause": "rest-pause", "falha": "até a falha"}
 
 
 class ExercicioPlano(BaseModel):
@@ -12,12 +16,32 @@ class ExercicioPlano(BaseModel):
     reps_min: int = Field(ge=1, le=30)
     reps_max: int = Field(ge=1, le=30)
     descanso_s: int = Field(default=90, ge=15, le=600)
+    tecnica: Tecnica | None = Field(
+        default=None,
+        description="só na última série: drop_set (baixa a carga e segue sem descanso), rest_pause (pausa de "
+        "15 s e segue com a mesma carga) ou falha. Vazio = séries normais",
+    )
+    biset: bool = Field(
+        default=False,
+        description="true = sem descanso, emendado com o PRÓXIMO exercício da lista (três seguidos: triset)",
+    )
+
+    @field_validator("tecnica", mode="before")
+    @classmethod
+    def _vazia(cls, v):
+        # O conversor de schema do Gemini manda todos os campos: texto vazio é "não usado".
+        return v or None
 
     @model_validator(mode="after")
     def _faixa(self):
         if self.reps_max < self.reps_min:
             raise ValueError("reps_max menor que reps_min")
         return self
+
+    def tecnicas(self) -> str:
+        """Ex.: " · drop set na última · biset com o próximo" (vazio sem técnica)."""
+        partes = [f"{TECNICAS[self.tecnica]} na última"] if self.tecnica else []
+        return "".join(f" · {p}" for p in partes + ["biset com o próximo"] * self.biset)
 
 
 class PassoCorrida(BaseModel):
@@ -181,6 +205,13 @@ class DiaPlano(BaseModel):
     pedal: PedalPlano | None = None
     cardio: CardioPlano | None = None
     atividade: AtividadePlano | None = None
+
+    @model_validator(mode="after")
+    def _biset_precisa_de_par(self):
+        # O último do dia não tem próximo (ex.: o par dele foi tirado).
+        if self.exercicios and self.exercicios[-1].biset:
+            self.exercicios[-1] = self.exercicios[-1].model_copy(update={"biset": False})
+        return self
 
 
 class PlanoIn(BaseModel):

@@ -20,6 +20,16 @@ description: treino de força, volume por grupo muscular, substituição de exer
   exercícios diferentes para o mesmo grupo (ex.: supino reto no A1, inclinado no A2), se ele quiser variar.
 - ABC monta-se com o catálogo (`buscar_exercicio`), uns 5 a 6 exercícios por dia, compostos primeiro.
 
+## Técnicas (nível intermediário e avançado)
+- `tecnica` vale só na última série do exercício: `drop_set` (baixa uns 20% da carga e segue sem descanso),
+  `rest_pause` (pausa de 15 s e segue com a mesma carga) ou `falha`. `biset: true` emenda com o próximo da lista.
+- Prefira isolados e máquinas, onde falhar é seguro; evite em agachamento, terra e supino livres. Uma ou duas
+  técnicas por treino bastam: elas cansam mais do que a contagem de séries mostra.
+- Biset poupa tempo: junte grupos que não competem (peito + costas, bíceps + tríceps) ou, para mais estímulo, o
+  mesmo grupo. Ponha os dois exercícios em sequência; o descanso que vale é o do último.
+- Iniciante não precisa de técnica: progride melhor com carga e repetições. Só use se ele pedir, e explique isso.
+- Não ponha técnica sem dizer: conte na conversa qual, em que exercício e por quê.
+
 ## Plano no Hachibu
 - Os exercícios do plano vêm do catálogo do sistema: ache o id com `buscar_exercicio` (já filtra pelo
   equipamento do aluno). Um exercício que não está no catálogo não pode entrar no plano.

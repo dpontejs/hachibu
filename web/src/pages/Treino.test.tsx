@@ -346,6 +346,44 @@ describe("Treino", () => {
     expect(await screen.findByTestId("sessao")).toHaveTextContent("4");
   });
 
+  it("editar a divisão à mão: confere os números, salva com a versão e mostra a técnica", async () => {
+    let corpo: { versao_base: number; exercicios: Record<string, unknown>[] } | null = null;
+    servidor((u, init) => {
+      if (u === "/api/plano") return json(PLANO);
+      if (u === "/api/plano/dias/0/exercicios" && init?.method === "PUT") {
+        corpo = JSON.parse(String(init.body));
+        const dias = PLANO.dias.map((d) =>
+          d.dia === 0 ? { ...d, exercicios: d.exercicios.map((e, i) => ({ ...e, ...corpo!.exercicios[i] })) } : d,
+        );
+        return json({ ...PLANO, versao: 2, dias });
+      }
+      if (u.startsWith("/api/sessoes?")) return json([]);
+    });
+    const user = userEvent.setup();
+    renderTreino("/treino/musculacao");
+    const divisoes = await screen.findByRole("list", { name: "Divisões" });
+    await user.click(within(divisoes).getByRole("button", { name: "Editar Corpo inteiro A", hidden: true }));
+    const form = within(divisoes).getByRole("form", { name: "Editar Corpo inteiro A", hidden: true });
+    const agacha = within(form).getByRole("group", { name: "Agachamento livre com barra", hidden: true });
+    const series = within(agacha).getByLabelText("Séries");
+    await user.clear(series);
+    await user.type(series, "12");
+    await user.selectOptions(within(agacha).getByLabelText("Técnica na última série"), "drop_set");
+    await user.click(within(agacha).getByLabelText(/biset com supino/i));
+    await user.click(within(form).getByRole("button", { name: /salvar no plano/i, hidden: true }));
+    expect(within(form).getByRole("alert", { hidden: true })).toHaveTextContent(/séries.*de 1 a 10/i);
+    expect(corpo).toBeNull();
+    await user.clear(series);
+    await user.type(series, "4");
+    await user.click(within(form).getByRole("button", { name: /salvar no plano/i, hidden: true }));
+    expect(await within(divisoes).findByText("drop set na última · biset com o próximo")).toBeInTheDocument();
+    expect(corpo!.versao_base).toBe(1);
+    expect(corpo!.exercicios).toHaveLength(2);
+    expect(corpo!.exercicios[0]).toEqual({
+      exercicio_id: "agachamento_livre", series: 4, reps_min: 10, reps_max: 15, descanso_s: 75, tecnica: "drop_set", biset: true,
+    });
+  });
+
   it("dia com treino finalizado aparece como feito", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-30T10:00:00") }); // segunda
     servidor((u) => {

@@ -20,7 +20,7 @@ def _nome(exercicio_id: str) -> str:
 
 
 def _prescricao(e: ExercicioPlano) -> str:
-    return f"{e.series}×{e.reps_min}–{e.reps_max}"
+    return f"{e.series}×{e.reps_min}–{e.reps_max}{e.tecnicas()}"
 
 
 def _corrida(c: CorridaPlano | None) -> str:
@@ -96,7 +96,8 @@ def resumo_semana(plano: PlanoIn) -> list[dict]:
             "dia": DIAS[d.dia],
             "nome": d.nome,
             "itens": [
-                f"{_nome(e.exercicio_id)} · {e.series} × {e.reps_min}–{e.reps_max}" for e in d.exercicios
+                f"{_nome(e.exercicio_id)} · {e.series} × {e.reps_min}–{e.reps_max}{e.tecnicas()}"
+                for e in d.exercicios
             ],
             "corrida": _corrida_legivel(d.corrida) if d.corrida else None,
             "pedal": pedal_legivel(d.pedal) if d.pedal else None,
@@ -139,12 +140,7 @@ def _dia(antes: DiaPlano, depois: DiaPlano) -> list[str]:
     for d in depois.exercicios:
         if d.exercicio_id in ids_antes:
             a = antes.exercicios[ids_antes.index(d.exercicio_id)]
-            if (a.series, a.reps_min, a.reps_max, a.descanso_s) != (
-                d.series,
-                d.reps_min,
-                d.reps_max,
-                d.descanso_s,
-            ):
+            if a != d:
                 linhas.append(
                     f"{prefixo} {_nome(d.exercicio_id)}: séries {_prescricao(a)} → {_prescricao(d)}"
                     + (
@@ -213,7 +209,7 @@ def _ajustes(antes: DiaPlano, depois: DiaPlano) -> list[str]:
             linhas.append(f"+ {_item(d)}")
             continue
         partes = []
-        if (a.series, a.reps_min, a.reps_max) != (d.series, d.reps_min, d.reps_max):
+        if _prescricao(a) != _prescricao(d):
             partes.append(f"{_prescricao(a)} → {_prescricao(d)}")
         if a.descanso_s != d.descanso_s:
             partes.append(f"descanso {a.descanso_s} → {d.descanso_s} s")

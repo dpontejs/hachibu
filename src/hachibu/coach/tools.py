@@ -507,8 +507,9 @@ def criar_tools(
         divisões, nos dias da semana (0 = segunda), com os exercícios casados com o catálogo
         (buscar_exercicio; se nenhum bater, use o mais próximo e diga qual trocou), séries, reps e
         descanso; corrida, cardio e atividades nos dias em que aparecem. Não ajuste nada ao perfil: o que
-        foge dele aparece como aviso no card para o aluno conferir. Se algo não couber nos campos (ex.:
-        "até a falha", isometria por tempo), adapte e diga o que adaptou. versao_base: a de ler_plano
+        foge dele aparece como aviso no card para o aluno conferir. Drop set, rest-pause e falha vão em
+        tecnica; biset e triset (3A/3B), em biset. Se algo não couber nos campos (ex.: isometria por
+        tempo, semanas de carga diferente), adapte e diga o que adaptou. versao_base: a de ler_plano
         (vazio se ele não tem plano). Só grava depois da aprovação."""
         return _propor_plano("importar_plano", plano, justificativa, versao_base, True)
 
