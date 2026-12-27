@@ -1090,6 +1090,12 @@ a.abas__aba {
   place-items: center;
   text-decoration: none;
 }
+@media (max-width: 360px) {
+  .abas__aba {
+    padding-inline: 2px;
+    font-size: 8px;
+  }
+}
 .abas__aba--on {
   border-color: var(--acento);
   color: var(--acento);

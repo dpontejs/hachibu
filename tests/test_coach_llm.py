@@ -132,3 +132,34 @@ def test_tecnica_e_biset_a_pedido(c):
     assert segunda[-1]["tecnica"] == "drop_set" and [e["biset"] for e in segunda[:3]] == [True, False, False]
     outros = [e for d in dias for e in d["exercicios"] if e not in (segunda[0], segunda[-1])]
     assert not any(e["tecnica"] or e["biset"] for e in outros)
+
+
+ROTULO = """<h2>Iogurte Skyr Natural Exemplo</h2><p>Porção: 170 g (1 pote)</p><table border=1>
+<tr><th></th><th>100 g</th><th>170 g</th><th>%VD</th></tr>
+<tr><td>Valor energético</td><td>60 kcal = 251 kJ</td><td>102 kcal = 427 kJ</td><td>5</td></tr>
+<tr><td>Carboidratos</td><td>5 g</td><td>8,5 g</td><td>3</td></tr>
+<tr><td>Proteínas</td><td>10 g</td><td>17 g</td><td>34</td></tr>
+<tr><td>Gorduras totais</td><td>0 g</td><td>0 g</td><td>0</td></tr></table>"""
+
+
+def test_rotulo_vira_alimento_e_refeicao_depois_da_confirmacao(c):
+    from pathlib import Path
+
+    from weasyprint import HTML
+
+    # FOTO_ROTULO: caminho de uma foto do mesmo rótulo, para testar com imagem no lugar do PDF.
+    if foto := os.environ.get("FOTO_ROTULO"):
+        anexo = ("rotulo.jpg", Path(foto).read_bytes(), "image/jpeg")
+    else:
+        anexo = ("rotulo.pdf", HTML(string=ROTULO).write_pdf(), "application/pdf")
+    r = c.post(
+        "/api/coach", data={"mensagem": "tô comendo isso aqui, registra"}, files={"foto": anexo}
+    ).json()
+    print("\n<", r["mensagens"][-1])
+    assert "ler_rotulo_anexo" in r["mensagens"][-1]["ferramentas"]
+    assert c.get("/api/alimentos/meus").json() == [] and c.get("/api/hoje").json()["refeicoes"] == []
+    falar(c, "Tá certo, comi o pote inteiro.", thread=r["thread_id"])
+    (meu,) = c.get("/api/alimentos/meus").json()
+    valores = [meu[k] for k in ("porcao_g", "kcal", "proteina_g", "carbo_g", "gordura_g")]
+    assert valores == [170, 102, 17, 8.5, 0]
+    assert c.get("/api/hoje").json()["consumido"]["kcal"] == pytest.approx(102, abs=1)

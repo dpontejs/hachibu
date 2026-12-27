@@ -7,7 +7,7 @@ import pytest
 
 from hachibu.cardapio import CardapioIn
 from hachibu.coach import ferramentas as f
-from hachibu.coach.foto import Rotulo
+from hachibu.coach.foto import ItensFoto, Rotulo
 from hachibu.coach.tools import criar_tools
 from hachibu.db import connect
 from tests.test_metas import BASE
@@ -165,6 +165,27 @@ def test_coach_le_o_rotulo_e_so_grava_na_mensagem_seguinte(settings, aluno):
     corrigido = depois["salvar_alimento"].invoke(IOGURTE | {"kcal": 110, "alimento_id": salvo["id"]})
     assert json.loads(corrigido)["id"] == salvo["id"]
     assert "já" in depois["salvar_alimento"].invoke(IOGURTE)  # repetido: diz qual id corrigir
+
+
+class VisaoQueReconhece:
+    def __init__(self, conteudo):
+        self.conteudo = conteudo
+
+    def with_structured_output(self, schema):
+        assert schema is ItensFoto
+        return self
+
+    def invoke(self, mensagens):
+        return ItensFoto(conteudo=self.conteudo, itens=[])
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "certa"), [("rotulo", "ler_rotulo_anexo"), ("documento", "ler_documento_anexo")]
+)
+def test_foto_que_nao_e_de_prato_encaminha_para_a_ferramenta_certa(settings, aluno, conteudo, certa):
+    # O coach não vê a imagem: quem descobre o que ela é, é a análise.
+    resposta = ferramentas_com(settings, VisaoQueReconhece(conteudo))["analisar_foto_refeicao"].invoke({})
+    assert certa in resposta
 
 
 def test_rotulo_ilegivel_ou_sem_anexo_pede_outra_foto(settings, aluno):
