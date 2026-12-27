@@ -46,8 +46,53 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.ruff.lint.isort]
 known-first-party = ["hachibu"]
 
+[tool.mypy]
+strict = true
+files = ["src"]
+
+# Ainda sem tipos completos. Esta lista só diminui.
+[[tool.mypy.overrides]]
+module = [
+    "hachibu.alimentos",
+    "hachibu.app",
+    "hachibu.auth",
+    "hachibu.cardapio",
+    "hachibu.coach.agente",
+    "hachibu.coach.ferramentas",
+    "hachibu.coach.foto",
+    "hachibu.coach.prompts",
+    "hachibu.coach.rotas",
+    "hachibu.coach.skills",
+    "hachibu.coach.tools",
+    "hachibu.compras",
+    "hachibu.diario",
+    "hachibu.exportar",
+    "hachibu.gasto_real",
+    "hachibu.geral",
+    "hachibu.memorias",
+    "hachibu.metas",
+    "hachibu.perfil",
+    "hachibu.peso",
+    "hachibu.progresso",
+    "hachibu.push",
+    "hachibu.suplementos",
+    "hachibu.treino.aerobico",
+    "hachibu.treino.base",
+    "hachibu.treino.blocos",
+    "hachibu.treino.ciclismo",
+    "hachibu.treino.diferencas",
+    "hachibu.treino.fila",
+    "hachibu.treino.modelos",
+    "hachibu.treino.repositorio",
+    "hachibu.treino.rotas",
+    "hachibu.treino.sessoes",
+    "hachibu.treino.zonas",
+]
+ignore_errors = true
+
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
     "pytest>=8.3",
     "ruff>=0.8",
 ]

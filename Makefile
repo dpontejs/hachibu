@@ -1,17 +1,23 @@
-.PHONY: install test lint fmt dev
+.PHONY: install test test-api test-web lint fmt dev
 
 install:
 	uv sync
-	@if [ -f web/package.json ]; then npm --prefix web ci; fi
+	npm --prefix web ci
 
-test:
+# Uma depois da outra: em paralelo, a carga estoura a espera de 1 s dos testes de tela.
+test: test-api test-web
+
+test-api:
 	uv run pytest
-	@if [ -f web/package.json ]; then npm --prefix web test -- --run; fi
+
+test-web:
+	npm --prefix web test -- --run
 
 lint:
 	uv run ruff check
 	uv run ruff format --check
-	@if [ -f web/package.json ]; then npm --prefix web run typecheck; fi
+	uv run mypy
+	npm --prefix web run typecheck
 
 fmt:
 	uv run ruff format
