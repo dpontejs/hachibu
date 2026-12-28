@@ -757,6 +757,112 @@ input[type="number"] {
   border-radius: var(--raio);
   padding: 14px;
 }
+.botao--link {
+  text-align: center;
+  text-decoration: none;
+}
+.meus-alimentos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meus-alimentos li {
+  background: var(--card);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 12px;
+}
+.meus-alimentos .vt {
+  font-size: 18px;
+}
+.meus-alimentos__acoes {
+  display: flex;
+  gap: 20px;
+}
+.meus-alimentos__acoes button {
+  min-height: 48px;
+}
+.ciclo,
+.ciclo__convite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ciclo {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--trilho);
+}
+.ciclo p,
+.ciclo__convite p {
+  margin: 0;
+}
+.ciclo__convite[open] > :not(summary) {
+  margin-top: 8px;
+}
+.ciclo__convite summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--mudo);
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ciclo__semanas {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.ciclo__semanas i {
+  flex: 1;
+  height: 14px;
+  background: var(--trilho);
+}
+.ciclo__semanas .leve {
+  height: 7px;
+}
+.ciclo__semanas .feita {
+  background: var(--acento);
+  opacity: 0.45;
+}
+.ciclo__semanas .atual {
+  background: var(--acento);
+}
+.ciclo__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.ciclo__acoes button {
+  min-height: 44px;
+}
+.meus-exercicios {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.meus-exercicios > form,
+.meus-exercicios > ul {
+  width: 100%;
+}
+.meus-exercicios > .treino__livre,
+.meus-exercicios__abrir,
+.sessao__busca .sessao__link,
+.editar-dia > .sessao__link {
+  min-height: 44px;
+}
+.adicionar select {
+  width: 100%;
+  min-height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 10px 12px;
+  font-size: 16px; /* 16 px evita o zoom automático do iOS */
+}
 .adicionar__grade {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1062,6 +1168,12 @@ a.abas__aba {
   place-items: center;
   text-decoration: none;
 }
+@media (max-width: 360px) {
+  .abas__aba {
+    padding-inline: 2px;
+    font-size: 8px;
+  }
+}
 .abas__aba--on {
   border-color: var(--acento);
   color: var(--acento);
@@ -1364,6 +1476,177 @@ a.abas__aba {
   background: var(--card);
   border-radius: var(--raio);
   padding: 14px;
+}
+.prato__salvar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cardapio__ajuste {
+  font-size: 14px;
+  color: var(--carb);
+}
+.semana-ajuste {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.semana-ajuste h2 {
+  font-size: 18px;
+}
+.semana-ajuste__qual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.semana-ajuste__qual button {
+  min-height: 48px;
+  border: 1px solid var(--gota-vazia);
+  border-radius: var(--raio-p);
+  background: none;
+  cursor: pointer;
+}
+.semana-ajuste__qual button[aria-pressed="true"] {
+  border-color: var(--acento);
+  color: var(--acento);
+}
+.semana-ajuste__escolha,
+.semana-ajuste__dias {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.semana-ajuste__escolha li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  border-bottom: 1px dashed var(--trilho);
+}
+.semana-ajuste__escolha li > label:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.semana-ajuste__escolha input[type="checkbox"] {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  accent-color: var(--acento);
+}
+.semana-ajuste__dias li {
+  display: grid;
+  grid-template-columns: 1fr auto 72px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+}
+.semana-ajuste__dias .vt {
+  font-size: 18px;
+}
+.semana-ajuste__dias .mudo {
+  text-align: right;
+  font-size: 14px;
+}
+.semana-ajuste__alto {
+  color: var(--carb);
+}
+.cardapio__editar {
+  min-height: 48px;
+}
+.editar-refeicao {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.editar-refeicao h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.editar-refeicao .prato {
+  padding: 0;
+}
+.editar-refeicao .campo select {
+  width: 100%;
+  min-height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 10px 12px;
+  font-size: 16px; /* 16 px evita o zoom automático do iOS */
+}
+.organizar,
+.cardapio__dias-feitos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.organizar li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.organizar input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: 6px;
+  font-size: 16px;
+}
+.cardapio__criar,
+.cardapio__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.cardapio__acoes button {
+  min-height: 44px;
+}
+.cardapio__dias-feitos button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.editar-refeicao__dias {
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+}
+.editar-refeicao__dias label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.editar-refeicao p .vt {
+  font-size: 18px;
+}
+ul.treino__alerta {
+  padding-left: 28px;
+}
+.editar-refeicao__dias input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--acento);
 }
 .prato__vazio {
   display: flex;
@@ -2820,6 +3103,76 @@ a.abas__aba {
 .treino__exercicios .vt {
   font-size: 18px;
 }
+.treino__tecnica {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--agua);
+}
+.treino__editar {
+  min-height: 48px;
+}
+.editar-dia {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+.editar-dia fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--trilho);
+  border-radius: 10px;
+}
+.editar-dia legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.editar-dia__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.editar-dia__acoes button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--trilho);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--texto);
+  cursor: pointer;
+}
+.editar-dia__acoes button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.editar-dia__campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.editar-dia input[type="text"],
+.editar-dia select {
+  min-height: 48px;
+}
+.editar-dia__biset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.editar-dia__biset input {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--acento);
+}
 .treino__corrida {
   border-top: 1px dashed var(--trilho);
   padding-top: 10px;
@@ -2986,7 +3339,6 @@ a.abas__aba {
   flex-direction: column;
   gap: 14px;
   max-width: 720px;
-  padding-bottom: 96px;
 }
 .sessao__topo {
   display: flex;
@@ -3007,7 +3359,8 @@ a.abas__aba {
   gap: 4px;
   font-size: 13px;
 }
-.sessao input {
+.sessao input,
+.sessao__busca input {
   background: var(--bg);
   border: 1px solid var(--trilho);
   border-radius: var(--raio-p);
@@ -3015,7 +3368,8 @@ a.abas__aba {
   font-size: 16px; /* evita o zoom do iOS */
   outline: none;
 }
-.sessao input:focus {
+.sessao input:focus,
+.sessao__busca input:focus {
   border-color: var(--acento);
 }
 .sessao__exercicio {
@@ -3049,21 +3403,57 @@ a.abas__aba {
   flex-direction: column;
   gap: 6px;
 }
-.sessao__serie {
+.sessao__serie,
+.sessao__cabecalho {
   display: grid;
-  grid-template-columns: 24px 1fr 1fr 44px;
+  grid-template-columns: 34px minmax(0, 1fr) 68px 54px 48px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
-.sessao__serie label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
+.sessao__serie {
+  padding: 3px 4px;
+  border-radius: 10px;
+}
+.sessao__cabecalho {
+  padding: 0 4px;
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 360px) {
+  .sessao__exercicio {
+    padding: 12px 8px;
+  }
+  .sessao__serie,
+  .sessao__cabecalho {
+    grid-template-columns: 32px minmax(0, 1fr) 58px 46px 48px;
+    gap: 4px;
+  }
+}
+.sessao__serie--vez {
+  background: var(--acento-fundo);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.sessao__anterior {
+  font-size: 18px;
+  text-align: center;
+  white-space: nowrap;
 }
 .sessao__serie input {
   width: 100%;
   min-width: 0;
+  height: 48px;
+  padding: 0 4px;
+  text-align: center;
+  font-weight: 600;
+}
+/* Sem as setinhas do navegador: roubam a largura do número. */
+.sessao__serie input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.sessao__serie input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
 }
 .sessao__serie--feita input {
   color: var(--acento);
@@ -3073,8 +3463,82 @@ a.abas__aba {
   font-size: 20px;
   color: var(--mudo);
 }
+button.sessao__n {
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  background: none;
+  cursor: pointer;
+}
+button.sessao__n[aria-expanded="true"] {
+  border-color: var(--acento);
+}
+button.sessao__n:disabled {
+  cursor: default;
+  border-color: transparent;
+}
+.sessao__n--aquecimento {
+  color: var(--carb);
+}
+.sessao__n--drop {
+  color: var(--agua);
+}
+.sessao__n--rest_pause {
+  color: var(--streak);
+}
+.sessao__n--falha {
+  color: var(--prot);
+}
+.sessao__tipos {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+}
+.sessao__tipos button {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  min-height: 48px;
+  border: 0;
+  border-top: 1px solid var(--trilho);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.sessao__tipos button[aria-pressed="true"] {
+  background: var(--acento-fundo);
+}
+.sessao__tipos .vt {
+  font-size: 24px;
+  text-align: center;
+}
+.sessao__tipos .mudo {
+  font-size: 13px;
+}
+.sessao__tirar {
+  color: var(--prot);
+}
+.sessao__biset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px 8px;
+  border: 1px solid var(--agua);
+  border-radius: 12px;
+}
+.sessao__biset > .px {
+  font-size: 10px;
+  color: var(--agua);
+}
+.sessao__biset > .mudo {
+  font-size: 13px;
+}
+.sessao__biset .sessao__exercicio {
+  padding: 12px 8px;
+}
 .sessao__check {
-  height: 40px;
+  height: 48px;
   border-radius: 8px;
   border: 1px solid var(--trilho);
   background: var(--bg);
@@ -3122,53 +3586,148 @@ a.abas__aba {
   color: var(--mudo);
   text-transform: uppercase;
 }
+.sessao__sugestao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.sessao__sugestao button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--acento-fundo);
+  border: 1px solid var(--acento);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--texto);
+  cursor: pointer;
+}
 .sessao__aviso-busca {
   font-size: 13px;
   margin: 0;
 }
-.sessao__descanso {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 88px;
-  z-index: 20;
+.sessao__progresso {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--card);
-  border: 1px solid var(--acento-sombra);
-  border-radius: 999px;
-  padding: 8px 16px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  gap: 3px;
 }
-.sessao__descanso .vt {
-  font-size: 24px;
+.sessao__progresso i {
+  flex: 1;
+  height: 8px;
+  background: var(--trilho);
+}
+.sessao__progresso i.on {
+  background: var(--acento);
+}
+.sessao__sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sessao__sub .sessao__link {
+  padding: 12px 0;
+}
+.sessao__padrao,
+.sessao__ajuste-padrao button,
+.sessao__descanso button {
+  min-height: 48px;
+  border: 1px solid var(--gota-vazia);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 0 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sessao__alvo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sessao__alvo .sessao__meta {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sessao__ajuste-padrao {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.sessao__ajuste-padrao button {
+  padding: 0;
+}
+.sessao__ajuste-padrao button[aria-pressed="true"] {
+  border-color: var(--acento);
   color: var(--acento);
 }
+.sessao__ajuste-padrao p {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+/* Presa logo acima da navegação: o descanso e o que vem a seguir, sempre à mão. */
+.sessao__barra {
+  position: sticky;
+  bottom: calc(var(--nav-altura) + var(--seguro-baixo));
+  z-index: 9;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--chao);
+  border-top: 1px solid var(--acento-sombra);
+}
+.sessao__descanso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px 56px auto;
+  align-items: center;
+  gap: 8px;
+}
+.sessao__descanso .vt {
+  font-size: 38px;
+  line-height: 1;
+  color: var(--acento);
+}
+.sessao__proxima {
+  font-size: 14px;
+  color: var(--mudo);
+  padding-top: 4px;
+}
+/* O treino termina na barra: sem a folga do botão AI, que sobe para não cobrir o "pular". */
+.conteudo:has(.sessao__barra) {
+  padding-bottom: calc(var(--nav-altura) + var(--seguro-baixo));
+}
+.shell:has(.sessao__barra) .fab {
+  bottom: calc(var(--nav-altura) + var(--seguro-baixo) + 104px);
+}
+@media (min-width: 1024px) {
+  .sessao__barra {
+    bottom: 0;
+  }
+  .conteudo:has(.sessao__barra) {
+    padding-bottom: 0;
+  }
+}
 .sessao__descanso--fim {
-  margin: 0;
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 8px;
+  font-size: 10px;
+  color: var(--bg);
   background: var(--acento);
   animation: descanso-fim 0.5s steps(2) 4;
-}
-.sessao__descanso--fim .rotulo {
-  color: var(--bg);
-  animation: descanso-fim-texto 0.5s steps(2) 4;
 }
 /* Pisca invertendo fundo e texto: o rótulo fica legível nas duas fases. */
 @keyframes descanso-fim {
   50% {
     background: var(--card);
-  }
-}
-@keyframes descanso-fim-texto {
-  50% {
     color: var(--acento);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sessao__descanso--fim,
-  .sessao__descanso--fim .rotulo {
+  .sessao__descanso--fim {
     animation: none;
   }
 }
@@ -3303,6 +3862,9 @@ a.abas__aba {
   gap: 8px;
 }
 .refeicao__apagar {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 20px;
   background: none;
   border: 0;
   color: var(--mudo, inherit);
@@ -3580,18 +4142,57 @@ a.abas__aba {
   background: rgba(255, 209, 102, 0.08);
   font-size: 14px;
 }
-.treino__proximo {
-  font-size: 8px;
+.trilha {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.trilha li {
+  position: relative;
+}
+/* A seta entre um treino e o seguinte; o rodízio não tem seta depois do último. */
+.trilha li:not(:last-child)::after {
+  content: "›";
+  position: absolute;
+  right: -13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mudo);
+}
+.trilha__treino {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 1px solid var(--gota-vazia);
+  border-radius: var(--raio-p);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.trilha__treino[aria-pressed="true"] {
+  border-color: var(--acento);
+  background: var(--acento-fundo);
+}
+.trilha__estado {
+  font-size: 12px;
+  color: var(--mudo);
+}
+.trilha__estado:empty {
+  display: none;
+}
+[aria-current="step"] .trilha__estado {
   color: var(--acento);
-  margin-left: 6px;
+  font-weight: 600;
 }
 .treino__explica {
   margin: 0 0 8px;
   font-size: 13px;
-}
-/* Divisão não tem a coluna do dia da semana: nome e resumo empilhados na largura toda. */
-.treino__divisao summary {
-  grid-template-columns: 1fr;
 }
 
 .treino__passado {
@@ -3600,6 +4201,7 @@ a.abas__aba {
   gap: 10px;
   margin-top: 10px;
 }
+.editar-dia select,
 .treino__passado select {
   min-height: 44px;
   font-size: 16px;
@@ -3609,6 +4211,7 @@ a.abas__aba {
   border-radius: var(--raio-p);
   padding: 0 10px;
 }
+.editar-dia select:focus-visible,
 .treino__passado select:focus-visible {
   outline: 2px solid var(--acento);
   outline-offset: 2px;
@@ -3726,15 +4329,4 @@ a.abas__aba {
   width: 20px;
   height: 20px;
   accent-color: var(--agua);
-}
-/* Trocar o treino de hoje (aba Treino). */
-.treino__trocar {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-}
-.treino__opcoes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }

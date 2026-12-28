@@ -71,7 +71,7 @@ def test_rota_progresso_de_treino(aluno, settings):
             "VALUES (1, 'musculacao', ?, 'Superior A', 'x', 'y') RETURNING id",
             (d,),
         ).fetchone()["id"]
-        db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', ?, 8, 'x')", (sid, carga))
+        db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', ?, 8, 'x', 'normal')", (sid, carga))
         db.execute(
             "INSERT INTO sessoes (user_id, tipo, data, nome, iniciada_em, finalizada_em, duracao_min, "
             "distancia_km, esforco) VALUES (1, 'corrida', ?, 'Corrida', 'x', 'y', 30, 5, 5)",
@@ -83,7 +83,7 @@ def test_rota_progresso_de_treino(aluno, settings):
         "VALUES (1, 'musculacao', ?, 'A', 'x') RETURNING id",
         (hoje.isoformat(),),
     ).fetchone()["id"]
-    db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', 200, 8, 'x')", (sid,))
+    db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', 200, 8, 'x', 'normal')", (sid,))
     # Data no futuro (relógio errado do aparelho) e sessão de outro usuário não contam.
     db.execute("INSERT INTO users (id, email, senha_hash, criado_em) VALUES (2, 'b@x.com', 'h', 'x')")
     for uid, d in ((1, hoje + timedelta(days=10)), (2, hoje - timedelta(days=1))):
@@ -92,7 +92,7 @@ def test_rota_progresso_de_treino(aluno, settings):
             "VALUES (?, 'musculacao', ?, 'A', 'x', 'y') RETURNING id",
             (uid, d.isoformat()),
         ).fetchone()["id"]
-        db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', 300, 8, 'x')", (sid,))
+        db.execute("INSERT INTO series VALUES (?, 0, 0, 'supino_reto', 300, 8, 'x', 'normal')", (sid,))
     db.close()
     r = aluno.get("/api/progresso/treino").json()
     supino = r["forca"][0]

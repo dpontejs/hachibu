@@ -17,6 +17,11 @@ import {
 import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
+import { emAndamento, isoLocal } from "../sessaoAberta";
+import { textoReserva } from "../series";
+import Ciclo, { ComecarCiclo } from "../components/Ciclo";
+import EditarDia from "../components/EditarDia";
+import MeusExercicios from "../components/MeusExercicios";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
@@ -28,9 +33,6 @@ const SEMANAS_PROGRESSAO = 9;
 
 /** 0 = segunda, pelo relógio do aparelho (o fuso de quem treina). */
 const diaDeHoje = () => (new Date().getDay() + 6) % 7;
-
-const isoLocal = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Segunda e domingo desta semana, em datas locais. */
 function semanaAtual(): [string, string] {
@@ -565,7 +567,9 @@ function RegistroCardio(props: {
   );
 }
 
-function Exercicios({ d }: { d: DiaTreino }) {
+const TECNICA = { drop_set: "drop set na última", rest_pause: "rest-pause na última", falha: "última até a falha" };
+
+function Exercicios({ d, reservas }: { d: DiaTreino; reservas?: (number | null)[] }) {
   if (!d.exercicios.length) return null;
   return (
     <ol className="treino__exercicios">
@@ -573,8 +577,15 @@ function Exercicios({ d }: { d: DiaTreino }) {
         <li key={`${e.exercicio_id}-${i}`}>
           <span>{e.nome}</span>
           <span className="vt mudo">
-            {e.series} × {e.reps_min}–{e.reps_max} · {e.descanso_s} s
+            {e.series} × {e.reps_min}–{e.reps_max}
+            {!e.biset && ` · ${e.descanso_s} s`}
           </span>
+          {reservas?.[i] != null && <span className="treino__tecnica">{textoReserva(reservas[i], e.tecnica)}</span>}
+          {(e.tecnica || e.biset) && (
+            <span className="treino__tecnica">
+              {[e.tecnica && TECNICA[e.tecnica], e.biset && "biset com o próximo"].filter(Boolean).join(" · ")}
+            </span>
+          )}
         </li>
       ))}
     </ol>
@@ -719,17 +730,23 @@ export default function Treino() {
   const pedir = (texto: string) => abrirCoachCom(texto, navegar);
   const [apagando, setApagando] = useState(false);
   const [aberta, setAberta] = useState<SessaoTreino | null>(null);
+  const [procurouAberta, setProcurouAberta] = useState(false);
   const [feitas, setFeitas] = useState<SessaoFeita[]>([]);
   const [iniciando, setIniciando] = useState(false);
-  // Troca do treino de hoje feita na tela (sem o coach): a divisão escolhida e a lista aberta.
-  const [escolhido, setEscolhido] = useState<number | null>(null);
-  const [trocando, setTrocando] = useState(false);
+  // Divisão tocada na trilha: aparece abaixo dela e, se ainda não treinou hoje, é a que o "iniciar" abre.
+  const [tocado, setTocado] = useState<{ dia: number; fila: string } | null>(null);
+  // Divisão (dia) com a edição à mão aberta.
+  const [editando, setEditando] = useState<number | null>(null);
   const [avisoCorrida, setAvisoCorrida] = useState<string | null>(null);
 
   // Sessão em andamento e treinos feitos na semana: opcionais (se falhar, a semana aparece sem as marcas).
   const carregarSessoes = useCallback(() => {
     const [de, ate] = semanaAtual();
-    api.sessaoAberta().then(setAberta).catch(() => {});
+    api
+      .sessaoAberta()
+      .then(setAberta)
+      .catch(() => {})
+      .finally(() => setProcurouAberta(true));
     api.sessoesFeitas(de, ate).then(setFeitas).catch(() => {});
   }, []);
 
@@ -803,8 +820,7 @@ export default function Treino() {
   const hojeIso = isoLocal(new Date());
   const abertaVelha = aberta !== null && aberta.data !== hojeIso;
   // Aberta pelo coach (treino do dia aprovado) e sem série marcada: para o aluno, ainda é o treino a iniciar.
-  const naoComecada =
-    aberta !== null && !abertaVelha && aberta.plano_dia != null && aberta.exercicios.every((e) => e.feitas.length === 0);
+  const naoComecada = aberta !== null && !abertaVelha && !emAndamento(aberta);
   const blocoSessao = (temTreinoHoje: boolean, planoDia: number = hojeIdx) => (
     <div className="treino__iniciar">
       {aberta && abertaVelha ? (
@@ -891,7 +907,11 @@ export default function Treino() {
   }
   const [hojeIdx, setHojeIdx] = useState(diaDeHoje);
   // Virou o dia com o app aberto: a troca era de ontem.
-  useEffect(() => setEscolhido(null), [hojeIdx]);
+  // Também quando a fila anda (treino finalizado, registrado depois ou pelo coach): a escolha era sobre a de antes.
+  const filaAtual = `${hojeIdx}/${plano?.fila?.proximo}/${plano?.fila?.feito_hoje}`;
+  // Na renderização, e não num efeito: o efeito roda depois da tela pronta e apagava um toque feito nesse meio-tempo.
+  if (tocado && tocado.fila !== filaAtual) setTocado(null);
+  const escolhido = tocado?.fila === filaAtual ? tocado.dia : null;
 
   const carregar = useCallback(async () => {
     try {
@@ -936,7 +956,9 @@ export default function Treino() {
   }, [carregar]);
 
   if (aba !== undefined && !ABAS.includes(aba)) return <Navigate to="/treino/musculacao" replace />;
-  if (plano === undefined && !erro) return <p className="carregando px">CARREGANDO</p>;
+  // Pelo menu (/treino), o treino em andamento vem na frente; o plano fica em /treino/musculacao ("ver plano").
+  if (aba === undefined && aberta && emAndamento(aberta)) return <Navigate to={`/treino/sessao/${aberta.id}`} replace />;
+  if ((plano === undefined && !erro) || (aba === undefined && !procurouAberta)) return <p className="carregando px">CARREGANDO</p>;
 
   if (plano === null)
     return (
@@ -957,6 +979,7 @@ export default function Treino() {
           </button>
         </section>
         {blocoSessao(false)}
+        <MeusExercicios />
         {erro && (
           <p className="aviso" role="alert">
             {erro}
@@ -988,12 +1011,25 @@ export default function Treino() {
   // Sessão aberta hoje de uma divisão do plano: é ela que está sendo feita.
   const abertaHoje = aberta !== null && !abertaVelha && aberta.plano_dia != null ? aberta.plano_dia : null;
   const daFila = fila ? (fila.feito_hoje ?? fila.proximo) : hojeIdx;
-  // A escolha só vale antes de iniciar: com a sessão aberta (ou o treino feito), manda o que foi feito.
-  const trocado = abertaHoje === null && !feitoHoje && escolhido !== null && escolhido !== daFila ? escolhido : null;
-  const muscHojeIdx = abertaHoje ?? trocado ?? daFila;
+  const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
+  const deHoje = abertaHoje ?? daFila;
+  const noPlano = (dia: number | null): dia is number => divisoes.some((d) => d.dia === dia);
+  const escolha = noPlano(escolhido) ? escolhido : deHoje;
+  // O que a tela mostra: a divisão tocada na trilha ou a de hoje; com a edição aberta, a que está sendo editada.
+  const visto = noPlano(editando) ? editando : escolha;
+  // A escolha só troca o treino antes de iniciar: com uma sessão aberta (qualquer uma) ou o treino feito, é só para
+  // olhar.
+  const trocado = aberta === null && !feitoHoje && escolha !== daFila;
+  // O segundo treino do dia, ainda aberto, não está feito.
+  const deHojeFeito = feitoHoje && abertaHoje === null;
+  // "Superior A" duas vezes na semana: na trilha e nos avisos, cada um com o seu número.
+  const rotulo = (dia: number) => {
+    const iguais = divisoes.filter((d) => d.nome === plano.dias[dia].nome);
+    return plano.dias[dia].nome + (iguais.length > 1 ? ` (${iguais.findIndex((d) => d.dia === dia) + 1})` : "");
+  };
   // A sessão aberta pode ter outros exercícios que o plano (treino do dia do coach, troca): vale o que ela tem.
   const muscHoje =
-    abertaHoje !== null && aberta
+    abertaHoje !== null && aberta && visto === abertaHoje
       ? {
           ...plano.dias[abertaHoje],
           nome: aberta.nome,
@@ -1005,14 +1041,22 @@ export default function Treino() {
             reps_min: e.reps_min,
             reps_max: e.reps_max,
             descanso_s: e.descanso_s,
+            tecnica: e.tecnica,
+            biset: e.biset,
           })),
         }
-      : plano.dias[muscHojeIdx];
+      : plano.dias[visto];
+  const noCiclo = plano.ciclo && !plano.ciclo.concluido ? plano.ciclo : null;
+  // Séries, técnica e reserva desta semana do ciclo; na sessão aberta, as que ela já tem.
+  const daSemana =
+    abertaHoje !== null && aberta && visto === abertaHoje
+      ? aberta.exercicios.map((e) => ({ series: e.series_planejadas, tecnica: e.tecnica, rir: e.rir ?? null }))
+      : // Já feito hoje: a semana pode ter virado com ele, e estas séries seriam as da próxima.
+        deHojeFeito && visto === deHoje
+        ? undefined
+        : noCiclo?.dias[visto];
   // Trocou hoje: a divisão da fila fica para o próximo treino (a fila se ajusta ao finalizar).
-  const muscAmanha = fila
-    ? plano.dias[fila.feito_hoje !== null || trocado !== null ? fila.proximo : fila.depois]
-    : amanha;
-  const divisoes = plano.dias.filter((d) => d.exercicios.length > 0);
+  const aSeguir = fila ? (deHojeFeito || trocado ? fila.proximo : fila.depois) : null;
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.
   const aerobicos = plano.dias.filter(
     (d) => d.corrida || d.pedal || d.cardio || d.atividade || feitas.some((f) => f.plano_dia === d.dia && f.tipo !== "musculacao"),
@@ -1024,6 +1068,13 @@ export default function Treino() {
   const nomeModalidade = modalidade;
   const aerobicoHoje = Boolean(hoje.corrida || hoje.pedal || hoje.cardio || hoje.atividade);
   const foraDoPlanoHoje = feitas.filter((f) => f.tipo === "atividade" && f.plano_dia == null && f.data === hojeIso);
+
+  /** A edição é um rascunho: pergunta antes de jogar fora. */
+  function sairDaEdicao(): boolean {
+    if (noPlano(editando) && !window.confirm("Sair da edição sem salvar?")) return false;
+    setEditando(null);
+    return true;
+  }
 
   return (
     <div className="treino">
@@ -1048,6 +1099,9 @@ export default function Treino() {
         </Link>
         <Link
           to={`/treino/${nomeModalidade}`}
+          onClick={(ev) => {
+            if (!sairDaEdicao()) ev.preventDefault();
+          }}
           className={`abas__aba px${naModalidade ? " abas__aba--on" : ""}`}
           aria-current={naModalidade ? "page" : undefined}
         >
@@ -1081,17 +1135,73 @@ export default function Treino() {
         </h2>
         {!naModalidade && (
           <>
+            {divisoes.length > 0 && plano.ciclo && <Ciclo ciclo={plano.ciclo} aoMudar={carregar} />}
+            {divisoes.length > 0 && (
+              <Trilha
+                divisoes={divisoes.map(({ dia }) => ({ dia, nome: rotulo(dia) }))}
+                feitas={fila?.feitas_na_volta ?? []}
+                hoje={trocado ? escolha : deHoje}
+                feitoHoje={deHojeFeito}
+                aSeguir={aSeguir}
+                visto={visto}
+                aoTocar={(dia) => {
+                  if (dia === visto) return;
+                  if (!sairDaEdicao()) return;
+                  // Tocar no de hoje é voltar a ele, não uma escolha: se a fila andar, a tela acompanha.
+                  setTocado(dia === deHoje ? null : { dia, fila: filaAtual });
+                }}
+              />
+            )}
             <h3 className="treino__nome">{muscHoje.exercicios.length ? muscHoje.nome : "Descanso da musculação"}</h3>
             {!muscHoje.exercicios.length && !aerobicoHoje && (
               <p className="mudo">Dia de descanso. Recuperar também é treino.</p>
             )}
-            {feitoHoje && muscHoje.exercicios.length > 0 && <p className="treino__feito px">✓ FEITO</p>}
+            {deHojeFeito && visto === deHoje && muscHoje.exercicios.length > 0 && <p className="treino__feito px">✓ FEITO</p>}
             {fila?.alerta && !feitoHoje && (
               <p className="treino__alerta" role="note">
                 {fila.alerta}
               </p>
             )}
-            <Exercicios d={muscHoje} />
+            {trocado && editando !== visto && (
+              <p className="mudo">
+                No lugar do {rotulo(daFila)}: ele fica para o próximo treino.{" "}
+                <button type="button" className="treino__livre" onClick={() => setTocado(null)}>
+                  voltar ao da fila
+                </button>
+              </p>
+            )}
+            {editando === visto && noCiclo && (
+              <p className="mudo">Aqui você muda o plano base. O ciclo ajusta as séries por cima dele.</p>
+            )}
+            {editando === visto ? (
+              <EditarDia
+                key={visto}
+                dia={plano.dias[visto]}
+                versao={plano.versao}
+                aoFechar={() => setEditando(null)}
+                aoSalvar={(p) => {
+                  setPlano(p);
+                  setEditando(null);
+                }}
+              />
+            ) : (
+              <>
+                <Exercicios
+                  d={{ ...muscHoje, exercicios: muscHoje.exercicios.map((e, i) => ({ ...e, ...daSemana?.[i] })) }}
+                  reservas={daSemana?.map((a) => a.rir)}
+                />
+                {plano.dias[visto].exercicios.length > 0 && (
+                  <button
+                    type="button"
+                    className="treino__livre treino__editar"
+                    aria-label={`Editar ${plano.dias[visto].nome}`}
+                    onClick={() => setEditando(visto)}
+                  >
+                    editar no plano: exercícios, séries e técnicas
+                  </button>
+                )}
+              </>
+            )}
             {aerobicoHoje && (
               <p className="mudo">
                 Hoje tem {resumo({ ...hoje, exercicios: [] })}.{" "}
@@ -1160,29 +1270,19 @@ export default function Treino() {
             />
           </>
         )}
-        {!naModalidade && blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), muscHojeIdx)}
-        {!naModalidade && !aberta && !feitoHoje && (
-          <TrocarTreino
-            plano={plano}
-            atual={muscHojeIdx}
-            daFila={daFila}
-            trocado={trocado}
-            aberto={trocando}
-            aoAbrir={() => setTrocando((t) => !t)}
-            aoEscolher={(d) => {
-              setEscolhido(d);
-              setTrocando(false);
-            }}
-          />
-        )}
+        {!naModalidade &&
+          editando !== visto &&
+          // Olhando outra divisão, o "continuar" some; se a da sessão saiu do plano, não há como voltar a ela: fica.
+          (visto === deHoje || !noPlano(abertaHoje)) &&
+          blocoSessao(muscHoje.exercicios.length > 0 && !(fila && feitoHoje), visto)}
         {!naModalidade && fila && feitoHoje && !aberta && (
           <button
             type="button"
             className="treino__livre"
-            onClick={() => void iniciar(fila.proximo)}
+            onClick={() => void iniciar(visto === deHoje ? fila.proximo : visto)}
             disabled={iniciando}
           >
-            fazer também o {plano.dias[fila.proximo].nome}
+            fazer também o {plano.dias[visto === deHoje ? fila.proximo : visto].nome}
           </button>
         )}
         {/* Fora do plano (jiu-jitsu, pelada…): registra pela tela, sem o coach. */}
@@ -1196,34 +1296,24 @@ export default function Treino() {
         />
       </section>
 
-      <section className="treino__amanha" aria-labelledby="treino-amanha">
-        <h2 id="treino-amanha" className="rotulo px">
-          AMANHÃ · {DIAS[amanhaIdx]}
-        </h2>
-        <details>
-          <summary>
-            {naModalidade ? (
+      {naModalidade && (
+        <section className="treino__amanha" aria-labelledby="treino-amanha">
+          <h2 id="treino-amanha" className="rotulo px">
+            AMANHÃ · {DIAS[amanhaIdx]}
+          </h2>
+          <details>
+            <summary>
               <span className="treino__nome">
                 {resumo({ ...amanha, exercicios: [] }) || `Nada de ${nomeModalidade}`}
               </span>
-            ) : (
-              <>
-                <span className="treino__nome">
-                  {muscAmanha.exercicios.length ? muscAmanha.nome : "Descanso da musculação"}
-                </span>
-                {muscAmanha.exercicios.length > 0 && (
-                  <span className="mudo"> · {resumo({ ...muscAmanha, corrida: null, cardio: null, atividade: null })}</span>
-                )}
-              </>
-            )}
-          </summary>
-          {!naModalidade && <Exercicios d={muscAmanha} />}
-          {naModalidade && amanha.corrida && <Corrida c={amanha.corrida} zonas={plano.zonas_corrida} />}
-          {naModalidade && amanha.pedal && <Pedal p={amanha.pedal} zonas={plano.zonas_ciclismo} />}
-          {naModalidade && amanha.cardio && <Cardio c={amanha.cardio} />}
-          {naModalidade && amanha.atividade && <Atividade a={amanha.atividade} />}
-        </details>
-      </section>
+            </summary>
+            {amanha.corrida && <Corrida c={amanha.corrida} zonas={plano.zonas_corrida} />}
+            {amanha.pedal && <Pedal p={amanha.pedal} zonas={plano.zonas_ciclismo} />}
+            {amanha.cardio && <Cardio c={amanha.cardio} />}
+            {amanha.atividade && <Atividade a={amanha.atividade} />}
+          </details>
+        </section>
+      )}
 
       {naModalidade && nomeModalidade === "corrida" && <ZonasCorrida hojeIso={hojeIso} />}
       {naModalidade && nomeModalidade === "ciclismo" && <ZonasCiclismo hojeIso={hojeIso} />}
@@ -1238,40 +1328,17 @@ export default function Treino() {
       )}
 
       {!naModalidade && divisoes.length > 0 && (
-        <section aria-labelledby="treino-divisoes">
-          <h2 id="treino-divisoes" className="rotulo px">
-            DIVISÕES
-          </h2>
-          <p className="mudo treino__explica">Em rodízio: faltou um dia, o próximo treino continua sendo o próximo.</p>
-          <ul className="treino__dias" aria-label="Divisões">
-            {divisoes.map((d) => (
-              <li
-                key={d.dia}
-                className={`treino__dia treino__divisao${fila?.proximo === d.dia ? " treino__dia--hoje" : ""}`}
-                aria-current={fila?.proximo === d.dia ? "step" : undefined}
-              >
-                <details>
-                  <summary>
-                    <span className="treino__dia-nome">
-                      {d.nome}
-                      {fila?.proximo === d.dia && <span className="treino__proximo px"> próximo</span>}
-                    </span>
-                    <span className="mudo">{d.exercicios.length} exercícios</span>
-                  </summary>
-                  <Exercicios d={d} />
-                </details>
-              </li>
-            ))}
-          </ul>
-          <RegistroPassado
-            divisoes={divisoes}
-            aoRegistrar={() => {
-              void carregar();
-              carregarSessoes();
-            }}
-          />
-        </section>
+        <RegistroPassado
+          divisoes={divisoes}
+          aoRegistrar={() => {
+            void carregar();
+            carregarSessoes();
+          }}
+        />
       )}
+
+      {!naModalidade && divisoes.length > 0 && !plano.ciclo && <ComecarCiclo aoMudar={carregar} />}
+      {!naModalidade && <MeusExercicios />}
 
       {naModalidade && aerobicos.length === 0 && (
         <section className="treino__vazio">
@@ -1333,52 +1400,45 @@ export default function Treino() {
 }
 
 
-/** Trocar o treino de hoje por outra divisão do plano, sem o coach. A fila se ajusta sozinha: a que ficou
- * para trás vem no próximo treino, e a adiantada é pulada depois. */
-function TrocarTreino({
-  plano,
-  atual,
-  daFila,
-  trocado,
-  aberto,
-  aoAbrir,
-  aoEscolher,
+/** O rodízio da musculação em ordem: o que já foi feito nesta volta, o de hoje e o que vem depois. Tocar mostra a
+ * divisão; antes de treinar, é também como se troca o treino de hoje. Não tem dia da semana: faltou um dia, a fila
+ * continua de onde parou. */
+function Trilha({
+  divisoes,
+  feitas,
+  hoje,
+  feitoHoje,
+  aSeguir,
+  visto,
+  aoTocar,
 }: {
-  plano: PlanoTreino;
-  atual: number;
-  daFila: number;
-  trocado: number | null;
-  aberto: boolean;
-  aoAbrir: () => void;
-  aoEscolher: (dia: number | null) => void;
+  divisoes: { dia: number; nome: string }[];
+  feitas: number[];
+  hoje: number;
+  feitoHoje: boolean;
+  aSeguir: number | null;
+  visto: number;
+  aoTocar: (dia: number) => void;
 }) {
-  // Uma opção por divisão (o Superior A que aparece duas vezes na semana entra uma vez).
-  const opcoes = plano.dias
-    .filter((d) => d.exercicios.length > 0 && d.nome !== plano.dias[atual].nome)
-    .filter((d, i, todos) => todos.findIndex((x) => x.nome === d.nome) === i);
-  if (opcoes.length === 0) return null;
   return (
-    <div className="treino__trocar">
-      {trocado !== null && (
-        <p className="mudo">
-          No lugar do {plano.dias[daFila].nome}: ele fica para o próximo treino.{" "}
-          <button type="button" className="treino__livre" onClick={() => aoEscolher(null)}>
-            voltar ao da fila
-          </button>
-        </p>
-      )}
-      <button type="button" className="treino__livre" aria-expanded={aberto} onClick={aoAbrir}>
-        trocar o treino de hoje
-      </button>
-      {aberto && (
-        <div className="treino__opcoes" role="group" aria-label="Treinos do plano">
-          {opcoes.map((d) => (
-            <button key={d.dia} type="button" className="botao-fantasma" onClick={() => aoEscolher(d.dia)}>
-              {d.nome}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <>
+      <ol className="trilha" aria-label="Sequência dos treinos">
+        {divisoes.map(({ dia, nome }) => {
+          const estado =
+            dia === hoje ? (feitoHoje ? "✓ hoje" : "hoje")
+            : dia === aSeguir ? "a seguir"
+            : feitas.includes(dia) ? "✓ feito"
+            : "";
+          return (
+            <li key={dia} aria-current={dia === hoje ? "step" : undefined}>
+              <button type="button" className="trilha__treino" aria-pressed={dia === visto} onClick={() => aoTocar(dia)}>
+                <span>{nome}</span> <span className="trilha__estado">{estado}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mudo treino__explica">Em rodízio: faltou um dia, continua de onde parou. Toque num treino para ver.</p>
+    </>
   );
 }

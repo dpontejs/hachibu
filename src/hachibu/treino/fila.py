@@ -8,7 +8,7 @@ Corrida, cardio e outras atividades seguem o dia da semana do plano.
 
 from datetime import date
 
-from hachibu.treino.modelos import PlanoIn
+from hachibu.treino.modelos import DE_TRABALHO, PlanoIn
 from hachibu.treino.validador import corrida_efetiva, perna_pesada
 
 NOMES_DIA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
@@ -19,22 +19,36 @@ def _seguinte(dias: list[int], depois_de: int) -> int:
     return next((d for d in dias if d > depois_de), dias[0])
 
 
-def _proximo(dias: list[int], feitos: list[int], esperado: int | None = None) -> int | None:
-    """Roda o histórico (mais antigo primeiro) pela fila, a partir de `esperado` (None: o primeiro feito).
-    A divisão que ficou para trás espera até que a volta inteira passe sem ela ou que uma adiantada se
-    repita; aí sai da fila."""
+def _rodar(dias: list[int], feitos: list[int], esperado: int | None = None) -> tuple[int | None, list[int]]:
+    """A próxima divisão e as já feitas nesta volta (com as adiantadas).
+
+    Roda o histórico (mais antigo primeiro) pela fila, a partir de `esperado` (None: o primeiro feito). A
+    divisão que ficou para trás espera até que a volta inteira passe sem ela ou que uma adiantada se repita;
+    aí sai da fila."""
     adiantados: set[int] = set()
+    volta: set[int] = set()
+
+    def passar(d: int) -> int:
+        """Anda uma divisão; depois da última do plano, começa uma volta nova."""
+        volta.add(d)
+        seguinte = _seguinte(dias, d)
+        if seguinte <= d:
+            volta.clear()
+        return seguinte
+
     for d in feitos:
         if esperado is None or d == esperado:
-            esperado = _seguinte(dias, d)
+            esperado = passar(d)
             while esperado in adiantados:
                 adiantados.discard(esperado)
-                esperado = _seguinte(dias, esperado)
+                esperado = passar(esperado)
         elif d in adiantados or adiantados | {d} >= set(dias) - {esperado}:
-            esperado, adiantados = _seguinte(dias, d), set()
+            adiantados = set()
+            volta.clear()
+            esperado = passar(d)
         else:
             adiantados.add(d)
-    return esperado
+    return esperado, sorted(volta | adiantados)
 
 
 def fila(
@@ -52,7 +66,9 @@ def fila(
         return None
     ultima = historico[-1] if historico else None
     # Primeira vez: começa pelo dia de musculação de hoje ou o próximo da semana.
-    proximo = _proximo(dias, [d for d, _ in historico]) if historico else _seguinte(dias, hoje.weekday() - 1)
+    proximo, feitas = _rodar(dias, [d for d, _ in historico])
+    if proximo is None:
+        proximo = _seguinte(dias, hoje.weekday() - 1)
     feito_hoje = ultima[0] if ultima is not None and ultima[1] == hoje else None
     amanha = plano.dias[(hoje.weekday() + 1) % 7]
     corrida = corrida_efetiva(amanha.corrida, semana_corrida)
@@ -84,13 +100,14 @@ def fila(
         "proximo": proximo,
         "depois": _depois(dias, [d for d, _ in historico], proximo, proximo if aberta is None else aberta),
         "feito_hoje": feito_hoje,
+        "feitas_na_volta": feitas,
         "alerta": alerta,
     }
 
 
 def _depois(dias: list[int], feitos: list[int], proximo: int, feito: int) -> int:
     """O que vem depois de fazer `feito` (o próximo, ou a divisão aberta hoje)."""
-    return _proximo(dias, [*feitos, feito]) if feitos else _proximo(dias, [feito], esperado=proximo)
+    return (_rodar(dias, [*feitos, feito]) if feitos else _rodar(dias, [feito], esperado=proximo))[0]
 
 
 def dados_da_fila(db, user_id: int, plano: PlanoIn, hoje: date, semana_corrida: int) -> dict | None:
@@ -120,7 +137,7 @@ def musculacoes_feitas(db, user_id: int, plano: PlanoIn) -> list[tuple[int, date
     rows = db.execute(
         "SELECT plano_dia, data FROM sessoes s WHERE user_id = ? AND tipo = 'musculacao' "
         f"AND plano_dia IN ({', '.join('?' for _ in dias)}) AND finalizada_em IS NOT NULL "
-        "AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id)) "
+        f"AND (sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id AND {DE_TRABALHO})) "
         f"ORDER BY data DESC, finalizada_em DESC, id DESC LIMIT {HISTORICO}",
         (user_id, *dias),
     ).fetchall()

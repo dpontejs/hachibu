@@ -92,6 +92,9 @@ export interface RefeicaoResumo {
   id: number;
   nome: string;
   kcal: number;
+  proteina_g: number;
+  carbo_g: number;
+  gordura_g: number;
   criado_em: string;
   /** Itens da TACO; refeição manual vem com lista vazia. */
   itens?: ItemRefeicao[];
@@ -101,6 +104,8 @@ export interface Hoje {
   data: string; // AAAA-MM-DD, já no fuso de Brasília
   metas: Metas;
   consumido: Consumido;
+  /** Semana com dias altos: quanto a meta de hoje mudou e a meta normal. */
+  ajuste?: { delta: number; dias_altos: string[]; metas_normais: Metas } | null;
   agua_ml: number;
   refeicoes: RefeicaoResumo[];
 }
@@ -122,7 +127,20 @@ export interface Alimento {
   proteina_g: number;
   carbo_g: number;
   gordura_g: number;
+  /** Porção do rótulo, nos alimentos do aluno. */
+  porcao_g?: number | null;
 }
+
+/** Produto cadastrado pelo aluno, com os valores da porção do rótulo. */
+export interface AlimentoProprioIn {
+  nome: string;
+  porcao_g: number;
+  kcal: number;
+  proteina_g: number;
+  carbo_g: number;
+  gordura_g: number;
+}
+export type AlimentoProprio = AlimentoProprioIn & { id: number };
 
 /** Refeição montada com a TACO: o servidor calcula kcal e macros. */
 export interface RefeicaoTacoIn {
@@ -191,6 +209,9 @@ export interface ConversaCoach {
 
 // ---------- treino ----------
 
+export type Tecnica = "drop_set" | "rest_pause" | "falha";
+export type TipoSerie = "normal" | "aquecimento" | "drop" | "rest_pause" | "falha";
+
 export interface ExercicioDia {
   exercicio_id: string;
   nome: string;
@@ -199,7 +220,21 @@ export interface ExercicioDia {
   reps_min: number;
   reps_max: number;
   descanso_s: number;
+  /** Só na última série. */
+  tecnica?: Tecnica | null;
+  /** Emendado com o próximo exercício da lista. */
+  biset?: boolean;
 }
+
+/** Exercício criado pelo aluno. */
+export interface ExercicioProprioIn {
+  nome: string;
+  grupo: string;
+  padrao: string;
+  /** O mínimo para fazer. */
+  equipamento: "academia" | "casa_halteres" | "peso_corporal";
+}
+export type ExercicioProprio = ExercicioProprioIn & { id: string };
 
 export interface CorridaDia {
   /** Vem da semana atual da progressão de iniciante. */
@@ -306,6 +341,21 @@ export interface ZonasCorrida {
   zonas: ZonaCorrida[];
 }
 
+export type Ciclo =
+  | { concluido: true }
+  | {
+      concluido: false;
+      semana: number;
+      bloco: number;
+      nome: string;
+      leve: boolean;
+      /** Treinos numa volta do rodízio (uma "semana" do ciclo) e quantos já foram feitos nela. */
+      treinos: number;
+      treinos_feitos: number;
+      /** Cada dia do plano como fica nesta semana, na ordem dos exercícios. */
+      dias: { series: number; tecnica: Tecnica | null; rir: number | null }[][];
+    };
+
 export interface PlanoTreino {
   /** Alvo de cada zona do pedal (potência ou FC); null sem medidor nem FC. */
   zonas_ciclismo?: { zona: number; pace: string }[] | null;
@@ -320,11 +370,13 @@ export interface PlanoTreino {
   /** Situação da progressão da corrida iniciante (semana 10 = concluída). */
   progressao?: { semana: number; faltam: number; concluida: boolean };
   dias: DiaTreino[];
+  /** Ciclo de 12 semanas em andamento; null sem ciclo. */
+  ciclo?: Ciclo | null;
   /** O que deixou de valer com o perfil atual (vazio = plano válido). */
   avisos: string[];
   tem_condicoes: boolean;
   /** Fila da musculação (índices de `dias`): o próximo treino segue o último feito, não o dia da semana. */
-  fila?: { proximo: number; depois: number; feito_hoje: number | null; alerta: string | null } | null;
+  fila?: { proximo: number; depois: number; feito_hoje: number | null; feitas_na_volta?: number[]; alerta: string | null } | null;
 }
 
 // ---------- registro da musculação ----------
@@ -333,12 +385,13 @@ export interface SerieFeita {
   ordem: number;
   carga_kg: number | null;
   reps: number;
+  tipo?: TipoSerie;
 }
 
 export interface UltimaVez {
   data: string;
   local: string | null;
-  series: { carga_kg: number | null; reps: number }[];
+  series: { carga_kg: number | null; reps: number; tipo?: TipoSerie }[];
 }
 
 export interface ExercicioSessao {
@@ -349,8 +402,16 @@ export interface ExercicioSessao {
   reps_min: number;
   reps_max: number;
   descanso_s: number;
+  tecnica?: Tecnica | null;
+  biset?: boolean;
+  /** Volta do biset em que entrou, quando substitui outro no meio do treino. */
+  volta?: number;
+  /** Repetições na reserva pedidas pela semana do ciclo. */
+  rir?: number | null;
   feitas: SerieFeita[];
   ultima: UltimaVez | null;
+  /** Carga para hoje, quando não é a da última vez. */
+  sugestao?: { carga_kg: number; motivo: "subir" | "leve" | "voltar" } | null;
 }
 
 export interface SessaoTreino {
@@ -454,6 +515,45 @@ export interface Cardapio {
   origem?: "coach" | "profissional";
   modelos: DiaModeloResumo[];
   semana: { dia: string; modelo: string }[];
+  /** Esta semana, dia a dia: null no dia normal; modelo null no dia alto (o cardápio não vale). */
+  ajustes?: ({ delta: number; modelo: DiaModeloResumo | null } | null)[];
+  /** O cardápio com ids e gramas, para editar na tela. */
+  edicao?: {
+    modelos: { nome: string; refeicoes: (OpcaoEditavel & { alternativas: OpcaoEditavel[] })[] }[];
+    alimentos: Record<number, Alimento>;
+    meta: { kcal: number; proteina_g: number } | null;
+  };
+}
+
+/** Depois de uma mudança à mão: o cardápio novo, o dia-modelo que mudou e o que foge da meta ou das restrições. */
+export interface CardapioSalvo {
+  cardapio: Cardapio;
+  modelo: string;
+  avisos: string[];
+}
+
+/** Uma semana com a meta de cada dia; `delta` é a diferença sobre a normal. */
+export interface SemanaAjuste {
+  semana: string;
+  normal: number;
+  dias: { dia: string; data: string; kcal: number; delta: number }[];
+  /** Acima de 0, o que ficou sem compensar; abaixo, a semana fica menor que o normal. */
+  saldo: number;
+}
+export interface SemanaIn {
+  proxima: boolean;
+  extras: { dia: number; kcal: number }[];
+}
+
+/** `declarado`: kcal e macros escritos na dieta do profissional, no lugar da conta. */
+export interface OpcaoEditavel {
+  itens: ItemCardapio[];
+  declarado: unknown;
+}
+
+export interface ItemCardapio {
+  alimento_id: number;
+  gramas: number;
 }
 
 export interface RefeicaoPlanejada {
@@ -788,7 +888,16 @@ export const api = {
   /** Desfaz um registro de água (ex.: digitou 3300 no lugar de 330). */
   desfazerAgua: (id: number) => request<unknown>("DELETE", `/agua/${id}`),
   buscarAlimentos: (q: string) => request<Alimento[]>("GET", `/alimentos?q=${encodeURIComponent(q)}`),
+  meusAlimentos: () => request<AlimentoProprio[]>("GET", "/alimentos/meus"),
+  criarAlimento: (a: AlimentoProprioIn) => request<AlimentoProprio & { avisos: string[] }>("POST", "/alimentos/meus", a),
+  corrigirAlimento: (id: number, a: AlimentoProprioIn) =>
+    request<AlimentoProprio & { avisos: string[] }>("PUT", `/alimentos/meus/${id}`, a),
+  apagarAlimento: (id: number) => request<unknown>("DELETE", `/alimentos/meus/${id}`),
   addRefeicaoTaco: (r: RefeicaoTacoIn) => request<unknown>("POST", "/refeicoes", r),
+  /** A refeição registrada, para corrigir (alimentos por 100 g). */
+  refeicao: (id: number) =>
+    request<{ nome: string; itens: { alimento: Alimento; gramas: number }[] }>("GET", `/refeicoes/${id}`),
+  corrigirRefeicao: (id: number, r: RefeicaoIn | RefeicaoTacoIn) => request<unknown>("PUT", `/refeicoes/${id}`, r),
   apagarRefeicao: (id: number) => request<unknown>("DELETE", `/refeicoes/${id}`),
   diagnostico: () => request<Diagnostico>("GET", "/diagnostico"),
   /**
@@ -842,6 +951,12 @@ export const api = {
       throw e;
     }
   },
+  /** Começa o ciclo ou muda a semana dele. */
+  irParaSemana: (semana: number) => request<unknown>("PUT", "/ciclo", { semana }),
+  encerrarCiclo: () => request<unknown>("DELETE", "/ciclo"),
+  /** Muda à mão a musculação de um dia do plano: vira uma versão nova. */
+  editarDiaDoPlano: (dia: number, versao_base: number, exercicios: Omit<ExercicioDia, "nome" | "grupo">[]) =>
+    request<PlanoTreino>("PUT", `/plano/dias/${dia}/exercicios`, { versao_base, exercicios }),
   /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
   apagarPlano: () => request<unknown>("DELETE", "/plano"),
   registrarTreinoPassado: (corpo: { plano_dia: number; data: string }) =>
@@ -864,7 +979,7 @@ export const api = {
   sessao: (id: number) => request<SessaoTreino>("GET", `/sessoes/${id}`),
   sessoesFeitas: (de: string, ate: string) =>
     request<SessaoFeita[]>("GET", `/sessoes?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`),
-  marcarSerie: (id: number, corpo: { ordem_exercicio: number; ordem: number; carga_kg: number | null; reps: number }) =>
+  marcarSerie: (id: number, corpo: { ordem_exercicio: number; ordem: number; carga_kg: number | null; reps: number; tipo: TipoSerie }) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/series`, corpo),
   desmarcarSerie: (id: number, ordemExercicio: number, ordem: number) =>
     request<SessaoTreino>("DELETE", `/sessoes/${id}/series/${ordemExercicio}/${ordem}`),
@@ -873,6 +988,16 @@ export const api = {
     request<SessaoTreino>("POST", `/sessoes/${id}/exercicios`, { exercicio_id: exercicioId }),
   trocarExercicio: (id: number, ordem: number, exercicioId: string) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/exercicios/${ordem}`, { exercicio_id: exercicioId }),
+  /** Tira uma linha do exercício só nesta sessão; as de baixo sobem. */
+  tirarSerie: (id: number, e: ExercicioSessao, ordem: number) =>
+    request<SessaoTreino>("POST", `/sessoes/${id}/exercicios/${e.ordem}/tirar-serie`, {
+      ordem,
+      planejadas: e.series_planejadas,
+      feitas: e.feitas.map((f) => f.ordem),
+    }),
+  /** Descanso do exercício só nesta sessão (o plano não muda). */
+  mudarDescanso: (id: number, ordem: number, descanso_s: number) =>
+    request<SessaoTreino>("PATCH", `/sessoes/${id}/exercicios/${ordem}`, { descanso_s }),
   /** Sessão aberta pelo coach: o relógio passa a contar agora (se ainda não há série marcada). */
   comecarSessao: (id: number) => request<SessaoTreino>("POST", `/sessoes/${id}/comecar`),
   finalizarSessao: (id: number) => request<ResumoSessao>("POST", `/sessoes/${id}/finalizar`),
@@ -924,12 +1049,44 @@ export const api = {
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
   cardapio: () => request<{ cardapio: Cardapio | null }>("GET", "/cardapio"),
+  editarRefeicaoDoCardapio: (corpo: {
+    versao_base: number;
+    modelo: string;
+    refeicao: number;
+    opcao: number;
+    so_no_dia: number | null;
+    itens: ItemCardapio[];
+  }) => request<CardapioSalvo>("PUT", "/cardapio/refeicao", corpo),
+  semanas: () => request<{ hoje: string; atual: SemanaAjuste; proxima: SemanaAjuste }>("GET", "/semana"),
+  previaSemana: (s: SemanaIn) => request<SemanaAjuste>("POST", "/semana/previa", s),
+  /** Lista vazia desfaz. */
+  ajustarSemana: (s: SemanaIn) => request<SemanaAjuste>("PUT", "/semana", s),
   pushChave: () => request<{ chave: string }>("GET", "/push/chave"),
   pushInscrever: (inscricao: PushSubscriptionJSON) => request<void>("POST", "/push/inscricao", inscricao),
   agendarDescanso: (dados: { segundos: number; corpo: string; sessao_id: number }) =>
     request<{ agendado: boolean }>("POST", "/push/descanso", dados),
   cancelarDescanso: () => request<void>("DELETE", "/push/descanso"),
   pushDesinscrever: (endpoint: string) => request<void>("DELETE", "/push/inscricao", { endpoint }),
+  /** Sem `versao_base`, é a primeira de um cardápio novo, igual para a semana toda. */
+  novaRefeicaoDoCardapio: (corpo: {
+    versao_base: number | null;
+    modelo: string | null;
+    so_no_dia: number | null;
+    nome: string;
+    itens: ItemCardapio[];
+  }) => request<CardapioSalvo>("POST", "/cardapio/refeicao", corpo),
+  /** Como o dia fica, na ordem: `de` é a posição que a refeição tinha; a que não vai, sai. */
+  organizarRefeicoes: (corpo: {
+    versao_base: number;
+    modelo: string;
+    so_no_dia: number | null;
+    refeicoes: { de: number; nome: string }[];
+  }) => request<CardapioSalvo>("PUT", "/cardapio/refeicoes", corpo),
+  diaIgualA: (versao_base: number, dia: number, modelo: string) =>
+    request<CardapioSalvo>("PUT", "/cardapio/dia", { versao_base, dia, modelo }),
+  /** Dias das últimas duas semanas com refeições que dá para repetir. */
+  diasRegistrados: () => request<{ data: string; refeicoes: string[]; kcal: number }[]>("GET", "/cardapio/dias-registrados"),
+  cardapioDoDia: (data: string) => request<CardapioSalvo>("POST", "/cardapio/do-dia", { data }),
   planejadoHoje: () => request<{ hoje: PlanejadoHoje | null }>("GET", "/cardapio/hoje"),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
@@ -944,7 +1101,12 @@ export const api = {
       `/exercicios/${encodeURIComponent(exercicioId)}/substitutos`,
     ),
   buscarExercicios: (q: string) =>
-    request<{ id: string; nome: string; grupo: string }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),
+    request<{ id: string; nome: string; grupo: string; meu: boolean }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),
+  meusExercicios: () => request<ExercicioProprio[]>("GET", "/exercicios/meus"),
+  criarExercicio: (e: ExercicioProprioIn) => request<ExercicioProprio>("POST", "/exercicios/meus", e),
+  corrigirExercicio: (id: string, e: ExercicioProprioIn) =>
+    request<ExercicioProprio>("PUT", `/exercicios/meus/${encodeURIComponent(id)}`, e),
+  apagarExercicio: (id: string) => request<unknown>("DELETE", `/exercicios/meus/${encodeURIComponent(id)}`),
   coachConversas: () => request<{ conversas: ConversaCoach[] }>("GET", "/coach/conversas"),
   /** `null` quando a thread não existe ou não é do usuário (404): vira conversa nova. */
   async coachHistorico(threadId: string): Promise<RespostaCoach | null> {
@@ -976,6 +1138,19 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_repetida") return "Isso já está na lista.";
     if (e.detail === "limite_de_memorias") return "A lista desse tipo está cheia. Apague algo que não vale mais.";
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
+    if (e.detail === "alimento_repetido") return "Você já tem um produto com esse nome. Corrija o que existe ou mude o nome.";
+    if (e.detail === "limite_de_alimentos") return "Sua lista de produtos está cheia. Apague algum que não usa mais.";
+    if (e.detail === "exercicio_ja_existe") return "Já existe um exercício com esse nome. Procure por ele na busca.";
+    if (e.detail === "limite_de_exercicios") return "Sua lista de exercícios está cheia. Apague algum que não usa mais.";
+    if (e.detail === "exercicio_inexistente") return "Esse exercício não existe mais.";
+    if (e.detail === "cardapio_mudou") return "O cardápio mudou em outro lugar. Feche a edição e abra de novo.";
+    if (e.detail === "refeicoes_demais") return "O dia já tem 8 refeições, o máximo. Tire uma antes.";
+    if (e.detail === "dia_sem_refeicoes") return "Esse dia não tem mais refeições para repetir. Escolha outro.";
+    if (e.detail === "refeicao_inexistente") return "Essa refeição não existe mais.";
+    if (e.detail === "alimento_inexistente") return "Um dos alimentos não existe mais. Tire e busque de novo.";
+    if (e.detail === "sem_musculacao") return "O plano não tem musculação. Monte um com o coach antes do ciclo.";
+    if (e.detail === "ciclo_inexistente") return "Esse ciclo já foi encerrado.";
+    if (e.detail === "plano_mudou") return "O plano mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";
     if (e.status === 429) return "Muitas tentativas. Espere alguns minutos.";

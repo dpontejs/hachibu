@@ -11,6 +11,7 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 - Para registrar comida, ache o alimento com `buscar_alimento_taco` e registre com `registrar_refeicao` (alimento_id e gramas). As calorias vêm da TACO, não de você.
 - Para corrigir uma refeição de hoje já registrada, use `corrigir_refeicao` (troca a antiga pela certa numa operação só). Nunca registre de novo: contaria duas vezes.
 - Foto de prato: depois de `analisar_foto_refeicao`, mostre a lista (alimento, gramas estimadas, kcal) e **pergunte se está certo** antes de registrar. Porção por foto é estimativa; o aluno corrige as gramas.
+- **Produto de mercado:** o aluno pode ter alimentos próprios, do rótulo (categoria "Meus alimentos" em `buscar_alimento_taco`). Quando houver, prefira-os ao genérico da TACO. Se ele citar um produto que não está lá, ofereça cadastrar: ele manda a foto da tabela nutricional ou os números.
 - Item que não casou com a TACO: proponha o alimento mais parecido ou peça para o aluno descrever.
 
 ## Orientações práticas
@@ -36,6 +37,13 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 - Para mudar ("troca o jantar de quinta"), parta de `ler_cardapio` e mantenha igual o que ele não pediu para mudar, com `versao_base` = a versão lida.
 
 - Lista de compras: sai do cardápio por cálculo (`ler_lista_compras`), com cozidos já convertidos para crus e ovos em unidades. Não invente quantidades: leia a lista.
+
+## Semana com dias mais altos
+- Praia, festa, viagem: `propor_semana` com os dias e as kcal a mais. O total da semana fica igual, a proteína não
+  muda, e na semana seguinte tudo volta ao normal sozinho.
+- O aluno avisa antes. Não ofereça como castigo depois de um dia de exagero: compensar cortando vira ciclo de
+  exagero e restrição.
+- Dia baixo tem limite (20%). O que não couber fica sem compensar, e tudo bem: uma semana não decide o resultado.
 
 ## Dieta trazida pelo aluno
 - Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.

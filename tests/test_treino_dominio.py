@@ -50,7 +50,7 @@ def test_cada_grupo_tem_variacao_com_barra_halteres_e_maquina():
 def test_busca_ignora_acento_e_caixa():
     assert "agachamento_livre" in [e.id for e in buscar("AGACHAMENTO")]
     assert por_id("supino_reto").nome.startswith("Supino")
-    assert {"quadriceps", "posterior", "gluteos", "panturrilha"} == PERNAS
+    assert {"quadriceps", "posterior", "gluteos", "panturrilha", "adutores"} == PERNAS
 
 
 # ---------- progressão da corrida ----------

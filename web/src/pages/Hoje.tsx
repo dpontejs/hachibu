@@ -213,6 +213,13 @@ export default function Hoje() {
             <span className="vt kcal__resto kcal__resto--acima">{-restantes} acima</span>
           )}
         </div>
+        {dados.ajuste && (
+          <p className="mudo">
+            {dados.ajuste.delta > 0
+              ? `Dia mais alto: +${dados.ajuste.delta} kcal. O cardápio não vale hoje.`
+              : `−${-dados.ajuste.delta} kcal hoje, para compensar ${new Intl.ListFormat("pt-BR").format(dados.ajuste.dias_altos)}.`}
+          </p>
+        )}
         <Barra
           valor={consumido.kcal}
           meta={metas.kcal}
@@ -338,19 +345,39 @@ export default function Hoje() {
         ) : (
           <ul className="refeicoes__lista">
             {dados.refeicoes.map((r) => (
-              <Refeicao key={r.id} r={r} apagando={apagando === r.id} aoApagar={() => void apagar(r)} />
+              <Refeicao
+                key={r.id}
+                r={r}
+                apagando={apagando === r.id}
+                aoApagar={() => void apagar(r)}
+                aoCorrigir={carregar}
+              />
             ))}
           </ul>
         )}
       </section>
 
+      <Link to="/comida?aba=diario" className="botao botao--link">
+        Registrar refeição
+      </Link>
       <AdicionarManual aoSalvar={carregar} />
     </div>
   );
 }
 
-function Refeicao({ r, apagando, aoApagar }: { r: RefeicaoResumo; apagando: boolean; aoApagar: () => void }) {
+function Refeicao({
+  r,
+  apagando,
+  aoApagar,
+  aoCorrigir,
+}: {
+  r: RefeicaoResumo;
+  apagando: boolean;
+  aoApagar: () => void;
+  aoCorrigir: () => Promise<void>;
+}) {
   const [aberta, setAberta] = useState(false);
+  const [corrigindo, setCorrigindo] = useState(false);
   const itens = r.itens ?? [];
   const linha = (
     <>
@@ -387,6 +414,26 @@ function Refeicao({ r, apagando, aoApagar }: { r: RefeicaoResumo; apagando: bool
               ))}
             </ul>
           )}
+          {corrigindo ? (
+            <FormManual atual={r} aoSalvar={aoCorrigir} aoFechar={() => setCorrigindo(false)} />
+          ) : itens.length > 0 ? (
+            <Link
+              to={`/comida?aba=diario&refeicao=${r.id}`}
+              className="refeicao__apagar"
+              aria-label={`corrigir ${r.nome}`}
+            >
+              corrigir
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="refeicao__apagar"
+              aria-label={`corrigir ${r.nome}`}
+              onClick={() => setCorrigindo(true)}
+            >
+              corrigir
+            </button>
+          )}
           <button
             type="button"
             className="refeicao__apagar"
@@ -421,7 +468,36 @@ type CampoRefeicao = keyof typeof VAZIO;
 
 function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
   const [aberto, setAberto] = useState(false);
-  const [form, setForm] = useState(VAZIO);
+  return aberto ? (
+    <FormManual aoSalvar={aoSalvar} aoFechar={() => setAberto(false)} />
+  ) : (
+    <button type="button" className="adicionar__abrir" onClick={() => setAberto(true)}>
+      <span className="px">+</span> só as calorias, sem buscar alimento
+    </button>
+  );
+}
+
+/** Refeição só com os números: registrar uma nova ou corrigir a `atual`. */
+function FormManual({
+  atual,
+  aoSalvar,
+  aoFechar,
+}: {
+  atual?: RefeicaoResumo;
+  aoSalvar: () => Promise<void>;
+  aoFechar: () => void;
+}) {
+  const [form, setForm] = useState(() =>
+    atual
+      ? {
+          nome: atual.nome,
+          kcal: String(atual.kcal),
+          proteina_g: String(atual.proteina_g),
+          carbo_g: String(atual.carbo_g),
+          gordura_g: String(atual.gordura_g),
+        }
+      : VAZIO,
+  );
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -436,15 +512,15 @@ function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
     setErro(null);
     setCampos({});
     try {
-      await api.addRefeicao({
+      const refeicao = {
         nome: form.nome.trim(),
         kcal: Number(form.kcal),
         proteina_g: Number(form.proteina_g || 0),
         carbo_g: Number(form.carbo_g || 0),
         gordura_g: Number(form.gordura_g || 0),
-      });
-      setForm(VAZIO);
-      setAberto(false);
+      };
+      await (atual ? api.corrigirRefeicao(atual.id, refeicao) : api.addRefeicao(refeicao));
+      aoFechar();
       await aoSalvar();
     } catch (e) {
       if (e instanceof ApiError) setCampos(e.campos);
@@ -452,14 +528,6 @@ function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
     } finally {
       setSalvando(false);
     }
-  }
-
-  if (!aberto) {
-    return (
-      <button type="button" className="adicionar__abrir" onClick={() => setAberto(true)}>
-        <span className="px">+</span> adicionar manual
-      </button>
-    );
   }
 
   const num = (campo: CampoRefeicao, rotulo: string, unidade: string, max: number) => (
@@ -483,10 +551,10 @@ function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
   );
 
   return (
-    <form className="adicionar" onSubmit={enviar} aria-label="Adicionar refeição manual">
+    <form className="adicionar" onSubmit={enviar} aria-label={atual ? `Corrigir ${atual.nome}` : "Adicionar refeição manual"}>
       <div className="linha">
-        <h2 className="rotulo px">ADICIONAR MANUAL</h2>
-        <button type="button" className="link-mudo" onClick={() => setAberto(false)}>
+        <h2 className="rotulo px">{atual ? "CORRIGIR" : "ADICIONAR MANUAL"}</h2>
+        <button type="button" className="link-mudo" onClick={aoFechar}>
           cancelar
         </button>
       </div>
@@ -515,7 +583,7 @@ function AdicionarManual({ aoSalvar }: { aoSalvar: () => Promise<void> }) {
         </p>
       )}
       <button type="submit" className="botao" disabled={salvando}>
-        {salvando ? "Salvando…" : "Registrar"}
+        {salvando ? "Salvando…" : atual ? "Salvar correção" : "Registrar"}
       </button>
     </form>
   );
