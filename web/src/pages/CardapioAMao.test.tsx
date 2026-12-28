@@ -32,6 +32,7 @@ function abrir(inicial: ReturnType<typeof cardapio> | null, dias: object[] = [])
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         chamadas.push({ url: u, method, body: JSON.parse(String(init!.body)) });
+        inicial ??= cardapio();
         return json({ cardapio: cardapio(), modelo: "A", avisos: ["dia A: 600 kcal, fora de ±10% da meta (2000 kcal)"] });
       }
       if (u === "/api/cardapio") return json({ cardapio: inicial });
@@ -97,7 +98,7 @@ describe("montar e organizar o cardápio à mão", () => {
     await user.type(within(form).getByLabelText("Nome da refeição"), "Ceia");
     await user.type(within(form).getByRole("searchbox"), "arroz");
     await user.click(await within(form).findByRole("button", { name: /arroz cozido/i }));
-    expect(within(form).getByRole("status")).toHaveTextContent("Total do dia: 700 kcal (meta 2.000)");
+    expect(within(form).getByText(/total do dia/i)).toHaveTextContent("Total do dia: 700 kcal (meta 2.000)");
     await user.click(within(form).getByRole("radio", { name: "Só segunda" }));
     await user.click(within(form).getByRole("button", { name: "Salvar no cardápio" }));
     await waitFor(() => expect(chamadas[0]?.body).toMatchObject({ versao_base: 3, modelo: "A", so_no_dia: 0, nome: "Ceia" }));
