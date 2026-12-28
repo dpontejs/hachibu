@@ -36,6 +36,7 @@ async function abrir() {
   const user = userEvent.setup();
   render(<MeusExercicios />);
   await user.click(screen.getByRole("button", { name: "meus exercícios" }));
+  expect(screen.getByRole("heading", { name: "MEUS EXERCÍCIOS" })).toHaveFocus();
   return user;
 }
 
@@ -98,6 +99,8 @@ describe("Meus exercícios", () => {
       url: "/api/exercicios/meus/meu_1", body: { nome: "Remada nova", grupo: "costas" },
     });
     expect(chamadas.some((c) => c.method === "DELETE")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "fechar meus exercícios" }));
+    expect(screen.getByRole("button", { name: "meus exercícios" })).toHaveFocus();
   });
 
   it("o card do coach lista os exercícios", () => {

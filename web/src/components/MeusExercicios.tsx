@@ -133,6 +133,15 @@ export default function MeusExercicios() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [apagando, setApagando] = useState<string | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const abrir = useRef<HTMLButtonElement>(null);
+  const jaAbriu = useRef(false);
+
+  // Abrir e fechar trocam o botão pela lista: o foco vai junto.
+  useEffect(() => {
+    if (aberto) titulo.current?.focus();
+    else if (jaAbriu.current) abrir.current?.focus();
+    jaAbriu.current = aberto;
+  }, [aberto]);
 
   // Ao abrir, e quando o coach cria um (ou esta tela muda um nome, que também aparece no plano).
   useEffect(() => {
@@ -166,6 +175,7 @@ export default function MeusExercicios() {
     if (!window.confirm(`Apagar "${e.nome}"? Ele some da busca. O plano e o histórico de cargas não mudam.`)) return;
     setApagando(e.id);
     setAviso(null);
+    setErro(null);
     try {
       await api.apagarExercicio(e.id);
       setLista((l) => l?.filter((x) => x.id !== e.id) ?? null);
@@ -179,7 +189,7 @@ export default function MeusExercicios() {
 
   if (!aberto)
     return (
-      <button type="button" className="treino__livre meus-exercicios__abrir" onClick={() => setAberto(true)}>
+      <button ref={abrir} type="button" className="treino__livre meus-exercicios__abrir" onClick={() => setAberto(true)}>
         meus exercícios
       </button>
     );

@@ -2,6 +2,7 @@
 
 import secrets
 import sqlite3
+import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Response
@@ -23,6 +24,8 @@ from hachibu.treino.exercicios import (
 
 LIMITE_PROPRIOS = 200
 EQUIPAMENTOS = {"academia": ACADEMIA, "casa_halteres": HALTERES, "peso_corporal": CORPO}
+# O banco e a cópia em memória mudam juntos: sem isso, apagar e corrigir ao mesmo tempo os desencontraria.
+_TRAVA = threading.Lock()
 _DO_CATALOGO = {normalizar(e.nome): e.id for e in CATALOGO}
 
 Grupo = Literal[
@@ -77,6 +80,8 @@ class ExercicioProprioIn(BaseModel):
     def _um_tipo_so(self):
         if self.grupo in ("core", "panturrilha"):
             self.padrao = self.grupo
+        elif self.padrao in ("core", "panturrilha"):
+            self.padrao = "isolado"
         return self
 
 
@@ -132,53 +137,57 @@ def conferir(db, user_id: int, nome: str, id_: str | None = None) -> None:
         raise ExercicioJaExiste(existente)
 
 
-def salvar_exercicio(db, user_id: int, dados: ExercicioProprioIn, id_: str | None = None) -> dict | None:
-    """Cria, ou corrige o de `id_` (None se ele não é do aluno). Criar de novo um que foi apagado traz o mesmo
-    de volta, com o histórico de cargas."""
+def _criar(db, user_id: int, dados: ExercicioProprioIn) -> sqlite3.Row:
+    """Criar de novo um que foi apagado traz o mesmo de volta, com o histórico de cargas."""
+    conferir(db, user_id, dados.nome)
+    total = db.execute(
+        "SELECT COUNT(*) AS n FROM exercicios_proprios WHERE user_id = ? AND apagado = 0", (user_id,)
+    ).fetchone()["n"]
+    if total >= LIMITE_PROPRIOS:
+        raise LimiteDeExercicios
     busca = normalizar(dados.nome)
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        conferir(db, user_id, dados.nome, id_)
-        if id_ is None:
-            total = db.execute(
-                "SELECT COUNT(*) AS n FROM exercicios_proprios WHERE user_id = ? AND apagado = 0", (user_id,)
-            ).fetchone()["n"]
-            if total >= LIMITE_PROPRIOS:
-                raise LimiteDeExercicios
-            antigo = db.execute(
-                "SELECT id FROM exercicios_proprios WHERE user_id = ? AND nome_busca = ? "
-                "ORDER BY rowid DESC LIMIT 1",
-                (user_id, busca),
-            ).fetchone()
-            linha = db.execute(
-                "INSERT INTO exercicios_proprios (id, user_id, nome, nome_busca, grupo, padrao, equipamento) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET nome = excluded.nome, "
-                "grupo = excluded.grupo, padrao = excluded.padrao, equipamento = excluded.equipamento, "
-                "apagado = 0 RETURNING *",
-                (
-                    antigo["id"] if antigo else f"meu_{secrets.token_hex(6)}",
-                    user_id,
-                    dados.nome,
-                    busca,
-                    dados.grupo,
-                    dados.padrao,
-                    dados.equipamento,
-                ),
-            ).fetchone()
-        else:
-            linha = db.execute(
-                "UPDATE exercicios_proprios SET nome = ?, nome_busca = ?, grupo = ?, padrao = ?, "
-                "equipamento = ? WHERE id = ? AND user_id = ? AND apagado = 0 RETURNING *",
-                (dados.nome, busca, dados.grupo, dados.padrao, dados.equipamento, id_, user_id),
-            ).fetchone()
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
-    if linha is None:
-        return None
-    guardar_proprio(_exercicio(linha))
-    return _saida(linha)
+    antigo = db.execute(
+        "SELECT id FROM exercicios_proprios WHERE user_id = ? AND nome_busca = ? ORDER BY rowid DESC LIMIT 1",
+        (user_id, busca),
+    ).fetchone()
+    id_ = antigo["id"] if antigo else f"meu_{secrets.token_hex(6)}"
+    return db.execute(
+        "INSERT INTO exercicios_proprios (id, user_id, nome, nome_busca, grupo, padrao, equipamento) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET nome = excluded.nome, "
+        "grupo = excluded.grupo, padrao = excluded.padrao, equipamento = excluded.equipamento, "
+        "apagado = 0 RETURNING *",
+        (id_, user_id, dados.nome, busca, dados.grupo, dados.padrao, dados.equipamento),
+    ).fetchone()
+
+
+def _corrigir(db, user_id: int, dados: ExercicioProprioIn, id_: str) -> sqlite3.Row | None:
+    conferir(db, user_id, dados.nome, id_)
+    return db.execute(
+        "UPDATE exercicios_proprios SET nome = ?, nome_busca = ?, grupo = ?, padrao = ?, "
+        "equipamento = ? WHERE id = ? AND user_id = ? AND apagado = 0 RETURNING *",
+        (dados.nome, normalizar(dados.nome), dados.grupo, dados.padrao, dados.equipamento, id_, user_id),
+    ).fetchone()
+
+
+def salvar_exercicios(
+    db, user_id: int, exercicios: list[ExercicioProprioIn], id_: str | None = None
+) -> list[dict]:
+    """Cria todos ou nenhum; com `id_`, corrige esse (lista vazia se ele não é do aluno)."""
+    with _TRAVA:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            linhas = [
+                _corrigir(db, user_id, e, id_) if id_ is not None else _criar(db, user_id, e)
+                for e in exercicios
+            ]
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+        linhas = [r for r in linhas if r is not None]
+        for r in linhas:
+            guardar_proprio(_exercicio(r))
+    return [_saida(r) for r in linhas]
 
 
 # ---------- rotas ----------
@@ -188,14 +197,14 @@ router = APIRouter(prefix="/api/exercicios/meus")
 
 def _salvar_pela_rota(db, user_id: int, dados: ExercicioProprioIn, id_: str | None = None) -> dict:
     try:
-        salvo = salvar_exercicio(db, user_id, dados, id_)
+        salvos = salvar_exercicios(db, user_id, [dados], id_)
     except ExercicioJaExiste:
         raise HTTPException(409, "exercicio_ja_existe") from None
     except LimiteDeExercicios:
         raise HTTPException(409, "limite_de_exercicios") from None
-    if salvo is None:
+    if not salvos:
         raise HTTPException(404, "exercicio_inexistente")
-    return salvo
+    return salvos[0]
 
 
 @router.get("")
@@ -215,11 +224,12 @@ def rota_corrigir(id_: str, dados: ExercicioProprioIn, user_id: UserId, db: Db) 
 
 @router.delete("/{id_}", status_code=204)
 def rota_apagar(id_: str, user_id: UserId, db: Db) -> Response:
-    apagado = db.execute(
-        "UPDATE exercicios_proprios SET apagado = 1 WHERE id = ? AND user_id = ? AND apagado = 0",
-        (id_, user_id),
-    )
-    if apagado.rowcount == 0:
-        raise HTTPException(404, "exercicio_inexistente")
-    esconder_proprio(id_)
+    with _TRAVA:
+        apagado = db.execute(
+            "UPDATE exercicios_proprios SET apagado = 1 WHERE id = ? AND user_id = ? AND apagado = 0",
+            (id_, user_id),
+        )
+        if apagado.rowcount == 0:
+            raise HTTPException(404, "exercicio_inexistente")
+        esconder_proprio(id_)
     return Response(status_code=204)

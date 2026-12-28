@@ -974,6 +974,7 @@ export default function Treino() {
           </button>
         </section>
         {blocoSessao(false)}
+        <MeusExercicios />
         {erro && (
           <p className="aviso" role="alert">
             {erro}

@@ -614,7 +614,7 @@ def validar_exercicios(db, user_id: int, exercicios: list[ExercicioProprioIn]) -
 
 def criar_exercicios(db, user_id: int, exercicios: list[ExercicioProprioIn]) -> dict:
     validar_exercicios(db, user_id, exercicios)  # algo pode ter mudado até a aprovação
-    return {"exercicios": [meus_exercicios.salvar_exercicio(db, user_id, e) for e in exercicios]}
+    return {"exercicios": meus_exercicios.salvar_exercicios(db, user_id, exercicios)}
 
 
 def validar_proposta(

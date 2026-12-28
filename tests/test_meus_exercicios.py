@@ -58,6 +58,12 @@ def com_plano(settings, c, user_id=1):
         ("obliquo com carga", "obliquo_carga"),
         ("rotação de tronco com carga", "rotacao_tronco_carga"),
         ("avião", "aviao"),
+        ("bíceps", "rosca_direta"),
+        ("posterior de coxa", "mesa_flexora"),
+        ("trapézio", "encolhimento_barra"),
+        ("mata borboleta", "crucifixo_maquina"),
+        ("rosca direta com halteres", "rosca_halteres"),
+        ("agachamento sumo halteres", "agachamento_sumo_halter"),
     ],
 )
 def test_busca_por_palavras_e_apelidos(q, esperado):
@@ -67,6 +73,11 @@ def test_busca_por_palavras_e_apelidos(q, esperado):
 def test_quem_bate_pelo_nome_vem_antes_do_apelido():
     achados = [e.id for e in buscar("levantamento terra")]
     assert achados[0] == "levantamento_terra"
+    assert buscar("posterior")[0].grupo == "posterior" and buscar("peito")[0].grupo == "peito"
+
+
+def test_busca_casa_pelo_comeco_da_palavra():
+    assert {e.id for e in buscar("pull up")} == {"barra_fixa"}
 
 
 # ---------- à mão ----------
@@ -162,6 +173,8 @@ def test_core_e_panturrilha_tem_um_tipo_de_movimento_so(aluno):
     assert criar(aluno, grupo="core", padrao="isolado").json()["padrao"] == "core"
     r = criar(aluno, nome="Burrinho novo", grupo="panturrilha", padrao="isolado")
     assert r.json()["padrao"] == "panturrilha"
+    # E os outros músculos não têm esses tipos: sem isto, ele nunca apareceria como troca.
+    assert criar(aluno, padrao="core", nome="Outro").json()["padrao"] == "isolado"
 
 
 def test_limite(aluno, monkeypatch):
@@ -275,3 +288,22 @@ def test_coach_recebe_o_id_do_que_ja_existe(settings, aluno):
     criado = f.criar_exercicios(db, 1, [novo])
     assert json.loads(json.dumps(criado))["exercicios"][0]["id"].startswith("meu_")
     db.close()
+
+
+def test_lote_que_falha_no_meio_nao_cria_nenhum(settings, aluno, monkeypatch):
+    from hachibu.treino import meus_exercicios as m
+
+    lista = [m.ExercicioProprioIn(**REMADA), m.ExercicioProprioIn(**REMADA | {"nome": "Outro"})]
+    criar_um = m._criar
+
+    def falha_no_segundo(db, user_id, dados):
+        if dados.nome == "Outro":
+            raise RuntimeError
+        return criar_um(db, user_id, dados)
+
+    monkeypatch.setattr(m, "_criar", falha_no_segundo)
+    db = connect(settings.db_path)
+    with pytest.raises(RuntimeError):
+        f.criar_exercicios(db, 1, lista)
+    db.close()
+    assert aluno.get("/api/exercicios/meus").json() == [] and ids(aluno, "do canto") == []

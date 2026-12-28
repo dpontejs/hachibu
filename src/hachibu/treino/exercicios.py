@@ -55,7 +55,14 @@ CATALOGO: list[Exercicio] = [
     _e("supino_smith", "Supino reto no Smith", "peito", "empurrar_horizontal", ACADEMIA),
     _e("supino_inclinado_smith", "Supino inclinado no Smith", "peito", "empurrar_horizontal", ACADEMIA),
     _e("supino_inclinado_maquina", "Supino inclinado na máquina", "peito", "empurrar_horizontal", ACADEMIA),
-    _e("crucifixo_maquina", "Crucifixo na máquina (peck deck)", "peito", "isolado", ACADEMIA, "voador fly"),
+    _e(
+        "crucifixo_maquina",
+        "Crucifixo na máquina (peck deck)",
+        "peito",
+        "isolado",
+        ACADEMIA,
+        "voador fly mata borboleta",
+    ),
     _e("crucifixo_inclinado_halteres", "Crucifixo inclinado com halteres", "peito", "isolado", HALTERES),
     _e(
         "crossover_baixo",
@@ -118,8 +125,8 @@ CATALOGO: list[Exercicio] = [
     _e("remada_cavalinho", "Remada cavalinho (barra T)", "costas", "puxar_horizontal", ACADEMIA, "t bar"),
     _e("remada_curvada_halteres", "Remada curvada com halteres", "costas", "puxar_horizontal", HALTERES),
     _e("remada_smith", "Remada curvada no Smith", "costas", "puxar_horizontal", ACADEMIA),
-    _e("encolhimento_barra", "Encolhimento com barra", "costas", "isolado", ACADEMIA),
-    _e("encolhimento_halteres", "Encolhimento com halteres", "costas", "isolado", HALTERES),
+    _e("encolhimento_barra", "Encolhimento com barra", "costas", "isolado", ACADEMIA, "trapezio"),
+    _e("encolhimento_halteres", "Encolhimento com halteres", "costas", "isolado", HALTERES, "trapezio"),
     _e("superman", "Superman", "costas", "core", CORPO),
     _e("remada_unilateral_polia", "Remada unilateral na polia", "costas", "puxar_horizontal", ACADEMIA),
     _e(
@@ -188,8 +195,8 @@ CATALOGO: list[Exercicio] = [
     _e("elevacao_frontal", "Elevação frontal com halteres", "ombros", "isolado", HALTERES),
     _e("elevacao_frontal_barra", "Elevação frontal com barra", "ombros", "isolado", ACADEMIA),
     _e("crucifixo_inverso_maquina", "Crucifixo inverso na máquina (voador)", "ombros", "isolado", ACADEMIA),
-    _e("remada_alta_polia", "Remada alta na polia", "ombros", "isolado", ACADEMIA, "upright row"),
-    _e("remada_alta_barra", "Remada alta com barra", "ombros", "isolado", ACADEMIA, "upright row"),
+    _e("remada_alta_polia", "Remada alta na polia", "ombros", "isolado", ACADEMIA, "upright row trapezio"),
+    _e("remada_alta_barra", "Remada alta com barra", "ombros", "isolado", ACADEMIA, "upright row trapezio"),
     _e("elevacao_frontal_polia", "Elevação frontal na polia", "ombros", "isolado", ACADEMIA),
     _e(
         "crucifixo_inverso_polia",
@@ -201,7 +208,7 @@ CATALOGO: list[Exercicio] = [
     ),
     # braços
     _e("rosca_direta", "Rosca direta com barra", "biceps", "isolado", ACADEMIA),
-    _e("rosca_halteres", "Rosca alternada com halteres", "biceps", "isolado", HALTERES),
+    _e("rosca_halteres", "Rosca alternada com halteres", "biceps", "isolado", HALTERES, "rosca direta"),
     _e("rosca_martelo", "Rosca martelo", "biceps", "isolado", HALTERES),
     _e("rosca_barra_w", "Rosca com barra W", "biceps", "isolado", ACADEMIA),
     _e("rosca_scott", "Rosca Scott com barra W", "biceps", "isolado", ACADEMIA),
@@ -526,16 +533,31 @@ def _para(user_id: int | None) -> list[Exercicio]:
     return [e for e in list(_PROPRIOS.values()) if e.dono == user_id and not e.apagado] + CATALOGO
 
 
+# O músculo também acha o exercício ("bíceps", "posterior de coxa").
+_MUSCULO = {"posterior": "posterior de coxa", "core": "core abdomen", "quadriceps": "quadriceps coxa"}
+_LIGACAO = {"a", "as", "com", "da", "de", "do", "e", "em", "na", "no", "o", "para"}
+
+
 def buscar(q: str, user_id: int | None = None) -> list[Exercicio]:
-    """Todas as palavras precisam aparecer, em qualquer ordem. Quem bate só pelo apelido vem depois."""
-    termos = normalizar(q).split()
+    """Toda palavra digitada precisa começar uma palavra do exercício, em qualquer ordem e sem contar o
+    plural. Quem bate só pelo apelido vem depois."""
+    digitados = normalizar(q).split()
+    termos = [t for t in digitados if t not in _LIGACAO] or digitados
+    termos = [t.removesuffix("s").removesuffix("e") if len(t) > 4 else t for t in termos]
 
     def bate(*textos: str) -> bool:
-        texto = normalizar(" ".join(textos))
-        return all(t in texto for t in termos)
+        palavras = normalizar(" ".join(textos)).split()
+        return all(any(p.startswith(t) for p in palavras) for t in termos)
 
-    achados = [e for e in _para(user_id) if bate(e.nome, e.apelidos, "" if e.dono else e.id)]
-    return sorted(achados, key=lambda e: not bate(e.nome))
+    def forte(e: Exercicio) -> bool:
+        return bate(e.nome, _MUSCULO.get(e.grupo, e.grupo))
+
+    achados = [
+        e
+        for e in _para(user_id)
+        if bate(e.nome, _MUSCULO.get(e.grupo, e.grupo), e.apelidos, "" if e.dono else e.id)
+    ]
+    return sorted(achados, key=lambda e: not forte(e))
 
 
 def substitutos(id_: str, equipamento: str, user_id: int | None = None) -> list[tuple[Exercicio, str]]:

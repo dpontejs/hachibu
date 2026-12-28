@@ -86,6 +86,8 @@ describe("Treino", () => {
     const chamadas = servidor((u) => (u === "/api/plano" ? json({ detail: "plano_inexistente" }, 404) : undefined));
     const user = userEvent.setup();
     renderTreino();
+    // O coach pode ter criado exercícios antes de haver plano: dá para corrigir e apagar já daqui.
+    expect(await screen.findByRole("button", { name: "meus exercícios" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /montar com o coach/i }));
     expect(screen.getByTestId("destino")).toHaveTextContent(/montar meu plano de treino/i);
     expect(chamadas.some((c) => c.init?.method === "POST")).toBe(false);

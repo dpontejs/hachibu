@@ -152,7 +152,7 @@ function Buscar({
         placeholder={trocarDe ? "Buscar outro exercício" : "Buscar exercício (ex.: remada)"}
         // Na troca, os substitutos vêm primeiro: sem foco, o teclado do iPhone não os cobre.
         ref={busca}
-        autoFocus={!trocarDe}
+        autoFocus={!trocarDe || q !== ""}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onFechar()}
