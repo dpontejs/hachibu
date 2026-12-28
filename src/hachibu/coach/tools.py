@@ -581,8 +581,8 @@ def criar_tools(
         semana, para o total de kcal ficar igual. extras: os dias altos e quantas kcal a mais em cada um. Os
         outros dias baixam por igual, no máximo 20%, com a mesma proteína; as porções de carboidrato e gordura
         do cardápio encolhem neles, e nos dias altos o cardápio não vale. proxima: true para a semana que vem.
-        Substitui o ajuste que já houver nessa semana (saldo_do_dia mostra o de hoje, ler_cardapio o da
-        semana); lista vazia desfaz. O aluno vê os sete dias e aprova antes de valer."""
+        Substitui o ajuste que já houver nessa semana (saldo_do_dia mostra o de hoje, ler_cardapio os
+        desta semana e da próxima); lista vazia desfaz. O aluno vê os sete dias e aprova antes de valer."""
         db = connect(db_path)
         try:
             dados = SemanaIn(extras=extras, proxima=proxima)
@@ -604,7 +604,7 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
-        return aplicado(f.aplicar_semana, dados, agora(), fuso)
+        return aplicado(f.aplicar_semana, dados, decisao["visto"]["dias"], agora(), fuso)
 
     @tool
     def ler_lista_compras() -> str:

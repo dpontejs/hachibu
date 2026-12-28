@@ -58,11 +58,10 @@ def test_o_que_ja_foi_compensado_entra_na_conta():
 
 def test_proteina_fica_e_carbo_e_gordura_dividem_a_diferenca():
     m = Metas(kcal=2500, proteina_g=150, carbo_g=300, gordura_g=77, agua_ml=2800)
-    baixo, alto = com_delta(m, -400, 1500), com_delta(m, 600, 1500)
+    baixo, alto = com_delta(m, -400), com_delta(m, 600)
     assert baixo.proteina_g == alto.proteina_g == 150 and (baixo.kcal, alto.kcal) == (2100, 3100)
     for x in (baixo, alto):
         assert 4 * x.proteina_g + 4 * x.carbo_g + 9 * x.gordura_g == pytest.approx(x.kcal, abs=15)
-    assert com_delta(m, -1200, 1500).kcal == 1500  # a meta normal caiu depois do ajuste: o piso segura
 
 
 # ---------- rotas ----------
@@ -71,7 +70,7 @@ def test_proteina_fica_e_carbo_e_gordura_dividem_a_diferenca():
 def test_previa_nao_grava_e_salvar_muda_a_meta_de_hoje(quarta):
     normal = quarta.get("/api/hoje").json()["metas"]
     previa = ajustar(quarta, (5, 600), (6, 600), previa=True)
-    assert sum(kcal(previa)) == 7 * normal["kcal"] and previa.json()["sem_compensar"] == 0
+    assert sum(kcal(previa)) == 7 * normal["kcal"] and previa.json()["saldo"] == 0
     assert quarta.get("/api/hoje").json()["ajuste"] is None
     salvo = ajustar(quarta, (5, 600), (6, 600))
     assert kcal(salvo) == kcal(previa) and kcal(salvo)[:2] == [normal["kcal"]] * 2
@@ -106,6 +105,29 @@ def test_planejar_a_proxima_semana_e_desfazer(quarta):
     assert [d["delta"] for d in semanas["proxima"]["dias"]] == [300] + [-50] * 6
     assert ajustar(quarta, proxima=True).status_code == 200
     assert not any(d["delta"] for d in quarta.get("/api/semana").json()["proxima"]["dias"])
+
+
+def test_meta_que_cai_no_meio_da_semana_respeita_os_limites_em_todo_lugar(settings, com_cardapio):
+    ajustar(com_cardapio, (6, 1500))
+    db = connect(settings.db_path)
+    db.execute("UPDATE goals SET kcal = 1600 WHERE user_id = 1")
+    db.close()
+    semana = com_cardapio.get("/api/semana").json()["atual"]
+    assert [d["delta"] for d in semana["dias"]][2:] == [-100] * 4 + [1500]  # o piso é 1500
+    assert semana["saldo"] == 1100
+    hoje = com_cardapio.get("/api/hoje").json()
+    assert (hoje["metas"]["kcal"], hoje["ajuste"]["delta"]) == (1500, -100)
+    ajustes = com_cardapio.get("/api/cardapio").json()["cardapio"]
+    assert ajustes["modelos"][0]["kcal"] - ajustes["ajustes"][2]["modelo"]["kcal"] == pytest.approx(
+        100, abs=15
+    )
+
+
+def test_desfazer_depois_de_dias_baixos_diz_que_a_semana_fica_abaixo(app, quarta):
+    ajustar(quarta, (6, 800))
+    app.state.agora = lambda: QUARTA + timedelta(days=2)  # sexta
+    r = ajustar(quarta).json()
+    assert [d["delta"] for d in r["dias"]] == [0, 0, -200, -200, 0, 0, 0] and r["saldo"] == -400
 
 
 def test_recusas(quarta, make_user):
@@ -179,6 +201,23 @@ def test_reduzir_respeita_o_minimo_as_opcoes_e_os_numeros_da_dieta(settings, alu
     extremo = reduzir(m, alimentos, 5000).refeicoes[0]
     assert extremo.itens[0].gramas == 120 and extremo.itens[1].gramas == 200  # nunca menos de 40%
     assert m.refeicoes[0].itens[0].gramas == 300
+    # Um id que não existe mais fica como está, sem derrubar o dia.
+    sem_arroz = {k: v for k, v in alimentos.items() if k != ARROZ}
+    assert reduzir(m, sem_arroz, 100).refeicoes[0].itens[0].gramas == 300
+
+
+def test_ovo_e_carne_gorda_nao_encolhem(settings, aluno):
+    from hachibu.alimentos import alimentos_por_id
+
+    ovo_frito, hamburguer = 490, 417
+    itens = [{"alimento_id": i, "gramas": 100} for i in (ovo_frito, hamburguer, ARROZ)]
+    m = CardapioIn(
+        modelos=[{"nome": "A", "refeicoes": [{"nome": "x", "itens": itens}]}], semana=["A"] * 7
+    ).modelos[0]
+    db = connect(settings.db_path)
+    alimentos = alimentos_por_id(db, [ovo_frito, hamburguer, ARROZ])
+    db.close()
+    assert [i.gramas for i in reduzir(m, alimentos, 50).refeicoes[0].itens] == [100, 100, 60]
 
 
 # ---------- coach ----------
@@ -202,6 +241,31 @@ def test_coach_propoe_e_so_grava_com_a_aprovacao(app, aluno):
     assert deltas() == ZERO
     aluno.post(f"/api/coach/{r['thread_id']}/decisao", json={"aprovar": True})
     assert deltas() == [-240] * 5 + [600] * 2
+
+
+def test_aprovar_noutra_semana_nao_grava_o_que_o_aluno_nao_viu(settings, aluno, app, monkeypatch):
+    from hachibu.coach import rotas
+
+    domingo = datetime(2027, 1, 3, 15, 0, tzinfo=UTC)
+
+    class Relogio(datetime):
+        agora = domingo
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.agora
+
+    monkeypatch.setattr("hachibu.coach.agente.datetime", Relogio)
+    args = {"proxima": True, "extras": [{"dia": 5, "kcal": 600}], "justificativa": "praia"}
+    app.state.modelo_coach = roteiro(chamada("propor_semana", args), "Certo.")
+    r = aluno.post("/api/coach", data={"mensagem": "praia no sábado"}).json()
+    assert r["pendente"]["args"]["semana"] == "2027-01-04"
+    Relogio.agora = domingo + timedelta(days=1)
+    aluno.post(f"/api/coach/{r['thread_id']}/decisao", json={"aprovar": True})
+    db = connect(settings.db_path)
+    assert db.execute("SELECT COUNT(*) FROM semanas_ajustadas").fetchone()[0] == 0
+    db.close()
+    assert rotas  # a rota usa o relógio do agente
 
 
 def test_coach_ve_o_ajuste_e_a_meta_proposta_parte_da_normal(settings, quarta):

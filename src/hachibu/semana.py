@@ -28,37 +28,40 @@ def ler_deltas(db, user_id: int, segunda: date) -> list[int]:
     return json.loads(row["deltas"]) if row else [0] * 7
 
 
-def delta_do_dia(db, user_id: int, dia: date) -> int:
-    return ler_deltas(db, user_id, segunda_da_semana(dia))[dia.weekday()]
-
-
 def _piso(db, user_id: int, normal: int) -> int:
     """O mínimo de segurança, ou a própria meta quando ela já é menor (a do nutricionista pode ser)."""
     return min(normal, PISO_KCAL[ler_perfil(db, user_id).sexo])
 
 
-def com_delta(metas: Metas, delta: int, piso: int) -> Metas:
+def _limite(normal: int, piso: int) -> int:
+    """O máximo que um dia pode baixar."""
+    return max(normal - max(piso, math.ceil(normal * (1 - CORTE_MAXIMO))), 0)
+
+
+def ajuste(db, user_id: int, segunda: date) -> list[int]:
+    """As diferenças que valem na semana, com os limites sobre a meta de agora: ela pode ter caído depois do
+    ajuste (peso novo, plano novo), e o corte gravado ficaria grande demais."""
+    deltas = ler_deltas(db, user_id, segunda)
+    if not any(deltas):
+        return deltas
+    normal = ler_metas(db, user_id).kcal
+    limite = _limite(normal, _piso(db, user_id, normal))
+    return [max(d, -limite) for d in deltas]
+
+
+def com_delta(metas: Metas, delta: int) -> Metas:
     if delta == 0:
         return metas
-    kcal = max(metas.kcal + delta, piso) if delta < 0 else metas.kcal + delta
     # Carbo e gordura dividem a diferença na proporção que já têm.
     movel = 4 * metas.carbo_g + 9 * metas.gordura_g
-    fator = max(movel + kcal - metas.kcal, 0) / movel if movel else 1
+    fator = max(movel + delta, 0) / movel if movel else 1
     return metas.model_copy(
         update={
-            "kcal": kcal,
+            "kcal": metas.kcal + delta,
             "carbo_g": round(metas.carbo_g * fator),
             "gordura_g": round(metas.gordura_g * fator),
         }
     )
-
-
-def metas_do_dia(db, user_id: int, dia: date) -> Metas | None:
-    """A meta que vale em `dia`: a normal, mais ou menos o ajuste da semana."""
-    metas = ler_metas(db, user_id)
-    if metas is None:
-        return None
-    return com_delta(metas, delta_do_dia(db, user_id, dia), _piso(db, user_id, metas.kcal))
 
 
 def distribuir(normal: int, piso: int, atuais: list[int], extras: dict[int, int], inicio: int) -> list[int]:
@@ -68,7 +71,7 @@ def distribuir(normal: int, piso: int, atuais: list[int], extras: dict[int, int]
     deltas = [extras.get(d, atuais[d] if d < inicio else 0) for d in range(7)]
     livres = [d for d in range(inicio, 7) if d not in extras]
     falta = max(sum(deltas), 0)
-    limite = max(normal - max(piso, math.ceil(normal * (1 - CORTE_MAXIMO))), 0)
+    limite = _limite(normal, piso)
     for i, d in enumerate(livres):
         # O resto da divisão vai de 1 em 1 kcal nos primeiros, para o total fechar exato.
         deltas[d] = -min(falta // len(livres) + (i < falta % len(livres)), limite)
@@ -118,7 +121,6 @@ def gravar(db, user_id: int, segunda: date, deltas: list[int]) -> None:
 def resumir(db, user_id: int, segunda: date, deltas: list[int]) -> dict:
     """Os sete dias com a meta de cada um, para a tela e para o card do coach."""
     metas = ler_metas(db, user_id)
-    piso = _piso(db, user_id, metas.kcal)
     return {
         "semana": segunda.isoformat(),
         "normal": metas.kcal,
@@ -126,10 +128,11 @@ def resumir(db, user_id: int, segunda: date, deltas: list[int]) -> dict:
             {
                 "dia": DIAS[d],
                 "data": (segunda + timedelta(days=d)).isoformat(),
-                "kcal": com_delta(metas, delta, piso).kcal,
+                "kcal": com_delta(metas, delta).kcal,
                 "delta": delta,
             }
             for d, delta in enumerate(deltas)
         ],
-        "sem_compensar": max(sum(deltas), 0),
+        # Acima de 0, o que ficou sem compensar; abaixo, dias que já baixaram por um ajuste que mudou depois.
+        "saldo": sum(deltas),
     }

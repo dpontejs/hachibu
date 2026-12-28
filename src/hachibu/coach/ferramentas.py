@@ -333,9 +333,12 @@ def planejar_semana(db, user_id: int, dados: SemanaIn, agora: datetime, fuso: st
     return semana.resumir(db, user_id, segunda, deltas)
 
 
-def aplicar_semana(db, user_id: int, dados: SemanaIn, agora: datetime, fuso: str) -> dict:
-    # Calcula de novo: entre a proposta e a aprovação, o dia pode ter virado ou uma refeição entrado.
+def aplicar_semana(db, user_id: int, dados: SemanaIn, visto: list[dict], agora: datetime, fuso: str) -> dict:
+    """Grava só o que o aluno viu no card (`visto`): "a próxima semana" muda de sentido se ele aprova na
+    segunda, e a compensação muda se uma refeição entrou no meio."""
     card = planejar_semana(db, user_id, dados, agora, fuso)
+    if card["dias"] != visto:
+        raise ErroFerramenta("o dia virou ou algo mudou desde a proposta. Proponha de novo.")
     semana.gravar(db, user_id, date.fromisoformat(card["semana"]), [d["delta"] for d in card["dias"]])
     return card
 
@@ -349,15 +352,18 @@ def ler_cardapio(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> 
         )
     meta, cardapio = atual
     segunda = semana.segunda_da_semana(hoje(fuso, agora))
-    deltas = semana.ler_deltas(db, user_id, segunda)
     return {
         "versao": meta["versao"],
         # profissional: dieta trazida pelo aluno; mudança pedida por ele mantém a origem (sem a trava).
         "origem": meta["origem"],
         "cardapio": cardapio.model_dump(),
         "resumo": _cardapio.resumir(db, cardapio),
-        # Dias altos e compensação desta semana, por cima do cardápio (None = semana normal).
-        "semana_ajustada": semana.resumir(db, user_id, segunda, deltas) if any(deltas) else None,
+        # Dias altos e compensação, por cima do cardápio (None = semana normal).
+        **{
+            nome: semana.resumir(db, user_id, s, deltas) if any(deltas) else None
+            for nome, s in (("semana_ajustada", segunda), ("proxima_semana_ajustada", segunda + timedelta(7)))
+            for deltas in [semana.ajuste(db, user_id, s)]
+        },
     }
 
 

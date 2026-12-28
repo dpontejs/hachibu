@@ -13,7 +13,7 @@ const semana = (inicio: number, deltas = [0, 0, 0, 0, 0, 0, 0]) => ({
   semana: `2026-12-${inicio}`,
   normal: 2500,
   dias: DIAS.map((dia, i) => ({ dia, data: `2026-12-${String(inicio + i).padStart(2, "0")}`, kcal: 2500 + deltas[i], delta: deltas[i] })),
-  sem_compensar: Math.max(deltas.reduce((a, b) => a + b, 0), 0),
+  saldo: deltas.reduce((a, b) => a + b, 0),
 });
 const refeicao = (g: number) => ({ nome: "Almoço", itens: [`Arroz · ${g} g`], kcal: g, proteina_g: 4 });
 const modelo = (g: number) => ({ nome: "A", dias: DIAS, kcal: g, proteina_g: 34, carbo_g: 40, gordura_g: 8, refeicoes: [refeicao(g)] });
@@ -38,8 +38,9 @@ function abrir(atual = semana(7)) {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       chamadas.push({ url: u, method, body });
       if (u === "/api/cardapio") return json({ cardapio: CARDAPIO });
-      if (u === "/api/semana" && method === "GET") return json({ atual, proxima: semana(14) });
-      if (u.startsWith("/api/semana")) return json(semana(7, [0, 0, -200, -200, -200, 0, 700]));
+      if (u === "/api/semana" && method === "GET") return json({ hoje: "2026-12-09", atual, proxima: semana(14) });
+      if (u.startsWith("/api/semana"))
+        return json((body as { extras: unknown[] }).extras.length ? semana(7, [0, 0, -200, -200, -200, 0, 700]) : semana(7, [0, -150, 0, 0, 0, 0, 0]));
       return json({ detail: "x" }, 404);
     }),
   );
@@ -70,7 +71,9 @@ describe("dias em que vou comer mais", () => {
     await user.clear(kcal);
     await user.type(kcal, "700");
     expect(await within(painel).findByText(/ficam 100 kcal sem compensar/i)).toBeInTheDocument();
-    expect(within(painel).getByRole("list", { name: "Meta de cada dia" })).toHaveTextContent("quarta2.300 kcal−200");
+    expect(within(painel).getByRole("list", { name: "Meta de cada dia" })).toHaveTextContent("quarta 9/122.300 kcal−200");
+    // Tocar na semana já escolhida não apaga a escolha nem trava o botão.
+    await user.click(within(painel).getByRole("button", { name: "Esta semana" }));
     await user.click(within(painel).getByRole("button", { name: "Ajustar a semana" }));
     expect(await screen.findByRole("status")).toHaveTextContent(/semana ajustada/i);
     expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ proxima: false, extras: [{ dia: 6, kcal: 700 }] });
@@ -81,8 +84,9 @@ describe("dias em que vou comer mais", () => {
     const user = usuario();
     await user.click(await screen.findByRole("button", { name: /vou comer mais/i }));
     expect(await screen.findByRole("textbox", { name: "Kcal a mais domingo" })).toHaveValue("600");
-    await user.click(screen.getByRole("button", { name: /desfazer o ajuste/i }));
+    await user.click(screen.getByRole("button", { name: /desfazer este ajuste/i }));
     await waitFor(() => expect(chamadas.find((c) => c.method === "PUT")?.body).toEqual({ proxima: false, extras: [] }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/150 kcal abaixo/);
   });
 
   it("o cardápio mostra as porções do dia baixo e sai de cena no alto", async () => {
@@ -122,7 +126,7 @@ describe("dias em que vou comer mais", () => {
       />,
     );
     const card = screen.getByRole("region", { name: /comer mais/i });
-    expect(card).toHaveTextContent("domingo3.100 kcal+600");
+    expect(card).toHaveTextContent("domingo 13/123.100 kcal+600");
     expect(card).toHaveTextContent(/o total da semana fica igual/i);
   });
 });

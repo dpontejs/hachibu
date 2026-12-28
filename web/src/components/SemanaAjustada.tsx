@@ -2,27 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { api, mensagemDeErro, type SemanaAjuste } from "../api";
 import { EVENTO_CARDAPIO, EVENTO_REGISTRO } from "../coach/abrir";
 import { decimal } from "../formato";
-import { isoLocal } from "../sessaoAberta";
 
 const KCAL_PADRAO = "500";
 const sinal = (n: number) => (n > 0 ? `+${decimal(n)}` : n < 0 ? `−${decimal(-n)}` : "normal");
 
 /** Os sete dias com a meta de cada um: na prévia da tela e no card do coach. */
-export function DiasDaSemana({ semana }: { semana: Pick<SemanaAjuste, "dias" | "sem_compensar"> }) {
+export function DiasDaSemana({ semana }: { semana: Pick<SemanaAjuste, "dias" | "saldo"> }) {
   return (
     <>
       <ul className="semana-ajuste__dias" aria-label="Meta de cada dia">
         {semana.dias.map((d) => (
           <li key={d.dia} className={d.delta > 0 ? "semana-ajuste__alto" : undefined}>
-            <span>{d.dia}</span>
+            <span>
+              {d.dia} <span className="mudo">{`${Number(d.data.slice(8))}/${Number(d.data.slice(5, 7))}`}</span>
+            </span>
             <span className="vt">{decimal(d.kcal)} kcal</span>
             <span className="mudo">{sinal(d.delta)}</span>
           </li>
         ))}
       </ul>
-      {semana.sem_compensar > 0 ? (
+      {semana.saldo < 0 ? (
+        <p>A semana fica {decimal(-semana.saldo)} kcal abaixo do normal, pelos dias que já baixaram.</p>
+      ) : semana.saldo > 0 ? (
         <p>
-          Ficam {decimal(semana.sem_compensar)} kcal sem compensar: os outros dias já chegaram no limite de corte.
+          Ficam {decimal(semana.saldo)} kcal sem compensar: os outros dias já chegaram no limite de corte.
         </p>
       ) : (
         <p className="mudo">O total da semana fica igual.</p>
@@ -34,7 +37,7 @@ export function DiasDaSemana({ semana }: { semana: Pick<SemanaAjuste, "dias" | "
 /** "Vou comer mais em alguns dias": escolhe os dias altos desta semana ou da próxima, vê os sete e salva. */
 export default function SemanaAjustada() {
   const [aberta, setAberta] = useState(false);
-  const [semanas, setSemanas] = useState<{ atual: SemanaAjuste; proxima: SemanaAjuste } | null>(null);
+  const [semanas, setSemanas] = useState<Awaited<ReturnType<typeof api.semanas>> | null>(null);
   const [proxima, setProxima] = useState(false);
   // Kcal a mais por dia (0 = segunda), como texto; dia ausente = normal.
   const [extras, setExtras] = useState<Record<number, string>>({});
@@ -45,10 +48,9 @@ export default function SemanaAjustada() {
   const titulo = useRef<HTMLHeadingElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
 
-  const escolher = (s: SemanaAjuste, prox: boolean) => {
+  const escolher = (s: SemanaAjuste, prox: boolean, hoje: string) => {
     setProxima(prox);
     setPrevia(null);
-    const hoje = isoLocal(new Date());
     setExtras(
       Object.fromEntries(s.dias.flatMap((d, i) => (d.delta > 0 && d.data >= hoje ? [[i, String(d.delta)]] : []))),
     );
@@ -62,7 +64,7 @@ export default function SemanaAjustada() {
       .semanas()
       .then((s) => {
         setSemanas(s);
-        escolher(s.atual, false);
+        escolher(s.atual, false, s.hoje);
         titulo.current?.focus();
       })
       .catch((e) => setErro(mensagemDeErro(e)));
@@ -103,11 +105,13 @@ export default function SemanaAjustada() {
     setSalvando(true);
     setErro(null);
     try {
-      await api.ajustarSemana(dados);
+      const r = await api.ajustarSemana(dados);
       setSalvo(
         dados.extras.length
           ? "Semana ajustada. Na seguinte, tudo volta ao normal."
-          : "Ajuste desfeito: os dias que faltam voltam ao normal.",
+          : `Ajuste desfeito: os dias que faltam voltam ao normal.${
+              r.saldo < 0 ? ` A semana fica ${decimal(-r.saldo)} kcal abaixo, pelos dias que já baixaram.` : ""
+            }`,
       );
       fechar();
       // Muda a meta do Hoje, o cardápio e as compras.
@@ -136,7 +140,7 @@ export default function SemanaAjustada() {
     );
 
   const semana = semanas?.[proxima ? "proxima" : "atual"];
-  const hoje = isoLocal(new Date());
+  const hoje = semanas?.hoje ?? ""; // o dia do servidor, que é quem recusa
   const temAjuste = semana?.dias.some((d) => d.delta !== 0 && d.data >= hoje);
   return (
     <section className="card semana-ajuste" aria-label="Dias em que vou comer mais">
@@ -152,10 +156,10 @@ export default function SemanaAjustada() {
       ) : (
         <>
           <div className="semana-ajuste__qual" role="group" aria-label="Qual semana">
-            <button type="button" aria-pressed={!proxima} onClick={() => escolher(semanas!.atual, false)}>
+            <button type="button" aria-pressed={!proxima} onClick={() => proxima && escolher(semanas!.atual, false, hoje)}>
               Esta semana
             </button>
-            <button type="button" aria-pressed={proxima} onClick={() => escolher(semanas!.proxima, true)}>
+            <button type="button" aria-pressed={proxima} onClick={() => !proxima && escolher(semanas!.proxima, true, hoje)}>
               Próxima
             </button>
           </div>
@@ -219,7 +223,7 @@ export default function SemanaAjustada() {
               disabled={salvando}
               onClick={() => void salvar({ proxima, extras: [] })}
             >
-              desfazer o ajuste desta semana
+              desfazer este ajuste
             </button>
           )}
         </>

@@ -317,7 +317,9 @@ export default function Aprovacao({
                   : cardapio
                     ? "PROPOSTA DE CARDÁPIO"
                     : semanaAjustada
-                      ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
+                      ? Array.isArray(pendente.args.dias) && pendente.args.dias.some((d) => d.delta > 0)
+                        ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
+                        : "SEMANA VOLTA AO NORMAL"
                     : treinoDoDia
                       ? "TREINO DE HOJE"
                       : "PEDIDO DO COACH"}
@@ -398,7 +400,7 @@ export default function Aprovacao({
       ) : plano && semana.length > 0 ? (
         <Semana dias={semana} />
       ) : semanaAjustada && Array.isArray(args.dias) ? (
-        <DiasDaSemana semana={args as unknown as Pick<SemanaAjuste, "dias" | "sem_compensar">} />
+        <DiasDaSemana semana={args as unknown as Pick<SemanaAjuste, "dias" | "saldo">} />
       ) : treinoDoDia && itensTreino.length > 0 ? (
         <div className="aprovacao__semana">
           <section className="aprovacao__dia">

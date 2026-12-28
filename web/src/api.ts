@@ -499,7 +499,8 @@ export interface SemanaAjuste {
   semana: string;
   normal: number;
   dias: { dia: string; data: string; kcal: number; delta: number }[];
-  sem_compensar: number;
+  /** Acima de 0, o que ficou sem compensar; abaixo, a semana fica menor que o normal. */
+  saldo: number;
 }
 export interface SemanaIn {
   proxima: boolean;
@@ -1008,7 +1009,7 @@ export const api = {
     so_no_dia: number | null;
     itens: ItemCardapio[];
   }) => request<{ cardapio: Cardapio; modelo: string; avisos: string[] }>("PUT", "/cardapio/refeicao", corpo),
-  semanas: () => request<{ atual: SemanaAjuste; proxima: SemanaAjuste }>("GET", "/semana"),
+  semanas: () => request<{ hoje: string; atual: SemanaAjuste; proxima: SemanaAjuste }>("GET", "/semana"),
   previaSemana: (s: SemanaIn) => request<SemanaAjuste>("POST", "/semana/previa", s),
   /** Lista vazia desfaz. */
   ajustarSemana: (s: SemanaIn) => request<SemanaAjuste>("PUT", "/semana", s),

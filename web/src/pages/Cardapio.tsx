@@ -73,6 +73,7 @@ export default function Cardapio() {
         >
           MONTAR COM O COACH
         </button>
+        <SemanaAjustada />
       </section>
     );
 
