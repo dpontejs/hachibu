@@ -536,7 +536,7 @@ function Exercicio({
               {tipoAberto === ordem && (
                 <div className="sessao__tipos" role="group" aria-label={`Tipo da linha ${ordem + 1}`}>
                   {(Object.keys(TIPOS) as TipoSerie[]).map((t) => (
-                    <button key={t} type="button" aria-pressed={t === tipo} onClick={() => mudarTipo(ordem, t)}>
+                    <button key={t} type="button" aria-pressed={t === tipo} disabled={ocupado} onClick={() => mudarTipo(ordem, t)}>
                       <span className={`vt sessao__n--${t}`} aria-hidden="true">
                         {TIPOS[t].letra}
                       </span>
@@ -562,7 +562,7 @@ function Exercicio({
         })}
       </ol>
       {!somenteLeitura && (
-        <button type="button" className="sessao__link" onClick={acrescentar}>
+        <button type="button" className="sessao__link" onClick={acrescentar} disabled={ocupado}>
           + série
         </button>
       )}
@@ -899,9 +899,16 @@ export default function SessaoTreino() {
             onTipo={({ ordem, carga_kg, reps }, tipo) =>
               void acao(() => api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg, reps, tipo }))
             }
-            onTirar={async (ordem) =>
-              (await acao(() => api.tirarSerie(sessaoId, e, ordem)))?.exercicios.find((x) => x.ordem === e.ordem) ?? null
-            }
+            onTirar={async (ordem) => {
+              const nova = await acao(() => api.tirarSerie(sessaoId, e, ordem));
+              const ficou = nova?.exercicios.find((x) => x.ordem === e.ordem);
+              if (!ficou) return null;
+              const esperadas = Object.keys(semLinha(Object.fromEntries(e.feitas.map((f) => [f.ordem, f])), ordem));
+              if (ficou.feitas.map((f) => String(f.ordem)).join() === esperadas.join()) return ficou;
+              // Havia séries marcadas que esta tela não conhecia (outro aparelho): o servidor não tirou nada.
+              setErro("O treino mudou em outro lugar. Confira as séries e tire de novo.");
+              return null;
+            }}
             onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
             onTrocar={(novo) =>
               void acao(() => api.trocarExercicio(sessaoId, e.ordem, novo)).then((nova) => {

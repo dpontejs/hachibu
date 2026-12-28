@@ -221,6 +221,37 @@ describe("SessaoTreino", () => {
     expect(confirmar).toHaveBeenCalledTimes(2);
   });
 
+  it("tirar a linha do drop mantém a série acrescentada", async () => {
+    let atual: object = { ...SUPINO, tecnica: "drop_set" };
+    servidor((u, method) => {
+      if (method === "POST") atual = { ...SUPINO, tecnica: null };
+      if (u.startsWith("/api/sessoes/7")) return json({ ...SESSAO, exercicios: [atual] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /\+ série/i }));
+    expect(cargasDe(ex)).toHaveLength(5);
+    await tirarLinha(user, ex, 4);
+    await waitFor(() => expect(cargasDe(ex)).toHaveLength(4));
+  });
+
+  it("série marcada em outro aparelho: não tira nada, avisa e guarda o que foi digitado", async () => {
+    const comOutra = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] };
+    servidor((u, method) => {
+      if (u.startsWith("/api/sessoes/7")) return json({ ...SESSAO, exercicios: [method === "POST" ? comOutra : SUPINO] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const terceira = within(ex).getByRole("textbox", { name: "Carga da série 3 (kg)" });
+    await user.clear(terceira);
+    await user.type(terceira, "45");
+    await tirarLinha(user, ex, 2);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/mudou em outro lugar/i);
+    expect(cargasDe(ex)).toEqual(["30", "30", "45"]);
+  });
+
   it("a última linha do exercício não dá para tirar", async () => {
     servidorQueTira({ series_planejadas: 1 });
     const user = userEvent.setup();

@@ -543,6 +543,12 @@ def tirar_serie(id_: int, ordem: int, dados: TirarSerieIn, user_id: UserId, db: 
                 "WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem < 0",
                 (id_, ordem),
             )
+            # Subiu para o começo: a queda não tem mais o que continuar, e conta como a série que foi.
+            db.execute(
+                "UPDATE series SET tipo = 'normal' WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem = 0 "
+                "AND tipo IN ('drop', 'rest_pause')",
+                (id_, ordem),
+            )
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")

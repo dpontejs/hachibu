@@ -348,3 +348,15 @@ def test_tirar_serie_so_da_propria_sessao_aberta(com_plano, com_series, make_use
     assert com_plano.post(f"{com_series.url}/exercicios/9/tirar-serie", json=corpo).status_code == 404
     com_plano.post(f"{com_series.url}/finalizar")
     assert com_plano.post(f"{com_series.url}/exercicios/0/tirar-serie", json=corpo).status_code == 409
+
+
+def test_a_queda_que_fica_sozinha_vira_serie(com_plano):
+    s = com_plano.post("/api/sessoes", json={}).json()
+    url = f"/api/sessoes/{s['id']}"
+    corpo = {"exercicio_id": "supino_reto", "series": 1, "tecnica": "drop_set"}
+    com_plano.post(f"{url}/exercicios", json=corpo)
+    for ordem, tipo in ((0, "normal"), (1, "drop")):
+        serie = {"ordem_exercicio": 0, "ordem": ordem, "reps": 10, "carga_kg": 30, "tipo": tipo}
+        com_plano.put(f"{url}/series", json=serie)
+    com_plano.post(f"{url}/exercicios/0/tirar-serie", json={"ordem": 0, "planejadas": 1, "feitas": [0, 1]})
+    assert com_plano.post(f"{url}/finalizar").json()["series"] == 1
