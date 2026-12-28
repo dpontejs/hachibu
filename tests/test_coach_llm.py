@@ -270,3 +270,16 @@ def test_mudar_o_plano_no_ciclo_nao_copia_as_series_da_semana(c):
     corpo = _ate_o_card(c, corpo, "Sim, pode propor.")
     mudancas = corpo["pendente"]["args"]["mudancas"]
     assert len(mudancas) == 1 and "Leg press" in mudancas[0] and "(3×" in mudancas[0], mudancas
+
+
+def test_coach_continua_um_cardapio_comecado_a_mao(c):
+    itens = [{"alimento_id": 1, "gramas": 100}]
+    assert c.post("/api/cardapio/refeicao", json={"nome": "Café", "itens": itens}).status_code == 201
+    corpo = falar(
+        c, "Comecei meu cardápio só com arroz no café. Acrescenta 200 g de frango no almoço, só isso."
+    )
+    corpo = _ate_o_card(c, corpo, "Sim, só isso. Pode propor mesmo longe da meta.")
+    assert corpo["pendente"]["ferramenta"] == "propor_cardapio", corpo["pendente"]
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    refeicoes = c.get("/api/cardapio").json()["cardapio"]["modelos"][0]["refeicoes"]
+    assert [r["nome"] for r in refeicoes][0] == "Café" and len(refeicoes) == 2

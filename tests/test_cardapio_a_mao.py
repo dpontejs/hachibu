@@ -2,7 +2,8 @@
 
 import pytest
 
-from hachibu.cardapio import ativo
+from hachibu.cardapio import CardapioIn, ativo
+from hachibu.coach import ferramentas as f
 from hachibu.db import connect
 from tests.test_editar_comida import ARROZ, FRANGO, registrar
 from tests.test_editar_comida import db as com_cardapio  # noqa: F401  (A em 3 dias, B em 4)
@@ -137,3 +138,31 @@ def test_recusas(aluno, com_cardapio, make_user):  # noqa: F811
     outro = make_user("outro@x.com")
     outro.put("/api/perfil", json=BASE)
     assert organizar(outro, (0, "Café")).status_code == 404
+    # Com um cardápio dele, o mesmo pedido mexe só no dele.
+    nova(outro, (ARROZ, 1), nome="Dele")
+    assert organizar(outro, (0, "Mudado")).status_code == 200
+    assert nomes(ativo(com_cardapio, 2)[1]) == ["Mudado"]
+    assert ativo(com_cardapio, 1)[0]["versao"] == 7
+
+
+def test_renomear_o_que_ja_foi_registrado_hoje_avisa(aluno, db):
+    nova(aluno, (ARROZ, 100), nome="Almoço")
+    registrar(aluno, (ARROZ, 100), nome="almoço")
+    avisos = organizar(aluno, (0, "Almoço cedo")).json()["avisos"]
+    assert avisos[0].startswith("Você já registrou Almoço hoje.")
+    assert not any(
+        "registrou" in a for a in organizar(aluno, (0, "Almoço cedo"), versao_base=2).json()["avisos"]
+    )
+
+
+def test_coach_melhora_aos_poucos_o_que_comecou_a_mao(aluno, db):
+    nova(aluno, (ARROZ, 100), nome="Café")
+
+    def proposta(gramas):
+        itens = [{"alimento_id": ARROZ, "gramas": gramas}]
+        modelos = [{"nome": "A", "refeicoes": [{"nome": "Café", "itens": itens}]}]
+        return f.validar_cardapio(db, 1, CardapioIn(modelos=modelos, semana=["A"] * 7), 1)
+
+    assert any("dia A" in a for a in proposta(200)["avisos"])  # ainda longe, mas mais perto
+    with pytest.raises(f.ErroFerramenta, match="dia A"):
+        proposta(50)

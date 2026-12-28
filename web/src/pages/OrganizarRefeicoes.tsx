@@ -34,7 +34,8 @@ export default function OrganizarRefeicoes({
   const focar = (de: number, botao: string) =>
     requestAnimationFrame(() => {
       const linha = raiz.current?.querySelector(`[data-de="${de}"]`);
-      (linha?.querySelector<HTMLElement>(`[data-acao="${botao}"]:not(:disabled)`) ?? linha?.querySelector("input"))?.focus();
+      // Chegou à ponta: o botão ao lado, e não o campo, que abriria o teclado.
+      (linha?.querySelector<HTMLElement>(`[data-acao="${botao}"]:not(:disabled)`) ?? linha?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
     });
   function mover(i: number, d: -1 | 1) {
     setLinhas((ls) => {
@@ -46,7 +47,10 @@ export default function OrganizarRefeicoes({
   }
   function tirar(i: number) {
     setLinhas((ls) => ls.filter((_, j) => j !== i));
-    focar((linhas[i + 1] ?? linhas[i - 1]).de, "tirar");
+    const vizinha = (linhas[i + 1] ?? linhas[i - 1]).de;
+    // Sobrou uma só: ela não tem botão ativo.
+    if (linhas.length > 2) focar(vizinha, "tirar");
+    else raiz.current?.querySelector("h3")?.focus();
   }
 
   async function salvar() {

@@ -86,7 +86,7 @@ export default function Cardapio() {
         >
           MONTAR COM O COACH
         </button>
-        <CriarCardapio aoSalvar={gravado} />
+        <CriarCardapio aoSalvar={gravado} recarregar={carregar} />
         <SemanaAjustada />
       </section>
     );
@@ -178,7 +178,7 @@ export default function Cardapio() {
             <dl className="cardapio__refeicoes">
               {(doDia?.refeicoes ?? []).map((r, i) => (
                 <Refeicao
-                  key={`${modelo.nome}-${i}`}
+                  key={`${modelo.nome}-${i}-${r.nome}`}
                   r={r}
                   aoEditar={
                     cardapio.edicao &&

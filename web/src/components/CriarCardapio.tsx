@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, mensagemDeErro, type CardapioSalvo } from "../api";
 import { decimal, rotuloDoDia } from "../formato";
 import NovaRefeicao from "../pages/NovaRefeicao";
@@ -6,7 +6,15 @@ import NovaRefeicao from "../pages/NovaRefeicao";
 type Dia = Awaited<ReturnType<typeof api.diasRegistrados>>[number];
 
 /** Montar o cardápio sem o coach: do que já comeu num dia, ou em branco. */
-export default function CriarCardapio({ aoSalvar }: { aoSalvar: (r: CardapioSalvo) => void }) {
+export default function CriarCardapio({
+  aoSalvar,
+  recarregar,
+}: {
+  aoSalvar: (r: CardapioSalvo) => void;
+  /** O cardápio pode já existir (outro aparelho, ou a resposta se perdeu): a tela passa a mostrá-lo. */
+  recarregar: () => void;
+}) {
+  const emBranco = useRef<HTMLButtonElement>(null);
   const [modo, setModo] = useState<"em-branco" | "do-dia" | null>(null);
   const [dias, setDias] = useState<Dia[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -29,10 +37,23 @@ export default function CriarCardapio({ aoSalvar }: { aoSalvar: (r: CardapioSalv
     } catch (e) {
       setErro(mensagemDeErro(e));
       setSalvando(false);
+      recarregar();
     }
   }
 
-  if (modo === "em-branco") return <NovaRefeicao cardapio={null} dia={0} aoSalvar={aoSalvar} aoFechar={() => setModo(null)} />;
+  if (modo === "em-branco")
+    return (
+      <NovaRefeicao
+        cardapio={null}
+        dia={0}
+        aoSalvar={aoSalvar}
+        aoFechar={() => {
+          setModo(null);
+          recarregar();
+          requestAnimationFrame(() => emBranco.current?.focus());
+        }}
+      />
+    );
   return (
     <>
       <p className="rotulo px">MONTAR EU MESMO</p>
@@ -40,7 +61,7 @@ export default function CriarCardapio({ aoSalvar }: { aoSalvar: (r: CardapioSalv
         <button type="button" className="botao-fantasma" aria-expanded={modo === "do-dia"} onClick={escolherDia}>
           Usar o que comi em um dia
         </button>
-        <button type="button" className="botao-fantasma" onClick={() => setModo("em-branco")}>
+        <button ref={emBranco} type="button" className="botao-fantasma" onClick={() => setModo("em-branco")}>
           Começar em branco
         </button>
       </div>

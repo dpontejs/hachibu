@@ -704,11 +704,28 @@ def rota_organizar(dados: RefeicoesIn, request: Request, user_id: UserId, db: Db
     posicoes = [r.de for r in dados.refeicoes]
     if max(posicoes) >= len(modelo["refeicoes"]) or len(set(posicoes)) < len(posicoes):
         raise HTTPException(404, "refeicao_inexistente")
+    antigas = [r["nome"] for r in modelo["refeicoes"]]
     ficam = [modelo["refeicoes"][r.de] | {"nome": r.nome} for r in dados.refeicoes]
     if ficam != modelo["refeicoes"]:
         modelo = _so_o_dia(novo, modelo, dados.so_no_dia)
         modelo["refeicoes"] = ficam
-    return _gravar_do_aluno(request, db, user_id, atual, novo, modelo["nome"], [])
+    salvo = _gravar_do_aluno(request, db, user_id, atual, novo, modelo["nome"], [])
+    # O Hoje casa a refeição feita com a planejada pelo nome (ver `planejado`): renomear desfaz o par.
+    feitas = {
+        normalizar(r["nome"])
+        for r in db.execute(
+            "SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, _hoje(request))
+        )
+    }
+    hoje_usa = novo["semana"][date.fromisoformat(_hoje(request)).weekday()] == modelo["nome"]
+    avisos = [
+        f"Você já registrou {antigo} hoje. Com o nome novo, {r.nome} aparece como não feita até amanhã."
+        for r in dados.refeicoes
+        if hoje_usa
+        and normalizar(antigo := antigas[r.de]) != normalizar(r.nome)
+        and normalizar(antigo) in feitas
+    ]
+    return salvo | {"avisos": avisos + salvo["avisos"]}
 
 
 class DiaIgualIn(BaseModel):
@@ -773,7 +790,9 @@ def rota_do_dia(dados: DoDiaIn, request: Request, user_id: UserId, db: Db) -> di
             (r["id"],),
         ).fetchall()
         if itens:
-            refeicoes.append({"nome": r["nome"].strip()[:30].strip(), "itens": [dict(i) for i in itens]})
+            refeicoes.append(
+                {"nome": r["nome"].strip()[:30].strip() or "Refeição", "itens": [dict(i) for i in itens]}
+            )
     if not refeicoes:
         raise HTTPException(404, "dia_sem_refeicoes")
     # O cardápio tem limites que o diário não tem: o que não coube é dito, não some em silêncio.

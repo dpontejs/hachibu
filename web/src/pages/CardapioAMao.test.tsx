@@ -91,6 +91,31 @@ describe("montar e organizar o cardápio à mão", () => {
     });
   });
 
+  it("já existia um cardápio: cancelar a criação mostra ele", async () => {
+    let existe = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        existe = true;
+        return json({ detail: "cardapio_mudou" }, 409);
+      }
+      if (String(url).startsWith("/api/alimentos?")) return json([ARROZ]);
+      return String(url) === "/api/cardapio" ? json({ cardapio: existe ? cardapio() : null }) : json({}, 404);
+    }));
+    render(<MemoryRouter><Cardapio /></MemoryRouter>);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole("button", { name: "Começar em branco" }));
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Começar em branco" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Começar em branco" }));
+    await user.type(screen.getByLabelText("Nome da refeição"), "Café");
+    await user.type(screen.getByRole("searchbox"), "arroz");
+    await user.click(await screen.findByRole("button", { name: /arroz cozido/i }));
+    await user.click(screen.getByRole("button", { name: "Salvar no cardápio" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/mudou em outro lugar/i);
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(await screen.findByRole("group", { name: "Dia da semana" })).toBeInTheDocument();
+  });
+
   it("acrescenta uma refeição só na segunda, com o total do dia", async () => {
     const { user, chamadas } = abrir(cardapio());
     await user.click(await screen.findByRole("button", { name: "+ refeição" }));
