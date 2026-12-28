@@ -71,37 +71,50 @@ export default function EditarDia({
   const [versaoBase] = useState(versao);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
-  // Busca aberta: para trocar o exercício desta posição, ou "novo".
-  const [buscando, setBuscando] = useState<number | "novo" | null>(null);
+  // Busca aberta: para trocar o exercício deste id, ou "novo".
+  const [buscando, setBuscando] = useState<string | null>(null);
+  const aberta = useRef<string | null>(null);
+  const [repetido, setRepetido] = useState<string | null>(null);
+  const buscar = (onde: string | null) => {
+    aberta.current = onde;
+    setBuscando(onde);
+    setRepetido(null);
+  };
   const raiz = useRef<HTMLElement>(null);
   const mudar = (i: number, m: Partial<Linha>) => setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, ...m } : l)));
 
-  /** Mexer nas linhas tira o foco do botão tocado: volta para o exercício, ou para o primeiro. */
+  /** Mexer nas linhas tira o foco do botão tocado: volta para o exercício. */
   const focar = (id: string, botao?: string) =>
     requestAnimationFrame(() => {
-      const linha = raiz.current?.querySelector(`[data-id="${CSS.escape(id)}"]`) ?? raiz.current?.querySelector("fieldset");
+      const linha = raiz.current?.querySelector(`[data-id="${CSS.escape(id)}"]`);
       const alvo = botao && linha?.querySelector<HTMLButtonElement>(`[data-acao="${botao}"]:not(:disabled)`);
       (alvo || linha?.querySelector<HTMLElement>("legend"))?.focus();
     });
-  function escolher(id: string, nome: string) {
-    const onde = buscando;
-    setBuscando(null);
-    if (linhas.some((l, i) => l.exercicio_id === id && i !== onde)) return setErro(`${nome} já está neste treino.`);
-    setErro(null);
-    setLinhas((ls) => (onde === "novo" ? [...ls, nova(id, nome)] : ls.map((l, i) => (i === onde ? { ...l, exercicio_id: id, nome } : l))));
+  function escolher(onde: string, id: string, nome: string) {
+    // Criar um exercício espera o servidor: se a busca foi fechada ou a lista mudou nesse meio-tempo, ele só fica
+    // em "meus exercícios", sem entrar no lugar de outro.
+    if (aberta.current !== onde) return;
+    if (id !== onde && linhas.some((l) => l.exercicio_id === id)) return setRepetido(`${nome} já está neste treino.`);
+    buscar(null);
+    setLinhas((ls) => (onde === "novo" ? [...ls, nova(id, nome)] : ls.map((l) => (l.exercicio_id === onde ? { ...l, exercicio_id: id, nome } : l))));
     focar(id);
   }
   function levar(i: number, d: -1 | 1) {
-    setBuscando(null);
+    buscar(null);
     setLinhas((ls) => mover(ls, i, d));
     focar(linhas[i].exercicio_id, d < 0 ? "subir" : "descer");
   }
   function tirar(i: number) {
-    setBuscando(null);
+    buscar(null);
     setErro(null);
     setLinhas((ls) => sem(ls, i));
-    focar(linhas[i + 1]?.exercicio_id ?? "");
+    focar((linhas[i + 1] ?? linhas[i - 1]).exercicio_id);
   }
+  const avisoRepetido = repetido && (
+    <p className="aviso" role="alert">
+      {repetido}
+    </p>
+  );
   const jaTem = linhas.map((l) => l.exercicio_id);
 
   async function salvar() {
@@ -150,8 +163,8 @@ export default function EditarDia({
               <button
                 type="button"
                 aria-label={`Trocar ${l.nome}`}
-                aria-expanded={buscando === i}
-                onClick={() => setBuscando((b) => (b === i ? null : i))}
+                aria-expanded={buscando === l.exercicio_id}
+                onClick={() => buscar(buscando === l.exercicio_id ? null : l.exercicio_id)}
               >
                 trocar
               </button>
@@ -161,8 +174,19 @@ export default function EditarDia({
                 </button>
               )}
             </div>
-            {buscando === i && (
-              <Buscar trocarDe={l.exercicio_id} naSessao={jaTem} onEscolher={escolher} onFechar={() => setBuscando(null)} />
+            {buscando === l.exercicio_id && (
+              <>
+                <Buscar
+                  trocarDe={l.exercicio_id}
+                  naSessao={jaTem}
+                  onEscolher={(id, nome) => escolher(l.exercicio_id, id, nome)}
+                  onFechar={() => {
+                    buscar(null);
+                    focar(l.exercicio_id);
+                  }}
+                />
+                {avisoRepetido}
+              </>
             )}
             <div className="editar-dia__campos">
               {CAMPOS.map(({ campo, rotulo }) => (
@@ -202,10 +226,19 @@ export default function EditarDia({
         );
       })}
       {buscando === "novo" ? (
-        <Buscar onEscolher={escolher} onFechar={() => setBuscando(null)} />
+        <>
+          <Buscar
+            onEscolher={(id, nome) => escolher("novo", id, nome)}
+            onFechar={() => {
+              buscar(null);
+              requestAnimationFrame(() => raiz.current?.querySelector<HTMLElement>(":scope > .sessao__link")?.focus());
+            }}
+          />
+          {avisoRepetido}
+        </>
       ) : (
         linhas.length < MAX_EXERCICIOS && (
-          <button type="button" className="sessao__link" onClick={() => setBuscando("novo")}>
+          <button type="button" className="sessao__link" onClick={() => buscar("novo")}>
             + exercício
           </button>
         )

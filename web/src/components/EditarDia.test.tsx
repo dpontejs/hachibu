@@ -9,7 +9,7 @@ const ex = (id: string, biset = false) => ({
   exercicio_id: id, nome: id.toUpperCase(), grupo: null, series: 3, reps_min: 8, reps_max: 12, descanso_s: 90, tecnica: null, biset,
 });
 
-function abrir(exercicios = [ex("a", true), ex("b"), ex("c")]) {
+function abrir(exercicios = [ex("a", true), ex("b"), ex("c")], espera: Promise<unknown> = Promise.resolve()) {
   const salvos: { exercicios: { exercicio_id: string; biset: boolean; series: number }[] }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -18,6 +18,7 @@ function abrir(exercicios = [ex("a", true), ex("b"), ex("c")]) {
       const corpo = init?.body ? JSON.parse(String(init.body)) : undefined;
       if (u.endsWith("/substitutos")) return json([{ id: "d", nome: "D", grupo: "peito", tipo: "movimento" }, { id: "b", nome: "B", grupo: "peito", tipo: "movimento" }]);
       if (u.startsWith("/api/exercicios?q=")) return json([{ id: "b", nome: "B", grupo: "peito", meu: false }, { id: "e", nome: "E", grupo: "peito", meu: false }]);
+      if (u === "/api/exercicios/meus") await espera;
       if (u === "/api/exercicios/meus") return json({ id: "meu_1", ...corpo }, 201);
       salvos.push(corpo);
       return json({});
@@ -55,7 +56,8 @@ describe("Editar os exercícios de um dia", () => {
     await buscar("B");
     expect(screen.getByRole("alert")).toHaveTextContent("B já está neste treino.");
     expect(ordem()).toEqual(["a", "b", "c"]);
-    await buscar("E");
+    // A busca segue aberta, com o aviso junto: é só escolher outro.
+    await user.click(screen.getByRole("button", { name: "E" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(await salvar()).toBe("a+ b c e");
     expect(salvos[0].exercicios[3].series).toBe(3);
@@ -70,6 +72,36 @@ describe("Editar os exercícios de um dia", () => {
     await user.click(screen.getByRole("button", { name: "Salvar exercício" }));
     await waitFor(() => expect(ordem()).toEqual(["a", "b", "c", "meu_1"]));
     expect(salvos).toEqual([]);
+  });
+
+  it.each([
+    ["mover", "Descer A", "b a c"],
+    ["tirar", "Tirar A", "b c"],
+    ["fechar a busca", "Trocar A", "a b c"],
+  ])("resposta lenta ao criar: %s no meio não deixa o novo entrar no lugar de outro", async (_, botao, depois) => {
+    let responder = (_?: unknown) => {};
+    const { user, ordem } = abrir([ex("a"), ex("b"), ex("c")], new Promise((ok) => (responder = ok)));
+    await user.click(screen.getByRole("button", { name: "Trocar A" }));
+    await user.type(screen.getByRole("searchbox"), "Nova");
+    await user.click(screen.getByRole("button", { name: /criar exercício/i }));
+    await user.selectOptions(screen.getByLabelText("Músculo principal"), "peito");
+    await user.click(screen.getByRole("button", { name: "Salvar exercício" }));
+    await user.click(screen.getByRole("button", { name: botao }));
+    responder();
+    await new Promise((ok) => setTimeout(ok, 30));
+    expect(ordem().join(" ")).toBe(depois);
+  });
+
+  it("cancelar a busca e tirar o último devolvem o foco para perto", async () => {
+    const { user } = abrir([ex("a"), ex("b"), ex("c")]);
+    await user.click(screen.getByRole("button", { name: "Trocar B" }));
+    await user.click(screen.getByRole("button", { name: "cancelar" }));
+    await waitFor(() => expect(screen.getByText("B", { selector: "legend" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "+ exercício" }));
+    await user.click(screen.getByRole("button", { name: "cancelar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "+ exercício" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Tirar C" }));
+    await waitFor(() => expect(screen.getByText("B", { selector: "legend" })).toHaveFocus());
   });
 
   it("tirar o fim do biset não emenda o par com o exercício seguinte, e o último não sai", async () => {

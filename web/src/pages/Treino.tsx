@@ -1069,6 +1069,13 @@ export default function Treino() {
   const aerobicoHoje = Boolean(hoje.corrida || hoje.pedal || hoje.cardio || hoje.atividade);
   const foraDoPlanoHoje = feitas.filter((f) => f.tipo === "atividade" && f.plano_dia == null && f.data === hojeIso);
 
+  /** A edição é um rascunho: pergunta antes de jogar fora. */
+  function sairDaEdicao(): boolean {
+    if (noPlano(editando) && !window.confirm("Sair da edição sem salvar?")) return false;
+    setEditando(null);
+    return true;
+  }
+
   return (
     <div className="treino">
       <header className="treino__topo">
@@ -1092,6 +1099,9 @@ export default function Treino() {
         </Link>
         <Link
           to={`/treino/${nomeModalidade}`}
+          onClick={(ev) => {
+            if (!sairDaEdicao()) ev.preventDefault();
+          }}
           className={`abas__aba px${naModalidade ? " abas__aba--on" : ""}`}
           aria-current={naModalidade ? "page" : undefined}
         >
@@ -1136,8 +1146,7 @@ export default function Treino() {
                 visto={visto}
                 aoTocar={(dia) => {
                   if (dia === visto) return;
-                  if (noPlano(editando) && !window.confirm("Sair da edição sem salvar?")) return;
-                  setEditando(null);
+                  if (!sairDaEdicao()) return;
                   // Tocar no de hoje é voltar a ele, não uma escolha: se a fila andar, a tela acompanha.
                   setTocado(dia === deHoje ? null : { dia, fila: filaAtual });
                 }}
