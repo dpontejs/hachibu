@@ -1,6 +1,6 @@
 """Fila da musculação: o próximo treino segue o último feito, não o dia da semana."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -20,7 +20,13 @@ def plano():
 
 
 def test_sem_historico_comeca_pelo_proximo_dia_de_musculacao_da_semana():
-    assert fila(plano(), [], TER, 1) == {"proximo": 1, "depois": 3, "feito_hoje": None, "alerta": None}
+    assert fila(plano(), [], TER, 1) == {
+        "proximo": 1,
+        "depois": 3,
+        "feito_hoje": None,
+        "feitas_na_volta": [],
+        "alerta": None,
+    }
     # Quarta é descanso no plano: o próximo da semana é quinta (Superior B).
     assert fila(plano(), [], QUA, 1)["proximo"] == 3
 
@@ -44,6 +50,25 @@ def test_treinou_hoje_mostra_o_feito_e_o_proximo_vira_amanha():
 def test_ultimo_dia_feito_que_saiu_do_plano_segue_pelo_seguinte_na_semana():
     # Treinou na quarta (dia 2) num plano antigo; no atual quarta é descanso: o próximo é quinta.
     assert fila(plano(), [(2, date(2026, 11, 25))], TER, 1)["proximo"] == 3
+
+
+def test_feitas_na_volta_marca_o_caminho_e_recomeca_na_volta_nova():
+    # Divisões em 0, 1, 3 e 4. Cada linha: o que foi feito, em ordem, e o que a trilha marca.
+    casos = [
+        ([0], [0]),
+        ([0, 1], [0, 1]),
+        ([0, 1, 3, 4], []),  # fechou a volta: começa limpa
+        ([0, 1, 3, 4, 0], [0]),
+        ([0, 3], [0, 3]),  # adiantou a 3
+        ([0, 3, 1], [0, 1, 3]),
+        ([0, 3, 1, 4], []),
+        ([0, 1, 3, 0], [0, 1, 3]),  # adiantou a primeira da volta seguinte: a 4 ainda falta
+        ([0, 1, 3, 0, 4], [0]),  # e ela já conta na volta nova
+        ([0, 3, 3], [3]),  # desistiu da 1: a volta recomeça dali
+    ]
+    for feitos, marcadas in casos:
+        historico = [(d, SEG - timedelta(days=20 - i)) for i, d in enumerate(feitos)]
+        assert fila(plano(), historico, TER, 1)["feitas_na_volta"] == marcadas, feitos
 
 
 def test_sem_musculacao_no_plano_nao_ha_fila():
