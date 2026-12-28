@@ -163,3 +163,17 @@ def test_rotulo_vira_alimento_e_refeicao_depois_da_confirmacao(c):
     valores = [meu[k] for k in ("porcao_g", "kcal", "proteina_g", "carbo_g", "gordura_g")]
     assert valores == [170, 102, 17, 8.5, 0]
     assert c.get("/api/hoje").json()["consumido"]["kcal"] == pytest.approx(102, abs=1)
+
+
+def test_praia_no_fim_de_semana_compensa_na_mesma_semana(c):
+    # A semana que vem, para o resultado não depender do dia em que o teste roda.
+    pedido = (
+        "Sábado e domingo da semana que vem vou à praia e vou comer mais, umas 600 kcal a mais em cada dia. "
+    )
+    corpo = falar(c, pedido + "Baixa nos outros dias para compensar.")
+    if corpo["pendente"] is None:
+        corpo = falar(c, "Isso mesmo, pode propor.", thread=corpo["thread_id"])
+    assert corpo["pendente"]["ferramenta"] == "propor_semana"
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    proxima = c.get("/api/semana").json()["proxima"]
+    assert [d["delta"] for d in proxima["dias"]] == [-240] * 5 + [600] * 2

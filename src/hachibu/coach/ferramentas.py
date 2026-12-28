@@ -10,10 +10,11 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from hachibu import alimentos, compras, gasto_real, memorias, peso
+from hachibu import alimentos, compras, gasto_real, memorias, peso, semana
 from hachibu import cardapio as _cardapio
 from hachibu import suplementos as suplementos_mod
 from hachibu.alimentos import AlimentoIn, buscar_alimentos
+from hachibu.cardapio import SemanaIn
 from hachibu.diario import (
     MACROS,
     AlimentoInexistente,
@@ -321,7 +322,25 @@ def esquecer_gosto(db, user_id: int, id_: int) -> dict:
 # ---------- cardápio ----------
 
 
-def ler_cardapio(db, user_id: int) -> dict:
+def planejar_semana(db, user_id: int, dados: SemanaIn, agora: datetime, fuso: str) -> dict:
+    """A semana com os dias altos e a compensação, sem gravar: é o que o card mostra."""
+    try:
+        segunda, deltas = semana.planejar(db, user_id, hoje(fuso, agora), dados.proxima, dados.por_dia())
+    except semana.SemanaInvalida as e:
+        raise ErroFerramenta(f"{e}.") from None
+    if deltas == semana.ler_deltas(db, user_id, segunda):
+        raise ErroFerramenta("nada muda nessa semana. Confira os dias com o aluno.")
+    return semana.resumir(db, user_id, segunda, deltas)
+
+
+def aplicar_semana(db, user_id: int, dados: SemanaIn, agora: datetime, fuso: str) -> dict:
+    # Calcula de novo: entre a proposta e a aprovação, o dia pode ter virado ou uma refeição entrado.
+    card = planejar_semana(db, user_id, dados, agora, fuso)
+    semana.gravar(db, user_id, date.fromisoformat(card["semana"]), [d["delta"] for d in card["dias"]])
+    return card
+
+
+def ler_cardapio(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
     atual = _cardapio.ativo(db, user_id)
     if atual is None:
         raise ErroFerramenta(
@@ -329,12 +348,16 @@ def ler_cardapio(db, user_id: int) -> dict:
             "importar_cardapio; senão, converse sobre refeições e preferências e use propor_cardapio."
         )
     meta, cardapio = atual
+    segunda = semana.segunda_da_semana(hoje(fuso, agora))
+    deltas = semana.ler_deltas(db, user_id, segunda)
     return {
         "versao": meta["versao"],
         # profissional: dieta trazida pelo aluno; mudança pedida por ele mantém a origem (sem a trava).
         "origem": meta["origem"],
         "cardapio": cardapio.model_dump(),
         "resumo": _cardapio.resumir(db, cardapio),
+        # Dias altos e compensação desta semana, por cima do cardápio (None = semana normal).
+        "semana_ajustada": semana.resumir(db, user_id, segunda, deltas) if any(deltas) else None,
     }
 
 
@@ -463,7 +486,7 @@ def avaliar_pratos(db, user_id: int, agora: datetime, pratos: list, fuso: str = 
 
 
 def ler_lista_compras(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
-    lista = compras.montar(db, user_id, compras.segunda_da_semana(hoje(fuso, agora)))
+    lista = compras.montar(db, user_id, semana.segunda_da_semana(hoje(fuso, agora)))
     if lista is None:
         raise ErroFerramenta("o aluno ainda não tem cardápio, então não há lista de compras.")
     return lista

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { api, mensagemDeErro, type Cardapio as CardapioSemana } from "../api";
 import { abrirCoachCom, EVENTO_CARDAPIO } from "../coach/abrir";
 import EscolhaOpcao from "../components/EscolhaOpcao";
+import SemanaAjustada from "../components/SemanaAjustada";
 import { decimal } from "../formato";
 import EditarRefeicao from "./EditarRefeicao";
 
@@ -77,6 +78,9 @@ export default function Cardapio() {
 
   const { dia: nomeDia, modelo: nomeModelo } = cardapio.semana[dia];
   const modelo = cardapio.modelos.find((m) => m.nome === nomeModelo);
+  // Semana com dias altos: no baixo, as porções menores; no alto, o cardápio não vale.
+  const ajuste = cardapio.ajustes?.[dia] ?? null;
+  const doDia = ajuste ? ajuste.modelo : modelo;
 
   return (
     <section className="cardapio" aria-label="Cardápio">
@@ -110,11 +114,22 @@ export default function Cardapio() {
             <h2 className="rotulo px" ref={painel} tabIndex={-1}>
               {CURTOS[dia]} · <span className="cardapio__modelo">DIA {modelo.nome.toUpperCase()}</span>
             </h2>
-            <span className="cardapio__totais">
-              <span className="vt">{decimal(modelo.kcal)}</span> <span className="mudo">kcal ·</span>{" "}
-              <span className="vt">{modelo.proteina_g}</span> <span className="mudo">g prot</span>
-            </span>
+            {doDia && (
+              <span className="cardapio__totais">
+                <span className="vt">{decimal(doDia.kcal)}</span> <span className="mudo">kcal ·</span>{" "}
+                <span className="vt">{doDia.proteina_g}</span> <span className="mudo">g prot</span>
+              </span>
+            )}
           </div>
+          {ajuste && (
+            <p className="cardapio__ajuste">
+              {ajuste.delta > 0
+                ? `Dia mais alto: +${decimal(ajuste.delta)} kcal. O cardápio não vale neste dia.`
+                : `−${decimal(-ajuste.delta)} kcal neste dia, para compensar: as porções já estão menores.${
+                    editando ? " Você está editando o cardápio normal; o desconto entra por cima." : ""
+                  }`}
+            </p>
+          )}
           {salvo && (
             <div role="status">
               <p>Cardápio atualizado.</p>
@@ -148,7 +163,7 @@ export default function Cardapio() {
           {/* Escondida, e não desmontada, durante a edição: a opção escolhida em cada refeição continua. */}
           <div hidden={editando !== null}>
             <dl className="cardapio__refeicoes">
-              {modelo.refeicoes.map((r, i) => (
+              {(doDia?.refeicoes ?? []).map((r, i) => (
                 <Refeicao
                   key={`${modelo.nome}-${i}`}
                   r={r}
@@ -166,6 +181,7 @@ export default function Cardapio() {
         </section>
       )}
 
+      <SemanaAjustada />
       <button
         type="button"
         className="botao-fantasma"

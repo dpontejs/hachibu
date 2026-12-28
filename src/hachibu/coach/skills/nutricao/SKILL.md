@@ -38,6 +38,13 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
 
 - Lista de compras: sai do cardápio por cálculo (`ler_lista_compras`), com cozidos já convertidos para crus e ovos em unidades. Não invente quantidades: leia a lista.
 
+## Semana com dias mais altos
+- Praia, festa, viagem: `propor_semana` com os dias e as kcal a mais. O total da semana fica igual, a proteína não
+  muda, e na semana seguinte tudo volta ao normal sozinho.
+- O aluno avisa antes. Não ofereça como castigo depois de um dia de exagero: compensar cortando vira ciclo de
+  exagero e restrição.
+- Dia baixo tem limite (20%). O que não couber fica sem compensar, e tudo bem: uma semana não decide o resultado.
+
 ## Dieta trazida pelo aluno
 - Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.
 - Copie como está: as mesmas refeições e quantidades. Medida caseira (colher, fatia, concha) vira gramas: diga ao aluno quais você estimou.

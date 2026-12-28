@@ -4,7 +4,9 @@ import {
   type ArgsAjusteMetas,
   type Metas,
   type PendenciaCoach,
+  type SemanaAjuste,
 } from "../api";
+import { DiasDaSemana } from "../components/SemanaAjustada";
 
 const LINHAS: {
   campo: keyof Omit<ArgsAjusteMetas, "justificativa">;
@@ -250,6 +252,7 @@ export default function Aprovacao({
   const avisos = Array.isArray(pendente.args.avisos)
     ? pendente.args.avisos.filter((a): a is string => typeof a === "string")
     : [];
+  const semanaAjustada = pendente.ferramenta === "propor_semana";
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
   const itensTreino = Array.isArray(pendente.args.itens)
     ? pendente.args.itens.filter((i): i is string => typeof i === "string")
@@ -278,7 +281,7 @@ export default function Aprovacao({
     let vivo = true;
     api
       .hoje()
-      .then((h) => vivo && setMetas(h.metas))
+      .then((h) => vivo && setMetas(h.ajuste?.metas_normais ?? h.metas))
       .catch(() => {
         /* sem a meta atual o card mostra só a proposta */
       });
@@ -313,6 +316,8 @@ export default function Aprovacao({
                   ? "ALTERAÇÃO NA DIETA DO PROFISSIONAL"
                   : cardapio
                     ? "PROPOSTA DE CARDÁPIO"
+                    : semanaAjustada
+                      ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
                     : treinoDoDia
                       ? "TREINO DE HOJE"
                       : "PEDIDO DO COACH"}
@@ -392,6 +397,8 @@ export default function Aprovacao({
         </>
       ) : plano && semana.length > 0 ? (
         <Semana dias={semana} />
+      ) : semanaAjustada && Array.isArray(args.dias) ? (
+        <DiasDaSemana semana={args as unknown as Pick<SemanaAjuste, "dias" | "sem_compensar">} />
       ) : treinoDoDia && itensTreino.length > 0 ? (
         <div className="aprovacao__semana">
           <section className="aprovacao__dia">
