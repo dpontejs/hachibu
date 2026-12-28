@@ -99,6 +99,17 @@ def buscar_alimentos(
     return proprios + de_todos[: limite - len(proprios)]
 
 
+def alimentos_por_id(db, ids: list[int]) -> dict[int, dict]:
+    """Os alimentos como a busca os devolve, inclusive os apagados que ainda são usados. Só para ids que já
+    foram conferidos (VISIVEL) quando entraram."""
+    linhas = db.execute(
+        "SELECT id, nome, categoria, kcal, proteina_g, carbo_g, gordura_g, porcao_g FROM foods "
+        f"WHERE id IN ({', '.join('?' for _ in ids)})",
+        ids,
+    )
+    return {r["id"]: dict(r) for r in linhas}
+
+
 router = APIRouter(prefix="/api")
 
 

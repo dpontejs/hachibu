@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, mensagemDeErro, type Cardapio as CardapioSemana } from "../api";
 import { abrirCoachCom, EVENTO_CARDAPIO } from "../coach/abrir";
 import EscolhaOpcao from "../components/EscolhaOpcao";
 import { decimal } from "../formato";
+import EditarRefeicao from "./EditarRefeicao";
 
 const CURTOS = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
 // 0 = segunda, como no backend.
@@ -15,6 +16,14 @@ export default function Cardapio() {
   const [cardapio, setCardapio] = useState<CardapioSemana | null | undefined>(undefined);
   const [erro, setErro] = useState<string | null>(null);
   const [dia, setDia] = useState(diaDeHoje);
+  // Refeição (posição no dia) e opção em edição.
+  const [editando, setEditando] = useState<{ refeicao: number; opcao: number } | null>(null);
+  const [salvo, setSalvo] = useState<string[] | null>(null);
+  const painel = useRef<HTMLHeadingElement>(null);
+  const fechar = () => {
+    setEditando(null);
+    painel.current?.focus();
+  };
 
   const carregar = useCallback(() => {
     api
@@ -84,7 +93,11 @@ export default function Cardapio() {
             className={`cardapio__dia px${i === dia ? " cardapio__dia--on" : ""}`}
             aria-pressed={i === dia}
             aria-label={cardapio.semana[i].dia}
-            onClick={() => setDia(i)}
+            onClick={() => {
+              setDia(i);
+              setEditando(null);
+              setSalvo(null);
+            }}
           >
             {curto}
           </button>
@@ -94,7 +107,7 @@ export default function Cardapio() {
       {modelo && (
         <section className="card cardapio__painel" aria-label={nomeDia}>
           <div className="linha cardapio__cabeca">
-            <h2 className="rotulo px">
+            <h2 className="rotulo px" ref={painel} tabIndex={-1}>
               {CURTOS[dia]} · <span className="cardapio__modelo">DIA {modelo.nome.toUpperCase()}</span>
             </h2>
             <span className="cardapio__totais">
@@ -102,11 +115,49 @@ export default function Cardapio() {
               <span className="vt">{modelo.proteina_g}</span> <span className="mudo">g prot</span>
             </span>
           </div>
-          <dl className="cardapio__refeicoes">
-            {modelo.refeicoes.map((r, i) => (
-              <Refeicao key={`${modelo.nome}-${i}`} r={r} />
-            ))}
-          </dl>
+          {salvo && (
+            <div role="status">
+              <p>Cardápio atualizado.</p>
+              {salvo.length > 0 && (
+                <ul className="treino__alerta">
+                  {salvo.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {editando ? (
+            <EditarRefeicao
+              cardapio={cardapio}
+              dia={dia}
+              {...editando}
+              aoFechar={fechar}
+              aoSalvar={(novo, avisos) => {
+                setCardapio(novo);
+                setSalvo(avisos);
+                fechar();
+                // As compras (aba montada ao lado) saem do cardápio.
+                window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+              }}
+            />
+          ) : (
+            <dl className="cardapio__refeicoes">
+              {modelo.refeicoes.map((r, i) => (
+                <Refeicao
+                  key={`${modelo.nome}-${i}`}
+                  r={r}
+                  aoEditar={
+                    cardapio.edicao &&
+                    ((opcao) => {
+                      setSalvo(null);
+                      setEditando({ refeicao: i, opcao });
+                    })
+                  }
+                />
+              ))}
+            </dl>
+          )}
         </section>
       )}
 
@@ -124,7 +175,7 @@ export default function Cardapio() {
 type RefeicaoResumo = CardapioSemana["modelos"][number]["refeicoes"][number];
 
 /** Uma refeição do dia; com opções na dieta, dá para ver cada uma. */
-function Refeicao({ r }: { r: RefeicaoResumo }) {
+function Refeicao({ r, aoEditar }: { r: RefeicaoResumo; aoEditar?: (opcao: number) => void }) {
   const [escolhida, setEscolhida] = useState(0);
   const opcoes = r.opcoes ?? [];
   // Depois de uma recarga com menos opções, a escolha volta para uma que existe.
@@ -143,6 +194,16 @@ function Refeicao({ r }: { r: RefeicaoResumo }) {
           ))}
         </ul>
         {r.obs && <p className="mudo cardapio__obs">{r.obs}</p>}
+        {aoEditar && (
+          <button
+            type="button"
+            className="treino__livre cardapio__editar"
+            aria-label={`Editar ${r.nome}`}
+            onClick={() => aoEditar(indice)}
+          >
+            editar
+          </button>
+        )}
       </dd>
     </div>
   );
