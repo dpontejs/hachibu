@@ -45,6 +45,7 @@ export default function EditorItens({
   maxItens,
   maxGramas,
   titulo = "PRATO",
+  idForm,
   children,
 }: {
   itens: ItemPrato[];
@@ -52,6 +53,8 @@ export default function EditorItens({
   maxItens: number;
   maxGramas: number;
   titulo?: string;
+  /** Id do <form> que salva: Enter num campo de gramas o envia. */
+  idForm?: string;
   children?: ReactNode;
 }) {
   const busca = useRef<HTMLInputElement>(null);
@@ -236,6 +239,7 @@ export default function EditorItens({
                   <label className="prato__gramas">
                     <input
                       type="number"
+                      form={idForm}
                       inputMode="numeric"
                       min={1}
                       max={maxGramas}

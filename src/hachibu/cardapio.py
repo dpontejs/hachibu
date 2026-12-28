@@ -467,7 +467,8 @@ def rota_editar_refeicao(dados: EdicaoRefeicaoIn, user_id: UserId, db: Db) -> di
         raise HTTPException(422, "alimento_inexistente") from None
     except VersaoMudou:
         raise HTTPException(409, "cardapio_mudou") from None
-    nomes = tuple(a["nome"] for a in alimentos_por_id(db, [i.alimento_id for i in dados.itens]).values())
+    editados = alimentos_por_id(db, [i.alimento_id for i in dados.itens]).values()
+    nomes = tuple(f"{a['nome']} contraria" for a in editados)
     return rota_cardapio(user_id, db) | {
         "modelo": modelo["nome"],
         "avisos": [e for e in erros if e.startswith(f"dia {modelo['nome']}:")]

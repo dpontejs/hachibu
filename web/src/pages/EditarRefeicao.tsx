@@ -27,7 +27,7 @@ export default function EditarRefeicao({
   // O cardápio de quando a edição abriu: se ele mudar no meio, o servidor recusa pela versão.
   const [cardapio] = useState(atual);
   const { modelo: nomeModelo, dia: nomeDia } = cardapio.semana[dia];
-  const [{ original, foraDaqui, meta, daDieta }] = useState(() => {
+  const [{ original, foraDaqui, meta, daDieta, escrito }] = useState(() => {
     const { modelos, alimentos, meta } = cardapio.edicao!;
     const r = modelos.find((m) => m.nome === nomeModelo)!.refeicoes[refeicao];
     const escolhida: { itens: ItemCardapio[]; declarado: unknown } = opcao === 0 ? r : r.alternativas[opcao - 1];
@@ -39,6 +39,7 @@ export default function EditarRefeicao({
       foraDaqui: { kcal: resumo.kcal - (desta?.kcal ?? 0), proteina_g: resumo.proteina_g - (desta?.proteina_g ?? 0) },
       meta,
       daDieta: escolhida.declarado !== null,
+      escrito: desta?.kcal === undefined ? null : { kcal: desta.kcal, proteina_g: desta.proteina_g ?? 0 },
     };
   });
   const [itens, setItens] = useState<ItemPrato[]>(original);
@@ -50,7 +51,8 @@ export default function EditarRefeicao({
   useEffect(() => titulo.current?.focus(), []);
 
   const nome = cardapio.modelos.find((m) => m.nome === nomeModelo)!.refeicoes[refeicao].nome;
-  const total = totalDe(itens);
+  // Sem mudança, valem os números de antes (os escritos na dieta, se houver); mudou, vale a conta.
+  const total = itens === original && escrito ? escrito : totalDe(itens);
   const prontos = paraEnvio(itens, MAX_GRAMAS);
 
   async function salvar() {

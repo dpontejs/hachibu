@@ -82,7 +82,7 @@ export default function Cardapio() {
     <section className="cardapio" aria-label="Cardápio">
       {titulo}
       {cardapio.origem === "profissional" && (
-        <p className="mudo cardapio__origem">Dieta do seu nutricionista, como foi prescrita.</p>
+        <p className="mudo cardapio__origem">Dieta do seu nutricionista.</p>
       )}
       {aviso}
       <div className="cardapio__dias" role="group" aria-label="Dia da semana">
@@ -132,7 +132,10 @@ export default function Cardapio() {
               cardapio={cardapio}
               dia={dia}
               {...editando}
-              aoFechar={fechar}
+              aoFechar={() => {
+                fechar();
+                carregar(); // se o servidor recusou por ter mudado em outro lugar, reabrir parte do atual
+              }}
               aoSalvar={(novo, avisos) => {
                 setCardapio(novo);
                 setSalvo(avisos);
@@ -141,7 +144,9 @@ export default function Cardapio() {
                 window.dispatchEvent(new Event(EVENTO_CARDAPIO));
               }}
             />
-          ) : (
+          ) : null}
+          {/* Escondida, e não desmontada, durante a edição: a opção escolhida em cada refeição continua. */}
+          <div hidden={editando !== null}>
             <dl className="cardapio__refeicoes">
               {modelo.refeicoes.map((r, i) => (
                 <Refeicao
@@ -157,7 +162,7 @@ export default function Cardapio() {
                 />
               ))}
             </dl>
-          )}
+          </div>
         </section>
       )}
 

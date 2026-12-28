@@ -3,6 +3,7 @@
 import pytest
 
 from hachibu.cardapio import CardapioIn, ativo, gravar
+from hachibu.coach import ferramentas as f
 from hachibu.db import connect
 from tests.test_metas import BASE
 
@@ -137,6 +138,39 @@ def test_editar_avisa_da_restricao(aluno, db):
     aluno.post("/api/memorias", json={"tipo": "restricao", "texto": "Não como frango"})
     avisos = editar(aluno, [(FRANGO, 150)]).json()["avisos"]
     assert any("contraria a restrição" in a for a in avisos)
+
+
+def test_aviso_de_restricao_e_so_dos_alimentos_da_refeicao_editada(aluno, db):
+    # O nome de um começa com o do outro: só o da refeição editada avisa.
+    rotulo = {"porcao_g": 100, "kcal": 60, "proteina_g": 3, "carbo_g": 5, "gordura_g": 3}
+    leite, coco = (
+        aluno.post("/api/alimentos/meus", json=rotulo | {"nome": n}).json()["id"]
+        for n in ("Leite", "Leite de coco")
+    )
+    editar(aluno, [(coco, 50)], refeicao=0)
+    aluno.post("/api/memorias", json={"tipo": "restricao", "texto": "Não tomo leite"})
+    avisos = [a for a in editar(aluno, [(leite, 80)], versao_base=2).json()["avisos"] if "contraria" in a]
+    assert len(avisos) == 1 and avisos[0].startswith("Leite contraria")
+
+
+def test_o_que_o_aluno_mudou_a_mao_nao_barra_outra_mudanca_do_coach(aluno, db):
+    metas = aluno.get("/api/hoje").json()["metas"]
+    db.execute("UPDATE cardapios SET ativo = 0")
+
+    def dia(nome, gramas):
+        # Arroz e frango numa proporção que fecha a meta com `gramas` = 1.
+        itens = [(ARROZ, 1000 * gramas), (FRANGO, round((metas["kcal"] - 1235.3) / 1.59) * gramas)]
+        itens = [{"alimento_id": i, "gramas": g} for i, g in itens]
+        return {"nome": nome, "refeicoes": [{"nome": "Almoço", "itens": itens}]}
+
+    semana = ["A", "B", "A", "B", "A", "B", "B"]
+    v = gravar(db, 1, CardapioIn(modelos=[dia("A", 0.5), dia("B", 1)], semana=semana), None)
+    # Só o B muda, e continua dentro da meta: passa, com o A como aviso.
+    card = f.validar_cardapio(db, 1, CardapioIn(modelos=[dia("A", 0.5), dia("B", 1.02)], semana=semana), v)
+    assert len(card["avisos"]) >= 1 and all("dia A" in a for a in card["avisos"])
+    # O que o coach piora continua barrado.
+    with pytest.raises(f.ErroFerramenta, match="dia B"):
+        f.validar_cardapio(db, 1, CardapioIn(modelos=[dia("A", 0.5), dia("B", 0.6)], semana=semana), v)
 
 
 def test_editar_recusas(aluno, db, make_user):

@@ -100,6 +100,40 @@ describe("editar o cardápio à mão", () => {
     });
   });
 
+  it("opção da dieta: abre com o número escrito, passa à conta ao mudar e continua nela depois de salvar", async () => {
+    const c = cardapio();
+    c.modelos[0].refeicoes[0] = {
+      ...almoco,
+      kcal: 350,
+      opcoes: [
+        { nome: "Opção 1", itens: ["Arroz cozido · 200 g"], kcal: 350, proteina_g: 4 },
+        { nome: "Opção 2", itens: ["Frango grelhado · 50 g"], kcal: 100, proteina_g: 15 },
+      ],
+    } as typeof almoco;
+    c.modelos[0].kcal = 550;
+    Object.assign(c.edicao.modelos[0].refeicoes[0], {
+      declarado: { kcal: 350 },
+      alternativas: [{ itens: [{ alimento_id: 2, gramas: 50 }], declarado: null }],
+    });
+    const chamadas = servidor((u, method) => {
+      if (u === "/api/cardapio" && method === "GET") return json({ cardapio: c });
+      if (u === "/api/cardapio/refeicao") return json({ cardapio: c, modelo: "A", avisos: [] });
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    abrir("/comida");
+    await user.click(await screen.findByRole("button", { name: "Editar Almoço" }));
+    expect(screen.getByText(/total do dia/i)).toHaveTextContent("550 kcal");
+    await user.type(screen.getByRole("spinbutton"), "{Backspace}1"); // 200 → 201 g
+    expect(screen.getByText(/total do dia/i)).toHaveTextContent("401 kcal");
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await user.click(screen.getByRole("radio", { name: "Opção 2" }));
+    await user.click(screen.getByRole("button", { name: "Editar Almoço" }));
+    await user.click(screen.getByRole("button", { name: /salvar no cardápio/i }));
+    await screen.findByText("Cardápio atualizado.");
+    expect(chamadas.find((x) => x.method === "PUT")!.body).toMatchObject({ opcao: 1 });
+    expect(screen.getByText("Frango grelhado · 50 g")).toBeInTheDocument();
+  });
+
   it("cardápio trocado com a edição aberta: não quebra e salva com a versão antiga, que o servidor recusa", async () => {
     let atual: unknown = cardapio(1);
     const chamadas = servidor((u, method) => {
@@ -119,6 +153,15 @@ describe("editar o cardápio à mão", () => {
     await user.click(screen.getByRole("button", { name: /salvar no cardápio/i }));
     expect(await screen.findByText(/o cardápio mudou em outro lugar/i)).toBeInTheDocument();
     expect(chamadas.find((c) => c.method === "PUT")!.body).toMatchObject({ versao_base: 1, refeicao: 1, so_no_dia: null });
+    // Mudou em outro aparelho, sem evento aqui: fechar traz o cardápio atual, e abrir de novo parte da versão certa.
+    atual = { ...novo, versao: 3 };
+    const leituras = () => chamadas.filter((c) => c.url === "/api/cardapio").length;
+    const lidas = leituras();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(leituras()).toBe(lidas + 1));
+    await user.click(await screen.findByRole("button", { name: "Editar Almoço" }));
+    await user.click(screen.getByRole("button", { name: /salvar no cardápio/i }));
+    await waitFor(() => expect(chamadas.filter((c) => c.method === "PUT").at(-1)!.body).toMatchObject({ versao_base: 3 }));
   });
 });
 
@@ -147,7 +190,11 @@ describe("corrigir uma refeição registrada", () => {
     expect(screen.getByLabelText("Nome da refeição")).toHaveValue("Almoço");
     await user.clear(gramas);
     await user.type(gramas, "150");
-    await user.click(screen.getByRole("button", { name: /salvar correção/i }));
+    // Ir conferir outra aba não perde a correção nem vira uma refeição nova.
+    await user.click(screen.getByRole("tab", { name: "COMPRAS" }));
+    await user.click(screen.getByRole("button", { name: /voltar à correção/i }));
+    expect(gramas).toHaveValue(150);
+    await user.type(gramas, "{Enter}"); // Enter nas gramas também salva
     await waitFor(() =>
       expect(chamadas.find((c) => c.method === "PUT")?.body).toEqual({ nome: "Almoço", itens: [{ alimento_id: 1, gramas: 150 }] }),
     );

@@ -385,13 +385,20 @@ def validar_cardapio(
             "`declarado` só vale para a dieta trazida pelo aluno (importar_cardapio). No cardápio que você "
             f"monta, as calorias vêm da TACO: tire o declarado de {', '.join(sorted(set(declarados)))}."
         )
-    if origem == "coach" and erros + contrarias:
-        raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(erros + contrarias))
+    # Como no plano de treino: barra só o que a mudança piora. O que o cardápio ativo já trazia (o aluno pode
+    # ter mudado um dia à mão) vira aviso.
+    ja_tinha: list[str] = []
+    if origem == "coach" and atual is not None:
+        antes = _cardapio.problemas(db, atual[1], metas.kcal, metas.proteina_g, restricoes, user_id)
+        ja_tinha = [e for e in erros + contrarias if e in antes[1] + antes[2]]
+    novos = [e for e in erros + contrarias if e not in ja_tinha]
+    if origem == "coach" and novos:
+        raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(novos))
     card = {
         "modelos": resumo,
         "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)},
         "origem": origem,
-        "avisos": [],
+        "avisos": ja_tinha,
         "meta_nova": None,
     }
     if origem == "profissional":

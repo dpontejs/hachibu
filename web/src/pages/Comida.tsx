@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError, mensagemDeErro } from "../api";
 import { abrirCoachPorFoto } from "../coach/abrir";
 import { horaEmBrasilia } from "../formato";
@@ -58,6 +58,12 @@ function Diario({ visivel, corrigir }: { visivel: boolean; corrigir: number | nu
     };
   }, [corrigir]);
 
+  const idForm = useId();
+  // Mexer no prato apaga o erro do salvamento anterior.
+  const mudarPrato = useCallback((mudar: (p: ItemPrato[]) => ItemPrato[]) => {
+    setErro(null);
+    setPrato(mudar);
+  }, []);
   const itens = paraEnvio(prato, MAX_GRAMAS);
   const podeSalvar = itens !== null && !salvando;
 
@@ -100,6 +106,7 @@ function Diario({ visivel, corrigir }: { visivel: boolean; corrigir: number | nu
               {corrigir === null ? "Montar refeição" : "Corrigir refeição"}
             </h1>
           </div>
+          {corrigir !== null && <Link to="/">cancelar</Link>}
           {corrigir === null && (
             <button type="button" className="botao-foto" onClick={() => abrirCoachPorFoto(navegar)}>
               <Icone nome="camera" tamanho={16} />
@@ -115,8 +122,8 @@ function Diario({ visivel, corrigir }: { visivel: boolean; corrigir: number | nu
       {carregando ? (
         avisoErro || <p className="mudo">Carregando…</p>
       ) : (
-        <EditorItens itens={prato} aoMudar={setPrato} maxItens={MAX_ITENS} maxGramas={MAX_GRAMAS}>
-          <form className="prato__salvar" onSubmit={salvar}>
+        <EditorItens itens={prato} aoMudar={mudarPrato} maxItens={MAX_ITENS} maxGramas={MAX_GRAMAS} idForm={idForm}>
+          <form id={idForm} className="prato__salvar" onSubmit={salvar}>
             <label className="campo">
               <span className="campo__rotulo">Nome da refeição</span>
               <input type="text" maxLength={120} value={nome} onChange={(e) => setNome(e.target.value)} />
@@ -152,13 +159,17 @@ export default function Comida() {
   const abas = useRef<(HTMLButtonElement | null)[]>([]);
   const pedida = busca.get("aba");
   const pedidaCorrigir = Number(busca.get("refeicao"));
-  const corrigir = pedida === "diario" && pedidaCorrigir > 0 ? pedidaCorrigir : null;
+  const corrigir = pedidaCorrigir > 0 ? pedidaCorrigir : null;
   const aba: Painel = PAINEIS.find((p) => p === pedida) ?? "cardapio";
   // Um painel só monta na primeira visita (as Compras não buscam nada para quem só olha o Cardápio).
   const [visitadas, setVisitadas] = useState(() => new Set<string>([aba]));
   if (!visitadas.has(aba)) setVisitadas(new Set(visitadas).add(aba));
+  // Com uma correção aberta, o id dela fica na URL: ir a outra aba não a perde.
   const escolher = (id: Painel) =>
-    setBusca(id === "cardapio" ? {} : { aba: id }, { replace: true });
+    setBusca(
+      { ...(id !== "cardapio" && { aba: id }), ...(corrigir !== null && { refeicao: String(corrigir) }) },
+      { replace: true },
+    );
 
   function teclado(ev: KeyboardEvent<HTMLDivElement>) {
     const atual = Math.max(0, ABAS.findIndex((a) => a.id === aba));
@@ -180,7 +191,7 @@ export default function Comida() {
         <div className="rotulo px">COMIDA</div>
         {aba !== "diario" && (
           <button type="button" className="botao-foto" onClick={() => escolher("diario")}>
-            <span className="px">+ REGISTRAR</span>
+            <span className="px">{corrigir === null ? "+ REGISTRAR" : "VOLTAR À CORREÇÃO"}</span>
           </button>
         )}
       </div>
