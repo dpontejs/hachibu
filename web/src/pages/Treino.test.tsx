@@ -1161,6 +1161,87 @@ describe("Treino", () => {
       expect(JSON.parse(String(chamadas.find((c) => c.init?.method === "POST")!.init!.body))).toEqual({ plano_dia: 0 });
     });
 
+    const abrirCom = (estado: { fila: object; aberta?: object | null; plano?: object }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
+      servidor((u) => {
+        if (u === "/api/plano") return json(estado.plano ?? comFila(estado.fila));
+        if (u === "/api/sessoes/aberta") return estado.aberta ? json(estado.aberta) : json({ detail: "x" }, 404);
+        if (u.startsWith("/api/sessoes?")) return json([]);
+      });
+      renderTreino("/treino/musculacao");
+      return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    };
+    const chip = (nome: RegExp | string) =>
+      within(screen.getByRole("list", { name: "Sequência dos treinos" })).getByRole("button", { name: nome });
+
+    it("a fila andou (registro de um treino passado): a escolha antiga não vira troca", async () => {
+      const estado = { fila: { proximo: 2, depois: 0, feito_hoje: null, alerta: null } as object };
+      const user = abrirCom(estado);
+      await screen.findByRole("list", { name: "Sequência dos treinos" });
+      for (const nome of [/^Corpo inteiro B/, /^Corpo inteiro A/]) {
+        estado.fila = { proximo: 2, depois: 0, feito_hoje: null, alerta: null };
+        await user.click(chip(nome));
+        estado.fila = { proximo: 0, depois: 2, feito_hoje: null, alerta: null };
+        window.dispatchEvent(new Event(EVENTO_PLANO));
+        expect(await screen.findByRole("button", { name: "Corpo inteiro A hoje", pressed: true })).toBeInTheDocument();
+        expect(screen.queryByText(/no lugar do/i)).not.toBeInTheDocument();
+        estado.fila = { proximo: 2, depois: 0, feito_hoje: null, alerta: null };
+        window.dispatchEvent(new Event(EVENTO_PLANO));
+        await screen.findByRole("button", { name: "Corpo inteiro B hoje" });
+      }
+    });
+
+    it.each([
+      ["treino livre", { ...SESSAO_COACH, nome: "Treino livre", plano_dia: null }, /continuar treino/i],
+      ["sessão de outro dia", { ...SESSAO_COACH, data: "2026-12-01" }, /finalizar esse/i],
+    ])("com %s em aberto, tocar em outro é só para olhar", async (_, aberta, botao) => {
+      const user = abrirCom({ fila: { proximo: 2, depois: 0, feito_hoje: null, alerta: null }, aberta });
+      await screen.findByRole("button", { name: botao });
+      await user.click(chip(/^Corpo inteiro A/));
+      expect(screen.queryByText(/no lugar do/i)).not.toBeInTheDocument();
+      expect(chip("Corpo inteiro B hoje")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: botao })).toBeInTheDocument();
+    });
+
+    it("segundo treino do dia em aberto não aparece como feito", async () => {
+      const aberta = { ...SESSAO_COACH, exercicios: [{ ...SESSAO_COACH.exercicios[0], feitas: [{ ordem: 0, carga_kg: 20, reps: 10 }] }] };
+      abrirCom({ fila: { proximo: 0, depois: 2, feito_hoje: 2, feitas_na_volta: [2], alerta: null }, aberta });
+      expect(await screen.findByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
+      expect(chip("Corpo inteiro A hoje")).toBeInTheDocument();
+      expect(chip("Corpo inteiro B a seguir")).toBeInTheDocument();
+      expect(screen.queryByText("✓ FEITO")).not.toBeInTheDocument();
+    });
+
+    it("edição em aberto: a fila andar não a fecha, e sair pede confirmação", async () => {
+      const estado = { fila: { proximo: 2, depois: 0, feito_hoje: null, alerta: null } as object };
+      const user = abrirCom(estado);
+      await user.click(await screen.findByRole("button", { name: "Editar Corpo inteiro B" }));
+      estado.fila = { proximo: 0, depois: 2, feito_hoje: null, alerta: null };
+      window.dispatchEvent(new Event(EVENTO_PLANO));
+      await screen.findByRole("button", { name: "Corpo inteiro A hoje" });
+      expect(screen.getByRole("form", { name: "Editar Corpo inteiro B" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /iniciar treino/i })).not.toBeInTheDocument();
+      const confirmar = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+      await user.click(chip(/^Corpo inteiro A/));
+      expect(screen.getByRole("form", { name: "Editar Corpo inteiro B" })).toBeInTheDocument();
+      await user.click(chip(/^Corpo inteiro A/));
+      expect(screen.queryByRole("form", { name: "Editar Corpo inteiro B" })).not.toBeInTheDocument();
+      expect(confirmar).toHaveBeenCalledTimes(2);
+    });
+
+    it("nomes repetidos ganham número, e a sessão de um dia que saiu do plano continua acessível", async () => {
+      const plano = comFila({ proximo: 2, depois: 4, feito_hoje: null, alerta: null });
+      plano.dias = plano.dias.map((d) =>
+        d.dia === 0 ? DESCANSO(0) : d.dia === 4 ? { ...d, nome: "Corpo inteiro B", exercicios: [EXERCICIO] } : d,
+      ) as typeof plano.dias;
+      const aberta = { ...SESSAO_COACH, exercicios: [{ ...SESSAO_COACH.exercicios[0], feitas: [{ ordem: 0, carga_kg: 20, reps: 10 }] }] };
+      const user = abrirCom({ fila: {}, plano, aberta });
+      await screen.findByRole("button", { name: /continuar treino/i });
+      await user.click(chip(/^Corpo inteiro B \(2\)/));
+      expect(chip(/^Corpo inteiro B \(1\)/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /continuar treino/i })).toBeInTheDocument();
+    });
+
     it("a trilha segue a ordem do plano e marca o feito nesta volta, o de hoje e o que vem", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: quinta });
       const plano = comFila({ proximo: 2, depois: 4, feito_hoje: null, feitas_na_volta: [0], alerta: null });
