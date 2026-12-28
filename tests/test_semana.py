@@ -244,8 +244,6 @@ def test_coach_propoe_e_so_grava_com_a_aprovacao(app, aluno):
 
 
 def test_aprovar_noutra_semana_nao_grava_o_que_o_aluno_nao_viu(settings, aluno, app, monkeypatch):
-    from hachibu.coach import rotas
-
     domingo = datetime(2027, 1, 3, 15, 0, tzinfo=UTC)
 
     class Relogio(datetime):
@@ -265,7 +263,6 @@ def test_aprovar_noutra_semana_nao_grava_o_que_o_aluno_nao_viu(settings, aluno, 
     db = connect(settings.db_path)
     assert db.execute("SELECT COUNT(*) FROM semanas_ajustadas").fetchone()[0] == 0
     db.close()
-    assert rotas  # a rota usa o relógio do agente
 
 
 def test_coach_ve_o_ajuste_e_a_meta_proposta_parte_da_normal(settings, quarta):
