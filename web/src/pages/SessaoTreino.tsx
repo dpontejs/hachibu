@@ -346,18 +346,32 @@ function Exercicio({
     if (nova > 0 && tipo !== "drop") setValores((atual) => ({ ...atual, [nova]: { ...valor(nova - 1), editada: false } }));
     onLinhas({ extras: linhas.extras + 1, tipos: { ...linhas.tipos, [nova]: tipo } });
   };
-  // Some quando já há série feita (a carga de hoje está decidida) ou quando já foi usada.
-  const deHoje = tipos.map((_, i) => i).filter((i) => !cargaPropria(tipos[i]));
+  // Some quando já há série de trabalho feita (a carga de hoje está decidida) ou quando já foi usada. O que o aluno
+  // digitou fica como está.
+  const semCarga = tipos
+    .map((_, i) => i)
+    .filter((i) => !cargaPropria(tipos[i]) && !feitaEm(i) && !valores[i]?.editada);
   const sugerida =
-    e.sugestao && !e.feitas.length && deHoje.some((i) => lerCarga(valor(i).carga) !== e.sugestao!.carga_kg) ? e.sugestao : null;
+    e.sugestao &&
+    !e.feitas.some((f) => !cargaPropria(f.tipo ?? "normal")) &&
+    semCarga.some((i) => lerCarga(valor(i).carga) !== e.sugestao!.carga_kg)
+      ? e.sugestao
+      : null;
+  const secao = useRef<HTMLElement>(null);
   /** Subiu a carga: as reps voltam para a base da faixa. */
-  const usarSugestao = ({ carga_kg, motivo }: NonNullable<ExercicioSessao["sugestao"]>) =>
+  const usarSugestao = ({ carga_kg, motivo }: NonNullable<ExercicioSessao["sugestao"]>) => {
     setValores((atual) => {
       const novo = { ...atual };
-      for (const i of deHoje)
-        novo[i] = { ...valor(i), carga: textoCarga(carga_kg), ...(motivo === "subir" && { reps: String(e.reps_min) }) };
+      for (const i of semCarga) {
+        const v = valor(i);
+        const naBase = motivo === "subir" && !continua(tipos[i]) && !v.repsEditadas;
+        novo[i] = { ...v, carga: textoCarga(carga_kg), ...(naBase && { reps: String(e.reps_min) }) };
+      }
       return novo;
     });
+    // O botão some: o foco vai para o título, sem abrir o teclado.
+    secao.current?.querySelector("h2")?.focus();
+  };
   const mudarTipo = (ordem: number, tipo: TipoSerie) => {
     setTipoAberto(null);
     // Também na série já feita: se ela for desmarcada, a linha guarda o tipo.
@@ -383,9 +397,9 @@ function Exercicio({
   };
 
   return (
-    <section className="sessao__exercicio" aria-label={e.nome}>
+    <section ref={secao} className="sessao__exercicio" aria-label={e.nome}>
       <header>
-        <h2>{e.nome}</h2>
+        <h2 tabIndex={-1}>{e.nome}</h2>
         {!somenteLeitura && (
           <button
             type="button"
