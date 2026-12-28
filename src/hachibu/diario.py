@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
-from hachibu.alimentos import VISIVEL
+from hachibu.alimentos import VISIVEL, alimentos_por_id
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.perfil import ler_metas
@@ -123,32 +123,38 @@ def gravar_refeicao(
     fonte: str,
     substitui: int | None = None,
 ) -> int:
-    """Grava a refeição. Com `substitui`, apaga a antiga (do usuário, do mesmo dia) na mesma transação:
-    corrigir nunca deixa as duas, nem nenhuma."""
+    """Grava a refeição. Com `substitui`, troca o conteúdo da que existe (do usuário, do mesmo dia) na mesma
+    transação: corrigir nunca deixa as duas, nem nenhuma. O id e a hora ficam, e com eles o vínculo com a dose
+    do suplemento."""
     db.execute("BEGIN")
     try:
-        if substitui is not None and (
-            db.execute(
-                "DELETE FROM meals WHERE id = ? AND user_id = ? AND data = ?", (substitui, user_id, dia)
-            ).rowcount
-            == 0
-        ):
-            raise RefeicaoInexistente(substitui)
-        cur = db.execute(
-            "INSERT INTO meals (user_id, data, criado_em, nome, kcal, proteina_g, carbo_g, gordura_g, fonte) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (user_id, dia, criado_em, nome, *(totais[m] for m in MACROS), fonte),
-        )
+        valores = (nome, *(totais[m] for m in MACROS), fonte)
+        if substitui is None:
+            meal_id = db.execute(
+                "INSERT INTO meals (nome, kcal, proteina_g, carbo_g, gordura_g, fonte, user_id, data, "
+                "criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (*valores, user_id, dia, criado_em),
+            ).lastrowid
+        else:
+            trocada = db.execute(
+                "UPDATE meals SET nome = ?, kcal = ?, proteina_g = ?, carbo_g = ?, gordura_g = ?, fonte = ? "
+                "WHERE id = ? AND user_id = ? AND data = ?",
+                (*valores, substitui, user_id, dia),
+            )
+            if trocada.rowcount == 0:
+                raise RefeicaoInexistente(substitui)
+            db.execute("DELETE FROM meal_items WHERE meal_id = ?", (substitui,))
+            meal_id = substitui
         db.executemany(
             "INSERT INTO meal_items (meal_id, food_id, nome, gramas, kcal, proteina_g, carbo_g, gordura_g) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [(cur.lastrowid, i["food_id"], i["nome"], i["gramas"], *(i[m] for m in MACROS)) for i in itens],
+            [(meal_id, i["food_id"], i["nome"], i["gramas"], *(i[m] for m in MACROS)) for i in itens],
         )
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
         raise
-    return cur.lastrowid
+    return meal_id
 
 
 def gravar_agua(db, user_id: int, dia: str, criado_em: str, ml: int) -> int:
@@ -159,8 +165,8 @@ def gravar_agua(db, user_id: int, dia: str, criado_em: str, ml: int) -> int:
     return cur.lastrowid
 
 
-@router.post("/refeicoes", status_code=201)
-def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db: Db) -> dict:
+def _conteudo(db, user_id: int, dados: RefeicaoIn) -> tuple[list[dict], dict, str]:
+    """Itens, totais e fonte do que veio da tela."""
     if isinstance(dados, RefeicaoTacoIn):
         try:
             itens = itens_da_taco(db, user_id, [(i.alimento_id, i.gramas) for i in dados.itens])
@@ -172,9 +178,47 @@ def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db:
         itens = []
         totais = {m: getattr(dados, m) for m in MACROS}
         fonte = "manual"
-    meal_id = gravar_refeicao(
-        db, user_id, _hoje(request), _agora(request).isoformat(), dados.nome, itens, totais, fonte
-    )
+    return itens, totais, fonte
+
+
+@router.post("/refeicoes", status_code=201)
+def registrar_refeicao(dados: RefeicaoIn, user_id: UserId, request: Request, db: Db) -> dict:
+    conteudo = _conteudo(db, user_id, dados)
+    return {
+        "id": gravar_refeicao(db, user_id, _hoje(request), _agora(request).isoformat(), dados.nome, *conteudo)
+    }
+
+
+def _refeicao(db, user_id: int, meal_id: int):
+    row = db.execute("SELECT * FROM meals WHERE id = ? AND user_id = ?", (meal_id, user_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "refeicao_inexistente")
+    return row
+
+
+@router.get("/refeicoes/{meal_id}")
+def ler_refeicao(meal_id: int, user_id: UserId, db: Db) -> dict:
+    """A refeição para corrigir. Os alimentos vêm com os valores de hoje, os que valem ao salvar de novo."""
+    row = _refeicao(db, user_id, meal_id)
+    itens = db.execute(
+        "SELECT food_id, gramas FROM meal_items WHERE meal_id = ? AND food_id IS NOT NULL ORDER BY id",
+        (meal_id,),
+    ).fetchall()
+    alimentos = alimentos_por_id(db, [i["food_id"] for i in itens])
+    return {
+        "nome": row["nome"],
+        "itens": [{"alimento": alimentos[i["food_id"]], "gramas": i["gramas"]} for i in itens],
+    }
+
+
+@router.put("/refeicoes/{meal_id}")
+def corrigir_refeicao(meal_id: int, dados: RefeicaoIn, user_id: UserId, db: Db) -> dict:
+    row = _refeicao(db, user_id, meal_id)
+    conteudo = _conteudo(db, user_id, dados)
+    try:
+        gravar_refeicao(db, user_id, row["data"], row["criado_em"], dados.nome, *conteudo, substitui=meal_id)
+    except RefeicaoInexistente:  # apagada no meio
+        raise HTTPException(404, "refeicao_inexistente") from None
     return {"id": meal_id}
 
 
@@ -276,6 +320,9 @@ def resumo_do_dia(db, user_id: int, dia: str) -> dict | None:
                 "id": r["id"],
                 "nome": r["nome"],
                 "kcal": round(r["kcal"], 1),
+                "proteina_g": round(r["proteina_g"], 1),
+                "carbo_g": round(r["carbo_g"], 1),
+                "gordura_g": round(r["gordura_g"], 1),
                 "criado_em": r["criado_em"],
                 "itens": itens_por_refeicao.get(r["id"], []),
             }

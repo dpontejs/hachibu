@@ -4,18 +4,21 @@ O coach propõe e o aluno aprova (ver coach.ferramentas). Aqui ficam a forma, a 
 TACO, as checagens contra a meta e as restrições, e as versões gravadas.
 """
 
+import copy
 import re
 from collections import Counter
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from hachibu.alimentos import VISIVEL, normalizar
+from hachibu import memorias
+from hachibu.alimentos import VISIVEL, alimentos_por_id, normalizar
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
+from hachibu.perfil import ler_metas
 
 DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 # Cada dia-modelo fica a até ±10% da meta de kcal e com pelo menos 90% da proteína.
@@ -386,7 +389,90 @@ def rota_cardapio(user_id: UserId, db: Db) -> dict:
             **meta,
             "modelos": resumir(db, cardapio),
             "semana": [{"dia": DIAS[i], "modelo": nome} for i, nome in enumerate(cardapio.semana)],
+            "edicao": _edicao(db, user_id, cardapio),
         }
+    }
+
+
+def _edicao(db, user_id: int, cardapio: CardapioIn) -> dict:
+    """O que a tela precisa para editar: os itens com id e gramas, os alimentos por 100 g e a meta do dia."""
+    metas = ler_metas(db, user_id)
+    return {
+        "modelos": cardapio.model_dump()["modelos"],
+        "alimentos": alimentos_por_id(db, list(_alimentos(db, cardapio))),
+        "meta": {"kcal": round(metas.kcal), "proteina_g": round(metas.proteina_g)} if metas else None,
+    }
+
+
+class EdicaoRefeicaoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    versao_base: int
+    modelo: str
+    refeicao: int = Field(ge=0)
+    opcao: int = Field(default=0, ge=0)  # 0 = a padrão; as outras, na ordem da dieta
+    so_no_dia: int | None = Field(default=None, ge=0, le=6)  # vazio = todos os dias que usam o modelo
+    itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+
+
+def _separar_dia(dados: dict, modelo: dict, dia: int) -> dict:
+    """Cópia do dia-modelo só para `dia`, com um nome que ainda não existe."""
+    usados = {normalizar(m["nome"]) for m in dados["modelos"]}
+    base = f"{modelo['nome'][:20]} {DIAS[dia][:3]}"
+    nome = next(n for i in range(1, 9) if normalizar(n := base if i == 1 else f"{base} {i}") not in usados)
+    copia = copy.deepcopy(modelo) | {"nome": nome}
+    dados["modelos"].append(copia)
+    dados["semana"][dia] = nome
+    return copia
+
+
+@router.put("/cardapio/refeicao")
+def rota_editar_refeicao(dados: EdicaoRefeicaoIn, user_id: UserId, db: Db) -> dict:
+    """O aluno muda à mão os itens de uma refeição. A meta e as restrições só avisam: a trava é para o
+    coach."""
+    atual = ativo(db, user_id)
+    if atual is None:
+        raise HTTPException(404, "cardapio_inexistente")
+    meta, cardapio = atual
+    if meta["versao"] != dados.versao_base:
+        raise HTTPException(409, "cardapio_mudou")
+    novo = cardapio.model_dump()
+    modelo = next((m for m in novo["modelos"] if m["nome"] == dados.modelo), None)
+    if (
+        modelo is None
+        or dados.refeicao >= len(modelo["refeicoes"])
+        or dados.opcao > len(modelo["refeicoes"][dados.refeicao]["alternativas"])
+    ):
+        raise HTTPException(404, "refeicao_inexistente")
+    if dados.so_no_dia is not None and novo["semana"][dados.so_no_dia] != dados.modelo:
+        raise HTTPException(422, "dia_de_outro_modelo")
+
+    def opcao_de(m: dict) -> dict:
+        r = m["refeicoes"][dados.refeicao]
+        return r["alternativas"][dados.opcao - 1] if dados.opcao else r
+
+    itens = [i.model_dump() for i in dados.itens]
+    if itens != opcao_de(modelo)["itens"]:
+        if dados.so_no_dia is not None and novo["semana"].count(dados.modelo) > 1:
+            modelo = _separar_dia(novo, modelo, dados.so_no_dia)
+        # Os números escritos na dieta eram dos itens antigos: daqui em diante vale a conta.
+        opcao_de(modelo).update(itens=itens, declarado=None)
+        cardapio = CardapioIn.model_validate(novo)
+    metas = ler_metas(db, user_id)
+    restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
+    try:
+        _, erros, contrarias = problemas(db, cardapio, metas.kcal, metas.proteina_g, restricoes, user_id)
+        if cardapio is not atual[1]:
+            gravar(db, user_id, cardapio, dados.versao_base, meta["origem"])
+    except AlimentosInexistentes:
+        raise HTTPException(422, "alimento_inexistente") from None
+    except VersaoMudou:
+        raise HTTPException(409, "cardapio_mudou") from None
+    editados = alimentos_por_id(db, [i.alimento_id for i in dados.itens]).values()
+    nomes = tuple(f"{a['nome']} contraria" for a in editados)
+    return rota_cardapio(user_id, db) | {
+        "modelo": modelo["nome"],
+        "avisos": [e for e in erros if e.startswith(f"dia {modelo['nome']}:")]
+        + [c for c in contrarias if c.startswith(nomes)],
     }
 
 

@@ -92,6 +92,9 @@ export interface RefeicaoResumo {
   id: number;
   nome: string;
   kcal: number;
+  proteina_g: number;
+  carbo_g: number;
+  gordura_g: number;
   criado_em: string;
   /** Itens da TACO; refeição manual vem com lista vazia. */
   itens?: ItemRefeicao[];
@@ -479,6 +482,23 @@ export interface Cardapio {
   origem?: "coach" | "profissional";
   modelos: DiaModeloResumo[];
   semana: { dia: string; modelo: string }[];
+  /** O cardápio com ids e gramas, para editar na tela. */
+  edicao?: {
+    modelos: { nome: string; refeicoes: (OpcaoEditavel & { alternativas: OpcaoEditavel[] })[] }[];
+    alimentos: Record<number, Alimento>;
+    meta: { kcal: number; proteina_g: number } | null;
+  };
+}
+
+/** `declarado`: kcal e macros escritos na dieta do profissional, no lugar da conta. */
+export interface OpcaoEditavel {
+  itens: ItemCardapio[];
+  declarado: unknown;
+}
+
+export interface ItemCardapio {
+  alimento_id: number;
+  gramas: number;
 }
 
 export interface RefeicaoPlanejada {
@@ -819,6 +839,10 @@ export const api = {
     request<AlimentoProprio & { avisos: string[] }>("PUT", `/alimentos/meus/${id}`, a),
   apagarAlimento: (id: number) => request<unknown>("DELETE", `/alimentos/meus/${id}`),
   addRefeicaoTaco: (r: RefeicaoTacoIn) => request<unknown>("POST", "/refeicoes", r),
+  /** A refeição registrada, para corrigir (alimentos por 100 g). */
+  refeicao: (id: number) =>
+    request<{ nome: string; itens: { alimento: Alimento; gramas: number }[] }>("GET", `/refeicoes/${id}`),
+  corrigirRefeicao: (id: number, r: RefeicaoIn | RefeicaoTacoIn) => request<unknown>("PUT", `/refeicoes/${id}`, r),
   apagarRefeicao: (id: number) => request<unknown>("DELETE", `/refeicoes/${id}`),
   diagnostico: () => request<Diagnostico>("GET", "/diagnostico"),
   /**
@@ -960,6 +984,14 @@ export const api = {
   gastoReal: () => request<GastoReal>("GET", "/gasto-real"),
   progressoTreino: () => request<ProgressoTreino>("GET", "/progresso/treino"),
   cardapio: () => request<{ cardapio: Cardapio | null }>("GET", "/cardapio"),
+  editarRefeicaoDoCardapio: (corpo: {
+    versao_base: number;
+    modelo: string;
+    refeicao: number;
+    opcao: number;
+    so_no_dia: number | null;
+    itens: ItemCardapio[];
+  }) => request<{ cardapio: Cardapio; modelo: string; avisos: string[] }>("PUT", "/cardapio/refeicao", corpo),
   pushChave: () => request<{ chave: string }>("GET", "/push/chave"),
   pushInscrever: (inscricao: PushSubscriptionJSON) => request<void>("POST", "/push/inscricao", inscricao),
   agendarDescanso: (dados: { segundos: number; corpo: string; sessao_id: number }) =>
@@ -1014,6 +1046,9 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
     if (e.detail === "alimento_repetido") return "Você já tem um produto com esse nome. Corrija o que existe ou mude o nome.";
     if (e.detail === "limite_de_alimentos") return "Sua lista de produtos está cheia. Apague algum que não usa mais.";
+    if (e.detail === "cardapio_mudou") return "O cardápio mudou em outro lugar. Feche a edição e abra de novo.";
+    if (e.detail === "refeicao_inexistente") return "Essa refeição não existe mais.";
+    if (e.detail === "alimento_inexistente") return "Um dos alimentos não existe mais. Tire e busque de novo.";
     if (e.detail === "plano_mudou") return "O plano mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";
