@@ -22,9 +22,9 @@ def _seguinte(dias: list[int], depois_de: int) -> int:
 def _rodar(dias: list[int], feitos: list[int], esperado: int | None = None) -> tuple[int | None, list[int]]:
     """A próxima divisão e as já feitas nesta volta (com as adiantadas).
 
-    Roda o histórico (mais antigo primeiro) pela fila, a partir de `esperado` (None: o primeiro feito). A divisão
-    que ficou para trás espera até que a volta inteira passe sem ela ou que uma adiantada se repita; aí sai da
-    fila."""
+    Roda o histórico (mais antigo primeiro) pela fila, a partir de `esperado` (None: o primeiro feito). A
+    divisão que ficou para trás espera até que a volta inteira passe sem ela ou que uma adiantada se repita;
+    aí sai da fila."""
     adiantados: set[int] = set()
     volta: set[int] = set()
 
