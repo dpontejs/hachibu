@@ -67,6 +67,15 @@ class TrocaIn(BaseModel):
     exercicio_id: str = Field(max_length=60)
 
 
+class TirarSerieIn(BaseModel):
+    """`planejadas` e `feitas` são o que o aluno via ao pedir: se já não é isso, o pedido é repetido."""
+
+    model_config = ConfigDict(extra="forbid")
+    ordem: int = Field(ge=0, le=30)
+    planejadas: int
+    feitas: list[int] = Field(max_length=40)
+
+
 def _agora() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -483,6 +492,67 @@ def desmarcar_serie(id_: int, ordem_exercicio: int, ordem: int, user_id: UserId,
         "DELETE FROM series WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem = ?",
         (id_, ordem_exercicio, ordem),
     )
+    return montar(db, user_id, sessao)
+
+
+@router.post("/sessoes/{id_}/exercicios/{ordem}/tirar-serie")
+def tirar_serie(id_: int, ordem: int, dados: TirarSerieIn, user_id: UserId, db: Db) -> dict:
+    """Tira uma linha do exercício só neste treino, com o ✓ dela se houver; as de baixo sobem. As linhas a
+    mais ainda sem ✓ só existem na tela: nelas, aqui só sobem as de baixo."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        sessao = _sessao(db, user_id, id_, escrita=True)
+        e = db.execute(
+            "SELECT * FROM sessao_exercicios WHERE sessao_id = ? AND ordem = ?", (id_, ordem)
+        ).fetchone()
+        if e is None:
+            raise HTTPException(404, "exercicio_inexistente_na_sessao")
+        feitas = [
+            r["ordem"]
+            for r in db.execute(
+                "SELECT ordem FROM series WHERE sessao_id = ? AND ordem_exercicio = ? ORDER BY ordem",
+                (id_, ordem),
+            )
+        ]
+        # A resposta de antes se perdeu e o aluno tocou de novo: tirar outra seria tirar duas.
+        if (e["series_planejadas"], feitas) == (dados.planejadas, sorted(dados.feitas)):
+            da_tecnica = e["tecnica"] in (
+                "drop_set",
+                "rest_pause",
+            )  # tem uma linha própria, depois das outras
+            if dados.ordem < e["series_planejadas"] > 1:
+                db.execute(
+                    "UPDATE sessao_exercicios SET series_planejadas = series_planejadas - 1 "
+                    "WHERE sessao_id = ? AND ordem = ?",
+                    (id_, ordem),
+                )
+            elif da_tecnica and dados.ordem <= e["series_planejadas"]:
+                db.execute(
+                    "UPDATE sessao_exercicios SET tecnica = NULL WHERE sessao_id = ? AND ordem = ?",
+                    (id_, ordem),
+                )
+            alvo = (id_, ordem, dados.ordem)
+            db.execute("DELETE FROM series WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem = ?", alvo)
+            # Em dois passos (negativo e de volta), como em _dividir: somar direto colidiria com a chave.
+            db.execute(
+                "UPDATE series SET ordem = -ordem WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem > ?",
+                alvo,
+            )
+            db.execute(
+                "UPDATE series SET ordem = -ordem - 1 "
+                "WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem < 0",
+                (id_, ordem),
+            )
+            # Subiu para o começo: a queda não tem mais o que continuar, e conta como a série que foi.
+            db.execute(
+                "UPDATE series SET tipo = 'normal' WHERE sessao_id = ? AND ordem_exercicio = ? AND ordem = 0 "
+                "AND tipo IN ('drop', 'rest_pause')",
+                (id_, ordem),
+            )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
     return montar(db, user_id, sessao)
 
 

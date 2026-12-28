@@ -292,3 +292,71 @@ def test_mudar_o_descanso_recusa_fora_da_faixa_inexistente_finalizada_e_de_outro
     assert make_user("outro@x.com").patch(url, json={"descanso_s": 60}).status_code == 404
     com_plano.post(f"/api/sessoes/{s['id']}/finalizar")
     assert com_plano.patch(url, json={"descanso_s": 60}).status_code == 409
+
+
+# ---------- tirar uma série ----------
+
+
+def _linhas(e):
+    return e["series_planejadas"], e["tecnica"], [(f["ordem"], f["reps"]) for f in e["feitas"]]
+
+
+@pytest.fixture
+def com_series(com_plano):
+    """Sessão com o primeiro exercício (3 séries): marcadas a 0 (10 reps), a 1 (11) e uma a mais, a 3 (13)."""
+    s = com_plano.post("/api/sessoes", json={}).json()
+    url = f"/api/sessoes/{s['id']}"
+    corpo = {"exercicio_id": "supino_reto", "series": 3, "tecnica": "drop_set"}
+    com_plano.post(f"{url}/exercicios", json=corpo)
+    for ordem in (0, 1, 3):
+        com_plano.put(f"{url}/series", json={"ordem_exercicio": 0, "ordem": ordem, "reps": 10 + ordem})
+
+    def tirar(ordem, planejadas, feitas):
+        r = com_plano.post(
+            f"{url}/exercicios/0/tirar-serie",
+            json={"ordem": ordem, "planejadas": planejadas, "feitas": feitas},
+        )
+        assert r.status_code == 200, r.text
+        return _linhas(r.json()["exercicios"][0])
+
+    tirar.url = url
+    return tirar
+
+
+def test_tirar_serie_do_plano_sobe_as_de_baixo(com_series):
+    assert com_series(2, 3, [0, 1, 3]) == (2, "drop_set", [(0, 10), (1, 11), (2, 13)])
+    assert com_series(0, 2, [0, 1, 2]) == (1, "drop_set", [(0, 11), (1, 13)])
+    # A única do plano fica; sai a queda, que não teria o que continuar.
+    assert com_series(0, 1, [0, 1]) == (1, None, [(0, 13)])
+
+
+def test_tirar_a_linha_da_tecnica_ou_uma_a_mais(com_series):
+    assert com_series(3, 3, [0, 1, 3]) == (3, None, [(0, 10), (1, 11)])
+    assert com_series(5, 3, [0, 1]) == (3, None, [(0, 10), (1, 11)])  # sem ✓: só existia na tela
+
+
+def test_tirar_repetido_nao_tira_duas(com_series):
+    depois = com_series(0, 3, [0, 1, 3])
+    assert depois == (2, "drop_set", [(0, 11), (2, 13)])
+    assert com_series(0, 3, [0, 1, 3]) == depois
+
+
+def test_tirar_serie_so_da_propria_sessao_aberta(com_plano, com_series, make_user):
+    corpo = {"ordem": 0, "planejadas": 3, "feitas": [0, 1, 3]}
+    outro = make_user("outro@x.com")
+    assert outro.post(f"{com_series.url}/exercicios/0/tirar-serie", json=corpo).status_code == 404
+    assert com_plano.post(f"{com_series.url}/exercicios/9/tirar-serie", json=corpo).status_code == 404
+    com_plano.post(f"{com_series.url}/finalizar")
+    assert com_plano.post(f"{com_series.url}/exercicios/0/tirar-serie", json=corpo).status_code == 409
+
+
+def test_a_queda_que_fica_sozinha_vira_serie(com_plano):
+    s = com_plano.post("/api/sessoes", json={}).json()
+    url = f"/api/sessoes/{s['id']}"
+    corpo = {"exercicio_id": "supino_reto", "series": 1, "tecnica": "drop_set"}
+    com_plano.post(f"{url}/exercicios", json=corpo)
+    for ordem, tipo in ((0, "normal"), (1, "drop")):
+        serie = {"ordem_exercicio": 0, "ordem": ordem, "reps": 10, "carga_kg": 30, "tipo": tipo}
+        com_plano.put(f"{url}/series", json=serie)
+    com_plano.post(f"{url}/exercicios/0/tirar-serie", json={"ordem": 0, "planejadas": 1, "feitas": [0, 1]})
+    assert com_plano.post(f"{url}/finalizar").json()["series"] == 1

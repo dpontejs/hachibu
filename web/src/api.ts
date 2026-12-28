@@ -981,6 +981,13 @@ export const api = {
     request<SessaoTreino>("POST", `/sessoes/${id}/exercicios`, { exercicio_id: exercicioId }),
   trocarExercicio: (id: number, ordem: number, exercicioId: string) =>
     request<SessaoTreino>("PUT", `/sessoes/${id}/exercicios/${ordem}`, { exercicio_id: exercicioId }),
+  /** Tira uma linha do exercício só nesta sessão; as de baixo sobem. */
+  tirarSerie: (id: number, e: ExercicioSessao, ordem: number) =>
+    request<SessaoTreino>("POST", `/sessoes/${id}/exercicios/${e.ordem}/tirar-serie`, {
+      ordem,
+      planejadas: e.series_planejadas,
+      feitas: e.feitas.map((f) => f.ordem),
+    }),
   /** Descanso do exercício só nesta sessão (o plano não muda). */
   mudarDescanso: (id: number, ordem: number, descanso_s: number) =>
     request<SessaoTreino>("PATCH", `/sessoes/${id}/exercicios/${ordem}`, { descanso_s }),

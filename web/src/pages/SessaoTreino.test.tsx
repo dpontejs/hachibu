@@ -165,6 +165,102 @@ describe("SessaoTreino", () => {
     expect(within(ex).getByRole("heading")).toHaveFocus();
   });
 
+  /** Sessão viva: tirar uma do plano baixa `series_planejadas`; as acrescentadas, o servidor nem conhece. */
+  function servidorQueTira(ex: object) {
+    let atual = { ...SUPINO, ...ex };
+    const chamadas = servidor((u, method, body) => {
+      if (u === "/api/sessoes/7/exercicios/0/tirar-serie") {
+        const { ordem } = body as { ordem: number };
+        const feitas = atual.feitas.filter((f) => f.ordem !== ordem).map((f) => ({ ...f, ordem: f.ordem - (f.ordem > ordem ? 1 : 0) }));
+        atual = { ...atual, feitas, series_planejadas: atual.series_planejadas - (ordem < atual.series_planejadas ? 1 : 0) };
+      }
+      if (u === "/api/sessoes/7" || method === "POST") return json({ ...SESSAO, exercicios: [atual] });
+    });
+    return chamadas;
+  }
+  const cargasDe = (ex: HTMLElement) =>
+    within(ex).getAllByRole("textbox", { name: /carga/i }).map((i) => (i as HTMLInputElement).value);
+  const tirarLinha = async (user: ReturnType<typeof userEvent.setup>, ex: HTMLElement, n: number) => {
+    await user.click(within(ex).getByRole("button", { name: new RegExp(`tipo da linha ${n}:`, "i") }));
+    await user.click(within(ex).getByRole("button", { name: /tirar esta série/i }));
+  };
+
+  it("tira a série acrescentada sem querer, e depois uma do plano, sem perder o que foi digitado nas outras", async () => {
+    const chamadas = servidorQueTira({});
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /\+ série/i }));
+    const terceira = within(ex).getByRole("textbox", { name: "Carga da série 3 (kg)" });
+    await user.clear(terceira);
+    await user.type(terceira, "35");
+    await tirarLinha(user, ex, 4);
+    await waitFor(() => expect(cargasDe(ex)).toEqual(["30", "30", "35"]));
+    await tirarLinha(user, ex, 1);
+    await waitFor(() => expect(cargasDe(ex)).toEqual(["30", "35"]));
+    expect(within(ex).getByRole("heading")).toHaveFocus();
+    expect(chamadas.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+      { ordem: 3, planejadas: 3, feitas: [] },
+      { ordem: 0, planejadas: 3, feitas: [] },
+    ]);
+  });
+
+  it("tirar uma série com ✓ pergunta antes, e o tipo trocado da de baixo sobe junto", async () => {
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const chamadas = servidorQueTira({ feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /tipo da linha 3:/i }));
+    await user.click(within(ex).getByRole("button", { name: /aquecimento/i }));
+    await tirarLinha(user, ex, 1);
+    expect(chamadas.some((c) => c.method === "POST")).toBe(false);
+    await user.click(within(ex).getByRole("button", { name: /tirar esta série/i }));
+    expect(await within(ex).findByRole("button", { name: /tipo da linha 2: aquecimento/i })).toBeInTheDocument();
+    expect(cargasDe(ex)).toHaveLength(2);
+    expect(confirmar).toHaveBeenCalledTimes(2);
+  });
+
+  it("tirar a linha do drop mantém a série acrescentada", async () => {
+    let atual: object = { ...SUPINO, tecnica: "drop_set" };
+    servidor((u, method) => {
+      if (method === "POST") atual = { ...SUPINO, tecnica: null };
+      if (u.startsWith("/api/sessoes/7")) return json({ ...SESSAO, exercicios: [atual] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /\+ série/i }));
+    expect(cargasDe(ex)).toHaveLength(5);
+    await tirarLinha(user, ex, 4);
+    await waitFor(() => expect(cargasDe(ex)).toHaveLength(4));
+  });
+
+  it("série marcada em outro aparelho: não tira nada, avisa e guarda o que foi digitado", async () => {
+    const comOutra = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 10 }] };
+    servidor((u, method) => {
+      if (u.startsWith("/api/sessoes/7")) return json({ ...SESSAO, exercicios: [method === "POST" ? comOutra : SUPINO] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const terceira = within(ex).getByRole("textbox", { name: "Carga da série 3 (kg)" });
+    await user.clear(terceira);
+    await user.type(terceira, "45");
+    await tirarLinha(user, ex, 2);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/mudou em outro lugar/i);
+    expect(cargasDe(ex)).toEqual(["30", "30", "45"]);
+  });
+
+  it("a última linha do exercício não dá para tirar", async () => {
+    servidorQueTira({ series_planejadas: 1 });
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    await user.click(within(ex).getByRole("button", { name: /tipo da linha 1:/i }));
+    expect(within(ex).queryByText(/tirar esta série/i)).not.toBeInTheDocument();
+  });
+
   it("com série já feita, não sugere mais", async () => {
     const feita = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 8 }], sugestao: { carga_kg: 32.5, motivo: "subir" } };
     servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [feita] }) : undefined));

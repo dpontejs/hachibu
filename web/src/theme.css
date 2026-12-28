@@ -3386,15 +3386,17 @@ ul.treino__alerta {
 button.sessao__n {
   height: 48px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
   background: none;
-  text-decoration: underline dotted 1px;
-  text-underline-offset: 5px;
   cursor: pointer;
+}
+button.sessao__n[aria-expanded="true"] {
+  border-color: var(--acento);
 }
 button.sessao__n:disabled {
   cursor: default;
-  text-decoration: none;
+  border-color: transparent;
 }
 .sessao__n--aquecimento {
   color: var(--carb);
@@ -3433,6 +3435,9 @@ button.sessao__n:disabled {
 }
 .sessao__tipos .mudo {
   font-size: 13px;
+}
+.sessao__tirar {
+  color: var(--prot);
 }
 .sessao__biset {
   display: flex;

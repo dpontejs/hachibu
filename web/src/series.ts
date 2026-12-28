@@ -23,12 +23,24 @@ export const deTrabalho = (t: TipoSerie) => t === "normal" || t === "falha";
 /** Normal e falha se comparam entre si; aquecimento, queda e rest-pause, só com o mesmo tipo. */
 const classe = (t: TipoSerie) => (t === "falha" ? "normal" : t);
 
+/** As linhas que o plano pede: as séries e, no drop e no rest-pause, a que continua a última. */
+export const linhasDoPlano = (e: ExercicioSessao) =>
+  e.series_planejadas + (e.tecnica === "drop_set" || e.tecnica === "rest_pause" ? 1 : 0);
+
+/** Tirou a linha `ordem`: o que estava guardado por posição sobe junto. */
+export const semLinha = <T,>(porOrdem: Record<number, T>, ordem: number): Record<number, T> =>
+  Object.fromEntries(
+    Object.entries(porOrdem)
+      .map(([i, v]) => [Number(i), v] as const)
+      .filter(([i]) => i !== ordem)
+      .map(([i, v]) => [i > ordem ? i - 1 : i, v]),
+  );
+
 /** O tipo de cada linha: o da série feita, senão o que o aluno escolheu, senão o que a técnica do plano pede. */
 export function tiposDe(e: ExercicioSessao, l: Linhas = SEM_MUDANCA): TipoSerie[] {
   const daTecnica: TipoSerie | null =
     e.tecnica === "drop_set" ? "drop" : e.tecnica === "rest_pause" ? "rest_pause" : null;
-  const planejadas = e.series_planejadas + (daTecnica ? 1 : 0);
-  const n = Math.max(planejadas + l.extras, ...e.feitas.map((f) => f.ordem + 1));
+  const n = Math.max(linhasDoPlano(e) + l.extras, ...e.feitas.map((f) => f.ordem + 1));
   return Array.from({ length: n }, (_, i) => {
     const doPlano =
       daTecnica && i === e.series_planejadas ? daTecnica
