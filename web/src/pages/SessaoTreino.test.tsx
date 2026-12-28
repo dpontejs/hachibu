@@ -121,11 +121,12 @@ describe("SessaoTreino", () => {
   });
 
   it("diz quantas repetições deixar na reserva, quando há ciclo", async () => {
-    const comReserva = [{ ...SUPINO, rir: 1 }, { ...SUPINO, ordem: 1, exercicio_id: "x", nome: "Extensora", rir: 0 }];
+    const comReserva = [{ ...SUPINO, rir: 1 }, { ...SUPINO, ordem: 1, exercicio_id: "x", nome: "Extensora", rir: 0 }, { ...SUPINO, ordem: 2, exercicio_id: "y", nome: "Rosca", rir: 1, tecnica: "falha" }];
     servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: comReserva }) : undefined));
     renderSessao();
     expect(await screen.findByRole("region", { name: "Supino reto com barra" })).toHaveTextContent("8–12 reps, pare com 1 na reserva");
     expect(screen.getByRole("region", { name: "Extensora" })).toHaveTextContent("vá até a última que sair limpa");
+    expect(screen.getByRole("region", { name: "Rosca" })).toHaveTextContent("nas outras séries, pare com 1 na reserva");
   });
 
   it("+ série acrescenta uma linha", async () => {

@@ -818,14 +818,16 @@ def validar_ciclo(db, user_id: int, semana: int) -> dict:
         raise ErroFerramenta(f"o ciclo já está na semana {semana}.")
     bloco = f"bloco {(semana - 1) // 4 + 1}, {ciclo_mod.BLOCOS[(semana - 1) // 4]}"
     if ciclo_mod.leve(semana):
-        efeito = "Semana leve: cerca de 40% menos séries, com 3 repetições na reserva e sem técnicas."
+        efeito = (
+            "Semana leve: de um terço a metade das séries a menos, 3 repetições na reserva e sem técnicas."
+        )
     else:
-        efeito = "As séries sobem a cada bloco, e as semanas 4, 8 e 12 são leves (cerca de 40% menos séries)."
+        efeito = "As séries sobem a cada bloco, se couberem no seu tempo, e as semanas 4, 8 e 12 são leves."
     return {
         "mudancas": [
             f"{agora} → semana {semana} ({bloco})"
             if agora
-            else f"Ciclo de 12 semanas, a partir da {semana} ({bloco})",
+            else f"Ciclo de 12 semanas, a partir da semana {semana} ({bloco})",
             efeito,
             "Cada semana é uma volta completa do rodízio. O plano não muda.",
         ]

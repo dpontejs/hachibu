@@ -383,7 +383,7 @@ function Exercicio({
       </header>
       <div className="sessao__alvo">
         <p className="mudo sessao__meta">
-          Alvo {e.reps_min}–{e.reps_max} reps{e.rir != null && `, ${textoReserva(e.rir)}`} ·{" "}
+          Alvo {e.reps_min}–{e.reps_max} reps{e.rir != null && `, ${textoReserva(e.rir, e.tecnica)}`} ·{" "}
           {e.ultima
             ? `última vez: ${e.ultima.data.slice(8, 10)}/${e.ultima.data.slice(5, 7)}${e.ultima.local ? ` · ${e.ultima.local}` : ""}`
             : "primeira vez com este exercício"}

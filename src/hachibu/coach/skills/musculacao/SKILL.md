@@ -31,7 +31,8 @@ description: treino de força, volume por grupo muscular, substituição de exer
 - Não ponha técnica sem dizer: conte na conversa qual, em que exercício e por quê.
 
 ## Ciclo de 12 semanas (periodização)
-- Três blocos de quatro semanas: as séries sobem a cada bloco, e a última semana de cada um é leve. O app ajusta
+- Três blocos de quatro semanas: as séries sobem a cada bloco (se couberem no tempo da
+  sessão e no limite por músculo), e a última semana de cada um é leve. O app ajusta
   séries, técnica e reserva na hora do treino, por cima do plano. Comece, mude de semana ou encerre com
   `propor_ciclo`; veja a situação em `ler_plano` (`ciclo`).
 - Uma semana é uma volta do rodízio, não sete dias: faltar atrasa o ciclo, não o estraga.

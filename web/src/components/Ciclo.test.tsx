@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -77,6 +77,7 @@ describe("Ciclo de treino", () => {
     await user.click(screen.getByRole("button", { name: "Começar ciclo" }));
     expect(await screen.findByRole("region", { name: "Ciclo de treino" })).toHaveTextContent("Semana 1 de 12");
     expect(chamadas).toEqual([{ url: "/api/ciclo", method: "PUT", body: { semana: 1 } }]);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Ciclo de treino" })).toHaveFocus());
   });
 
   it("antecipa e pula a semana leve, e encerra, sempre perguntando", async () => {

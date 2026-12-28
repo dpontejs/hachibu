@@ -580,7 +580,7 @@ function Exercicios({ d, reservas }: { d: DiaTreino; reservas?: (number | null)[
             {e.series} × {e.reps_min}–{e.reps_max}
             {!e.biset && ` · ${e.descanso_s} s`}
           </span>
-          {reservas?.[i] != null && <span className="treino__tecnica">{textoReserva(reservas[i])}</span>}
+          {reservas?.[i] != null && <span className="treino__tecnica">{textoReserva(reservas[i], e.tecnica)}</span>}
           {(e.tecnica || e.biset) && (
             <span className="treino__tecnica">
               {[e.tecnica && TECNICA[e.tecnica], e.biset && "biset com o próximo"].filter(Boolean).join(" · ")}
@@ -1049,7 +1049,10 @@ export default function Treino() {
   const daSemana =
     abertaHoje !== null && aberta && visto === abertaHoje
       ? aberta.exercicios.map((e) => ({ series: e.series_planejadas, tecnica: e.tecnica, rir: e.rir ?? null }))
-      : noCiclo?.dias[visto];
+      : // Já feito hoje: a semana pode ter virado com ele, e estas séries seriam as da próxima.
+        deHojeFeito && visto === deHoje
+        ? undefined
+        : noCiclo?.dias[visto];
   // Trocou hoje: a divisão da fila fica para o próximo treino (a fila se ajusta ao finalizar).
   const aSeguir = fila ? (deHojeFeito || trocado ? fila.proximo : fila.depois) : null;
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.

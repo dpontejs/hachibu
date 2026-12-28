@@ -252,3 +252,48 @@ def test_treino_do_dia_do_coach_leva_a_reserva_e_mantem_as_series_aprovadas(db, 
     f.aplicar_treino_do_dia(db, 1, dia, "Curto", exercicios, datetime.now(UTC), "America/Sao_Paulo")
     (e,) = aluno.get("/api/sessoes/aberta").json()["exercicios"]
     assert (e["series_planejadas"], e["rir"]) == (5, 3)
+
+
+def test_card_velho_nao_volta_o_ciclo(db, app, aluno):
+    app.state.modelo_coach = roteiro(
+        chamada("propor_ciclo", {"semana": 1, "justificativa": "x"}), "Mudou, quer de novo?"
+    )
+    r = aluno.post("/api/coach", data={"mensagem": "quero um ciclo"}).json()
+    aluno.put("/api/ciclo", json={"semana": 3})  # com o card aberto, pela tela
+    aluno.post(f"/api/coach/{r['thread_id']}/decisao", json={"aprovar": True})
+    assert aluno.get("/api/plano").json()["ciclo"]["semana"] == 3
+
+
+def test_trocar_isolado_por_composto_nao_leva_a_reserva_zero(db, aluno):
+    aluno.put("/api/ciclo", json={"semana": 7})
+    dia = aluno.get("/api/plano").json()["fila"]["proximo"]
+    s = aluno.post("/api/sessoes", json={"plano_dia": dia}).json()
+    zerado = next(e["ordem"] for e in s["exercicios"] if e["rir"] == 0)
+    url = f"/api/sessoes/{s['id']}/exercicios/{zerado}"
+
+    def reserva(exercicio_id):
+        return aluno.put(url, json={"exercicio_id": exercicio_id}).json()["exercicios"][zerado]["rir"]
+
+    assert [reserva("triceps_coice"), reserva("supino_fechado"), reserva("prancha")] == [0, 1, None]
+
+
+def test_sessao_aberta_antes_da_mudanca_nao_conta_na_semana_nova(db, aluno):
+    aluno.put("/api/ciclo", json={"semana": 3})
+    dia = aluno.get("/api/plano").json()["fila"]["proximo"]
+    s = aluno.post("/api/sessoes", json={"plano_dia": dia}).json()
+    aluno.put(f"/api/sessoes/{s['id']}/series", json={"ordem_exercicio": 0, "ordem": 0, "reps": 8})
+    aluno.put("/api/ciclo", json={"semana": 4})
+    aluno.post(f"/api/sessoes/{s['id']}/finalizar")
+    ciclo = aluno.get("/api/plano").json()["ciclo"]
+    assert (ciclo["semana"], ciclo["treinos_feitos"]) == (4, 0)
+
+
+def test_treino_registrado_depois_conta_pela_data_dele(db, aluno):
+    from hachibu.treino.sessoes import SessaoPassadaIn, registrar_passada
+
+    ontem = datetime.now(UTC).date() - timedelta(days=1)
+    db.execute("INSERT INTO ciclos VALUES (1, 1, ?)", (f"{ontem}T14:00:00+00:00",))
+    dia = aluno.get("/api/plano").json()["fila"]["proximo"]
+    for data, feitos in ((ontem - timedelta(days=1), 0), (ontem, 1)):
+        registrar_passada(db, 1, SessaoPassadaIn(plano_dia=dia, data=data), ontem + timedelta(days=1))
+        assert ler_ciclo(db, 1, plano_ativo(db, 1)[1])["treinos_feitos"] == feitos

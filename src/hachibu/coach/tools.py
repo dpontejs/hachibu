@@ -574,6 +574,8 @@ def criar_tools(
         if not decisao.get("aprovar"):
             motivo = decisao.get("motivo") or "sem motivo informado"
             return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        if decisao["visto"]["mudancas"] != card["mudancas"]:
+            return "aprovado, mas nada foi gravado: o ciclo mudou depois da proposta. Proponha de novo."
         return aplicado(f.aplicar_ciclo, semana)
 
     @tool

@@ -33,14 +33,25 @@ export function ComecarCiclo({ aoMudar }: { aoMudar: () => Promise<void> }) {
     <details className="ciclo__convite">
       <summary>começar um ciclo de 12 semanas</summary>
       <p>
-        São três blocos: as séries sobem a cada um, e as semanas 4, 8 e 12 são leves, para recuperar. Cada exercício diz
+        São três blocos: as séries sobem a cada um, se couberem no seu tempo, e as semanas 4, 8 e 12 são leves, para recuperar. Cada exercício diz
         quantas repetições deixar na reserva, isto é, quantas ainda sairiam ao parar a série.
       </p>
       <p className="mudo">
-        Uma semana é uma volta completa dos seus treinos: se faltar um dia, o ciclo espera. O plano não muda.
+        Uma semana é uma volta completa dos seus treinos: se faltar um dia, o ciclo espera. O plano não muda. Quem
+        está começando a treinar ainda não precisa: subir a carga e as repetições já basta.
       </p>
       {alerta}
-      <button type="button" className="botao" disabled={ocupado} onClick={() => void mudar(() => api.irParaSemana(1))}>
+      <button
+        type="button"
+        className="botao"
+        disabled={ocupado}
+        onClick={() =>
+          void mudar(() => api.irParaSemana(1)).then(() =>
+            // O convite some, e o ciclo aparece no alto da página: o foco vai para lá.
+            requestAnimationFrame(() => document.getElementById("ciclo")?.focus()),
+          )
+        }
+      >
         {ocupado ? "Começando…" : "Começar ciclo"}
       </button>
     </details>
@@ -71,7 +82,7 @@ export default function Ciclo({ ciclo, aoMudar }: { ciclo: EstadoCiclo; aoMudar:
   const proximaLeve = ciclo.bloco * 4;
   const pedir = (pergunta: string, acao: () => Promise<unknown>) => window.confirm(pergunta) && void mudar(acao);
   return (
-    <section className="ciclo" aria-label="Ciclo de treino">
+    <section id="ciclo" tabIndex={-1} className="ciclo" aria-label="Ciclo de treino">
       <p className="rotulo px">
         BLOCO {ciclo.bloco} · {ciclo.nome.toUpperCase()}
       </p>

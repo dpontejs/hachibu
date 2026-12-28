@@ -18,7 +18,7 @@ from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import apagar_registro, ocupado
-from hachibu.treino.ciclo import ajustar, semana_do_ciclo
+from hachibu.treino.ciclo import ajustar, rir_na_troca, semana_do_ciclo
 from hachibu.treino.exercicios import por_id, visivel
 from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
@@ -501,8 +501,8 @@ def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: 
             pass  # o mesmo exercício, ou a mesma troca repetida (clique duplo, retry): nada muda
         elif feitas["n"] == 0:
             db.execute(
-                "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
-                (dados.exercicio_id, id_, ordem),
+                "UPDATE sessao_exercicios SET exercicio_id = ?, rir = ? WHERE sessao_id = ? AND ordem = ?",
+                (dados.exercicio_id, rir_na_troca(dados.exercicio_id, atual["rir"]), id_, ordem),
             )
         else:
             _dividir(db, id_, ordem, atual, feitas["ate"], dados.exercicio_id)
@@ -573,7 +573,7 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
             biset=atual["biset"],
         ),
         volta=atual["volta"] + voltas if no_biset else 0,
-        rir=atual["rir"],
+        rir=rir_na_troca(novo, atual["rir"]),
     )
 
 

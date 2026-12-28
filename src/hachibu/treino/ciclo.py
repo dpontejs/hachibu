@@ -23,7 +23,7 @@ BLOCOS = ("Base técnica", "Progressão", "Intensificação")
 # Repetições na reserva em cada semana. Zero só nos isolados e máquinas simples, onde falhar é seguro.
 RIR_COMPOSTO = (2, 2, 1, 3, 2, 1, 1, 3, 2, 1, 1, 3)
 RIR_ISOLADO = (2, 1, 1, 3, 2, 1, 0, 3, 2, 1, 0, 3)
-# Semana leve: cerca de 40% menos séries.
+# Semana leve: de um terço a metade das séries a menos, pelo arredondamento.
 PARTE_LEVE = 0.6
 
 
@@ -46,6 +46,14 @@ def rir_alvo(exercicio_id: str, semana: int) -> int | None:
     if ex is None or ex.padrao == "core":
         return None
     return (RIR_COMPOSTO if _composto(exercicio_id) else RIR_ISOLADO)[semana - 1]
+
+
+def rir_na_troca(novo: str, rir: int | None) -> int | None:
+    """A reserva pedida passa ao exercício que entra no lugar, mas zero não vale num composto."""
+    ex = por_id(novo)
+    if rir is None or ex is None or ex.padrao == "core":
+        return None
+    return max(rir, 1) if _composto(novo) else rir
 
 
 def com_rir(exercicios: list[ExercicioPlano], semana: int) -> list[ExercicioDoCiclo]:
@@ -95,13 +103,16 @@ def ajustar(plano: PlanoIn, perfil: PerfilIn, semana: int) -> list[list[Exercici
 def _voltas(db, user_id: int, desde: str) -> Fraction:
     """Voltas do rodízio feitas desde então: cada treino vale 1/N, com o N do plano em que foi feito. Trocar
     de 6 para 4 divisões no meio do ciclo não faz a semana pular."""
-    # O mesmo critério da fila: sessão vazia não conta.
+    # O mesmo critério da fila: sessão vazia não conta. A aberta antes da mudança tinha as séries de antes.
+    # O treino registrado depois leva o meio-dia do dia dele, que pode ser antes de `desde`: nele vale a data.
     feitos = db.execute(
         "SELECT p.id, p.dados, COUNT(*) AS n FROM sessoes s JOIN planos p ON p.id = s.plano_id "
-        "WHERE s.user_id = ? AND s.tipo = 'musculacao' AND s.plano_dia IS NOT NULL AND s.finalizada_em > ? "
+        "WHERE s.user_id = ? AND s.tipo = 'musculacao' AND s.plano_dia IS NOT NULL "
+        "AND s.finalizada_em IS NOT NULL "
+        "AND (s.iniciada_em > ? OR (s.iniciada_em = s.data || 'T12:00:00+00:00' AND s.data >= ?)) "
         f"AND (s.sem_detalhes = 1 OR EXISTS (SELECT 1 FROM series WHERE sessao_id = s.id AND {DE_TRABALHO})) "
         "GROUP BY p.id",
-        (user_id, desde),
+        (user_id, desde, desde[:10]),
     ).fetchall()
     return sum(
         (Fraction(r["n"], _divisoes(PlanoIn.model_validate_json(r["dados"]))) for r in feitos), Fraction()
@@ -128,7 +139,7 @@ def ler_ciclo(db, user_id: int, plano: PlanoIn) -> dict | None:
         "nome": BLOCOS[(semana - 1) // 4],
         "leve": leve(semana),
         "treinos": treinos,
-        "treinos_feitos": round((voltas % 1) * treinos),
+        "treinos_feitos": int((voltas % 1) * treinos),
     }
 
 
