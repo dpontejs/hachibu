@@ -17,7 +17,7 @@ from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.treino.aerobico import apagar_registro, ocupado
-from hachibu.treino.exercicios import por_id
+from hachibu.treino.exercicios import por_id, visivel
 from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
 
@@ -68,8 +68,8 @@ def _agora() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _exercicio_valido(exercicio_id: str) -> None:
-    if por_id(exercicio_id) is None:
+def _exercicio_valido(exercicio_id: str, user_id: int) -> None:
+    if visivel(exercicio_id, user_id) is None:
         raise HTTPException(422, "exercicio_inexistente")
 
 
@@ -443,7 +443,7 @@ def mudar_local(id_: int, dados: LocalIn, user_id: UserId, db: Db) -> dict:
 @router.post("/sessoes/{id_}/exercicios")
 def acrescentar_exercicio(id_: int, dados: ExercicioIn, user_id: UserId, db: Db) -> dict:
     sessao = _sessao(db, user_id, id_, escrita=True)
-    _exercicio_valido(dados.exercicio_id)
+    _exercicio_valido(dados.exercicio_id, user_id)
     db.execute("BEGIN IMMEDIATE")
     try:
         proxima = db.execute(
@@ -463,7 +463,7 @@ def acrescentar_exercicio(id_: int, dados: ExercicioIn, user_id: UserId, db: Db)
 def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: Db) -> dict:
     """Troca só neste dia: o plano não muda (para mudar o plano, é com o coach). Séries já feitas não se
     perdem: com elas, o novo exercício entra abaixo do antigo. Repetir a mesma troca não muda nada."""
-    _exercicio_valido(dados.exercicio_id)
+    _exercicio_valido(dados.exercicio_id, user_id)
     # Tudo numa transação: entre ler e escrever, uma série marcada ou um "finalizar" não pode entrar.
     db.execute("BEGIN IMMEDIATE")
     try:

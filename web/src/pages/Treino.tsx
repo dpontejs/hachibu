@@ -19,6 +19,7 @@ import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
 import { emAndamento, isoLocal } from "../sessaoAberta";
 import EditarDia from "../components/EditarDia";
+import MeusExercicios from "../components/MeusExercicios";
 
 const PEDIDO_MONTAR = "Quero montar meu plano de treino e corrida.";
 /** Abas da tela: a musculação e a da modalidade do cardio (o nome segue a modalidade do perfil). */
@@ -1304,6 +1305,8 @@ export default function Treino() {
           }}
         />
       )}
+
+      {!naModalidade && <MeusExercicios />}
 
       {naModalidade && aerobicos.length === 0 && (
         <section className="treino__vazio">

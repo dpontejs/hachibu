@@ -785,6 +785,30 @@ input[type="number"] {
 .meus-alimentos__acoes button {
   min-height: 48px;
 }
+.meus-exercicios {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.meus-exercicios > form,
+.meus-exercicios > ul {
+  width: 100%;
+}
+.meus-exercicios > .treino__livre,
+.meus-exercicios__abrir,
+.sessao__busca .sessao__link {
+  min-height: 44px;
+}
+.adicionar select {
+  width: 100%;
+  min-height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 10px 12px;
+  font-size: 16px; /* 16 px evita o zoom automático do iOS */
+}
 .adicionar__grade {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

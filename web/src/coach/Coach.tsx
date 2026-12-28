@@ -47,6 +47,7 @@ const FRASES: Record<string, string> = {
   rascunho_plano: "Montando um rascunho do seu plano…",
   ler_plano: "Lendo seu plano de treino…",
   buscar_exercicio: "Procurando exercícios…",
+  propor_exercicios: "Preparando os exercícios novos…",
   propor_plano: "Preparando a proposta do plano…",
   importar_plano: "Transcrevendo o treino que você trouxe…",
   ajustar_perfil_treino: "Anotando o seu perfil de treino…",
@@ -614,7 +615,7 @@ export default function Coach({
     ultimoSinal.current = Date.now();
     const controle = new AbortController();
     abortar.current = controle;
-    const eraPlano = pendente?.ferramenta === "propor_plano" || pendente?.ferramenta === "importar_plano";
+    const eraPlano = ["propor_plano", "importar_plano", "propor_exercicios"].includes(pendente?.ferramenta ?? "");
     const eraCardapio = pendente?.ferramenta === "propor_cardapio" || pendente?.ferramenta === "importar_cardapio";
     const eraTreinoDoDia = pendente?.ferramenta === "propor_treino_do_dia";
     // Perfil de treino aprovado: a meta de kcal e a modalidade mudam (Hoje e Treino recarregam).

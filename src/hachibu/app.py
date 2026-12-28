@@ -28,6 +28,7 @@ from hachibu.config import Settings
 from hachibu.db import connect, migrate
 from hachibu.treino import aerobico as treino_aerobico
 from hachibu.treino import ciclismo as treino_ciclismo
+from hachibu.treino import meus_exercicios
 from hachibu.treino import rotas as treino_rotas
 from hachibu.treino import sessoes as treino_sessoes
 from hachibu.treino import zonas as treino_zonas
@@ -40,6 +41,7 @@ def create_app(settings: Settings) -> FastAPI:
     migrate(conn)
     alimentos.carregar_taco(conn)
     alimentos.carregar_extras(conn)
+    meus_exercicios.carregar(conn)
     conn.close()
     app.state.login_limiter = auth.LoginLimiter()
     app.state.signup_limiter = auth.LoginLimiter(max_global=20)
@@ -47,6 +49,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(perfil.router)
     app.include_router(diario.router)
     app.include_router(alimentos.router)
+    app.include_router(meus_exercicios.router)
     app.include_router(coach_rotas.router)
     app.include_router(memorias.router)
     app.include_router(treino_rotas.router)

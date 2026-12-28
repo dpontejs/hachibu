@@ -177,3 +177,64 @@ def test_praia_no_fim_de_semana_compensa_na_mesma_semana(c):
     c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
     proxima = c.get("/api/semana").json()["proxima"]
     assert [d["delta"] for d in proxima["dias"]] == [-240] * 5 + [600] * 2
+
+
+def _gravar_rascunho(c):
+    from hachibu.coach import ferramentas as f
+    from hachibu.db import connect
+    from hachibu.treino.modelos import PlanoIn
+
+    db = connect(c.app.state.settings.db_path)
+    f.aplicar_plano(db, 1, PlanoIn.model_validate(f.rascunho_plano(db, 1)["plano"]))
+    db.close()
+
+
+def test_exercicio_com_outro_nome_nao_vira_exercicio_novo(c):
+    _gravar_rascunho(c)
+    corpo = falar(c, "Troca um exercício de glúteo ou posterior do meu plano por hip thrust com barra.")
+    for _ in range(2):
+        if corpo["pendente"]:
+            break
+        corpo = falar(c, "pode ser o que você achar melhor, faz a proposta", corpo["thread_id"])
+    assert corpo["pendente"]["ferramenta"] == "propor_plano", corpo["pendente"]
+    assert "Elevação de quadril com barra" in str(corpo["pendente"]["args"])
+
+
+def test_exercicio_que_nao_existe_e_criado_com_aprovacao(c):
+    _gravar_rascunho(c)
+    corpo = falar(
+        c,
+        "Na minha academia tem uma máquina de pescoço (flexão de pescoço, trabalha trapézio e pescoço). "
+        "Cria esse exercício pra mim, chama de Máquina de pescoço.",
+    )
+    if not corpo["pendente"]:
+        corpo = falar(c, "é na academia, pode criar em costas, isolado", corpo["thread_id"])
+    assert corpo["pendente"]["ferramenta"] == "propor_exercicios", corpo["pendente"]
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    (criado,) = c.get("/api/exercicios/meus").json()
+    assert "pescoço" in criado["nome"].lower() and criado["equipamento"] == "academia"
+
+
+def test_treino_do_personal_cria_so_o_que_nao_tem_par(c):
+    corpo = falar(
+        c,
+        "Meu personal passou esse treino, importa para mim:\n"
+        "Segunda: supino reto com barra 4x8-10, hip thrust com barra 3x10-12, "
+        "remada na máquina Pendlay articulada invertida do CT 3x10-12, terra romeno com halteres 3x10\n"
+        "Quinta: leg press 4x10-12, puxada na frente 3x10-12, flexão de pescoço com anilha 3x15",
+    )
+    vistos = []
+    for _ in range(5):
+        if corpo["pendente"]:
+            vistos.append(corpo["pendente"])
+            if corpo["pendente"]["ferramenta"] == "importar_plano":
+                break
+            corpo = c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True}).json()
+            print(f"\n(aprovado)\n< {corpo['mensagens'][-1]['texto']}\n  pendente: {corpo['pendente']}")
+        else:
+            corpo = falar(c, "sim, pode criar os que faltam e importar como está", corpo["thread_id"])
+    assert vistos and vistos[-1]["ferramenta"] == "importar_plano", vistos
+    criados = [e["nome"].lower() for e in c.get("/api/exercicios/meus").json()]
+    assert not any("thrust" in n or "romeno" in n or "supino" in n for n in criados), criados
+    texto = str(vistos[-1]["args"])
+    assert "Elevação de quadril com barra" in texto and "Stiff com halteres" in texto
