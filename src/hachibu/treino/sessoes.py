@@ -18,9 +18,10 @@ from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import apagar_registro, ocupado
-from hachibu.treino.ciclo import ajustar, rir_na_troca, semana_do_ciclo
+from hachibu.treino.carga import assistido, sugerir
+from hachibu.treino.ciclo import RIR_LEVE, ajustar, rir_na_troca, semana_do_ciclo
 from hachibu.treino.exercicios import por_id, visivel
-from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
+from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, PlanoIn, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
 
 router = APIRouter(prefix="/api")
@@ -85,9 +86,21 @@ def _sessao(db, user_id: int, id_: int, escrita: bool = False):
 
 
 def ultima_vez(
-    db, user_id: int, exercicio_id: str, local: str | None, exceto: int | None = None
+    db,
+    user_id: int,
+    exercicio_id: str,
+    local: str | None,
+    exceto: int | None = None,
+    fora_da_leve: bool = False,
 ) -> dict | None:
-    """Séries da última sessão com este exercício: do mesmo local, se houver; senão, de qualquer local."""
+    """Séries da última sessão com este exercício: do mesmo local, se houver; senão, de qualquer local.
+    `fora_da_leve` pula as semanas leves do ciclo, em que a carga é menor de propósito."""
+    sem_leve = (
+        # Pela sessão, e não pelo exercício: o abdômen da semana leve não tem reserva marcada.
+        f"AND NOT EXISTS (SELECT 1 FROM sessao_exercicios p WHERE p.sessao_id = s.id AND p.rir = {RIR_LEVE}) "
+        if fora_da_leve
+        else ""
+    )
 
     def buscar(mesmo_local: bool):
         filtro = " AND lower(trim(s.local)) = lower(trim(?))" if mesmo_local else ""
@@ -98,7 +111,7 @@ def ultima_vez(
             "SELECT s.id, s.data, s.local FROM series x JOIN sessoes s ON s.id = x.sessao_id "
             "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.id != ? AND s.finalizada_em IS NOT NULL "
             "AND x.tipo != 'aquecimento'"
-            f"{filtro} "
+            f"{filtro} {sem_leve}"
             "ORDER BY s.iniciada_em DESC LIMIT 1",
             args,
         ).fetchone()
@@ -111,20 +124,48 @@ def ultima_vez(
         "ORDER BY ordem_exercicio, ordem",
         (sessao["id"], exercicio_id),
     ).fetchall()
-    return {"data": sessao["data"], "local": sessao["local"], "series": [dict(r) for r in series]}
+    planejadas = db.execute(
+        "SELECT SUM(series_planejadas) AS n FROM sessao_exercicios WHERE sessao_id = ? AND exercicio_id = ?",
+        (sessao["id"], exercicio_id),
+    ).fetchone()["n"]
+    return {
+        "data": sessao["data"],
+        "local": sessao["local"],
+        "planejadas": planejadas or 0,
+        "series": [dict(r) for r in series],
+    }
+
+
+def _sugestao(db, user_id: int, sessao, e, ex, ultima: dict | None, leve: bool) -> dict | None:
+    if ultima is None or assistido(ex) or sessao["finalizada_em"] is not None:
+        return None
+    referencia = ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], sessao["id"], fora_da_leve=True)
+    return sugerir(
+        referencia,
+        ultima,
+        e["reps_max"],
+        leve=leve,
+        halter=bool(ex and "halter" in ex.nome.casefold()),
+        hoje=date.fromisoformat(sessao["data"]),
+        local=sessao["local"],
+        series_hoje=e["series_planejadas"],
+    )
 
 
 def montar(db, user_id: int, sessao) -> dict:
     exercicios = []
-    for e in db.execute(
+    linhas = db.execute(
         "SELECT * FROM sessao_exercicios WHERE sessao_id = ? ORDER BY ordem", (sessao["id"],)
-    ):
+    ).fetchall()
+    leve = any(e["rir"] == RIR_LEVE for e in linhas)
+    for e in linhas:
         feitas = db.execute(
             "SELECT ordem, carga_kg, reps, tipo FROM series WHERE sessao_id = ? AND ordem_exercicio = ? "
             "ORDER BY ordem",
             (sessao["id"], e["ordem"]),
         ).fetchall()
         ex = por_id(e["exercicio_id"])
+        ultima = ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"])
         exercicios.append(
             {
                 "ordem": e["ordem"],
@@ -139,7 +180,8 @@ def montar(db, user_id: int, sessao) -> dict:
                 "volta": e["volta"],
                 "rir": e["rir"],
                 "feitas": [dict(f) for f in feitas],
-                "ultima": ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"]),
+                "ultima": ultima,
+                "sugestao": _sugestao(db, user_id, sessao, e, ex, ultima, leve),
             }
         )
     return {
@@ -213,6 +255,14 @@ def abrir_sessao(db, user_id, data, nome, plano_id, plano_dia, local, exercicios
     return cur.lastrowid
 
 
+def _da_semana(db, user_id: int, plano: PlanoIn, plano_dia: int) -> list[ExercicioPlano]:
+    """Os exercícios do dia, com o ajuste do ciclo se houver um."""
+    semana, perfil = semana_do_ciclo(db, user_id, plano), ler_perfil(db, user_id)
+    if semana and perfil:
+        return ajustar(plano, perfil, semana)[plano_dia]
+    return plano.dias[plano_dia].exercicios
+
+
 @router.post("/sessoes", status_code=201)
 def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
     """Começa a sessão do dia do plano (copia os exercícios) ou um treino livre (vazio)."""
@@ -225,10 +275,7 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
         dia = plano.dias[dados.plano_dia]
         if not dia.exercicios:
             raise HTTPException(422, "dia_sem_musculacao")
-        exercicios, nome, plano_id = dia.exercicios, dia.nome, meta["id"]
-        semana, perfil = semana_do_ciclo(db, user_id, plano), ler_perfil(db, user_id)
-        if semana and perfil:
-            exercicios = ajustar(plano, perfil, semana)[dados.plano_dia]
+        exercicios, nome, plano_id = _da_semana(db, user_id, plano, dados.plano_dia), dia.nome, meta["id"]
     data = _hoje(request)  # fuso do app (e o relógio de teste, quando há)
     try:
         sessao_id = abrir_sessao(db, user_id, data, nome, plano_id, dados.plano_dia, dados.local, exercicios)
@@ -325,13 +372,9 @@ def registrar_passada(db, user_id: int, dados: SessaoPassadaIn, dia_de_hoje: dat
                 int(not dados.series),
             ),
         )
-        for ordem, e in enumerate(dia.exercicios):
-            _inserir_exercicio(
-                db,
-                cur.lastrowid,
-                ordem,
-                e,
-            )
+        # Com o ciclo, a semana leve também fica marcada aqui: a sugestão de carga não parte dela.
+        for ordem, e in enumerate(_da_semana(db, user_id, plano, dados.plano_dia)):
+            _inserir_exercicio(db, cur.lastrowid, ordem, e, rir=getattr(e, "rir", None))
         feitas: dict[int, int] = {}
         for serie in dados.series:
             ordem_ex = ordem_de[serie.exercicio_id]

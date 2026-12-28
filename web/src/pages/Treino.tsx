@@ -734,7 +734,7 @@ export default function Treino() {
   const [feitas, setFeitas] = useState<SessaoFeita[]>([]);
   const [iniciando, setIniciando] = useState(false);
   // Divisão tocada na trilha: aparece abaixo dela e, se ainda não treinou hoje, é a que o "iniciar" abre.
-  const [escolhido, setEscolhido] = useState<number | null>(null);
+  const [tocado, setTocado] = useState<{ dia: number; fila: string } | null>(null);
   // Divisão (dia) com a edição à mão aberta.
   const [editando, setEditando] = useState<number | null>(null);
   const [avisoCorrida, setAvisoCorrida] = useState<string | null>(null);
@@ -908,8 +908,10 @@ export default function Treino() {
   const [hojeIdx, setHojeIdx] = useState(diaDeHoje);
   // Virou o dia com o app aberto: a troca era de ontem.
   // Também quando a fila anda (treino finalizado, registrado depois ou pelo coach): a escolha era sobre a de antes.
-  const filaAtual = `${plano?.fila?.proximo}/${plano?.fila?.feito_hoje}`;
-  useEffect(() => setEscolhido(null), [hojeIdx, filaAtual]);
+  const filaAtual = `${hojeIdx}/${plano?.fila?.proximo}/${plano?.fila?.feito_hoje}`;
+  // Na renderização, e não num efeito: o efeito roda depois da tela pronta e apagava um toque feito nesse meio-tempo.
+  if (tocado && tocado.fila !== filaAtual) setTocado(null);
+  const escolhido = tocado?.fila === filaAtual ? tocado.dia : null;
 
   const carregar = useCallback(async () => {
     try {
@@ -1137,7 +1139,7 @@ export default function Treino() {
                   if (noPlano(editando) && !window.confirm("Sair da edição sem salvar?")) return;
                   setEditando(null);
                   // Tocar no de hoje é voltar a ele, não uma escolha: se a fila andar, a tela acompanha.
-                  setEscolhido(dia === deHoje ? null : dia);
+                  setTocado(dia === deHoje ? null : { dia, fila: filaAtual });
                 }}
               />
             )}
@@ -1154,7 +1156,7 @@ export default function Treino() {
             {trocado && editando !== visto && (
               <p className="mudo">
                 No lugar do {rotulo(daFila)}: ele fica para o próximo treino.{" "}
-                <button type="button" className="treino__livre" onClick={() => setEscolhido(null)}>
+                <button type="button" className="treino__livre" onClick={() => setTocado(null)}>
                   voltar ao da fila
                 </button>
               </p>

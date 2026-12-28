@@ -3501,6 +3501,25 @@ button.sessao__n:disabled {
   color: var(--mudo);
   text-transform: uppercase;
 }
+.sessao__sugestao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.sessao__sugestao button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--acento-fundo);
+  border: 1px solid var(--acento);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--texto);
+  cursor: pointer;
+}
 .sessao__aviso-busca {
   font-size: 13px;
   margin: 0;

@@ -129,6 +129,50 @@ describe("SessaoTreino", () => {
     expect(screen.getByRole("region", { name: "Rosca" })).toHaveTextContent("nas outras séries, pare com 1 na reserva");
   });
 
+  it("sugere a carga e só muda quando o aluno usa, com as reps de volta à base da faixa", async () => {
+    const comSugestao = { ...SUPINO, sugestao: { carga_kg: 32.5, motivo: "subir" } };
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [comSugestao] }) : undefined));
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const cargas = () => within(ex).getAllByRole("textbox", { name: /carga/i }).map((i) => (i as HTMLInputElement).value);
+    expect(ex).toHaveTextContent(/topo em todas as séries/i);
+    expect(cargas()).toEqual(["30", "30", "30"]);
+    await user.click(within(ex).getByRole("button", { name: "usar 32,5 kg" }));
+    expect(cargas()).toEqual(["32,5", "32,5", "32,5"]);
+    expect(within(ex).getByRole("spinbutton", { name: "Reps da série 1" })).toHaveValue(8);
+    expect(within(ex).queryByRole("button", { name: /usar/ })).not.toBeInTheDocument();
+  });
+
+  it("usar a sugestão respeita o que foi digitado e o rest-pause, e o aquecimento feito não a esconde", async () => {
+    const e = {
+      ...SUPINO, tecnica: "rest_pause", feitas: [{ ordem: 0, carga_kg: 15, reps: 12, tipo: "aquecimento" }],
+      ultima: { ...SUPINO.ultima, series: [{ carga_kg: 30, reps: 12 }, { carga_kg: 30, reps: 12 }, { carga_kg: 30, reps: 4, tipo: "rest_pause" }] },
+      sugestao: { carga_kg: 32, motivo: "subir" },
+    };
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [e] }) : undefined));
+    const user = userEvent.setup();
+    renderSessao();
+    const ex = await screen.findByRole("region", { name: "Supino reto com barra" });
+    const terceira = within(ex).getByRole("textbox", { name: "Carga da série 3 (kg)" });
+    await user.clear(terceira);
+    await user.type(terceira, "25");
+    await user.click(within(ex).getByRole("button", { name: "usar 32 kg" }));
+    expect(within(ex).getAllByRole("textbox", { name: /carga/i }).map((i) => (i as HTMLInputElement).value).slice(0, 3)).toEqual(["15", "32", "25"]);
+    expect(within(ex).getByRole("spinbutton", { name: "Reps da série 2" })).toHaveValue(8);
+    expect(within(ex).getByRole("spinbutton", { name: "Reps da série 4" })).toHaveValue(4);
+    expect(within(ex).queryByRole("button", { name: /usar/ })).not.toBeInTheDocument();
+    expect(within(ex).getByRole("heading")).toHaveFocus();
+  });
+
+  it("com série já feita, não sugere mais", async () => {
+    const feita = { ...SUPINO, feitas: [{ ordem: 0, carga_kg: 30, reps: 8 }], sugestao: { carga_kg: 32.5, motivo: "subir" } };
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: [feita] }) : undefined));
+    renderSessao();
+    await screen.findByRole("region", { name: "Supino reto com barra" });
+    expect(screen.queryByRole("button", { name: /usar/ })).not.toBeInTheDocument();
+  });
+
   it("+ série acrescenta uma linha", async () => {
     servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
     const user = userEvent.setup();
