@@ -10,6 +10,7 @@ import {
   type TipoSerie,
 } from "../api";
 import { bipe, destravarSom, useTelaAcesa } from "../aviso";
+import { FormExercicio } from "../components/MeusExercicios";
 import { ativarPush, estadoPush, type EstadoPush } from "../push";
 import {
   SEM_MUDANCA,
@@ -125,14 +126,15 @@ function Buscar({
       vivo = false;
     };
   }, [trocarDe, chaveSessao]);
-  const [achados, setAchados] = useState<{ id: string; nome: string; grupo: string }[]>([]);
+  const [achados, setAchados] = useState<{ id: string; nome: string; grupo: string; meu: boolean }[]>([]);
+  const [criando, setCriando] = useState(false);
   useEffect(() => {
     if (q.trim().length < 2) return setAchados([]);
     let vivo = true;
     const t = window.setTimeout(() => {
       api
         .buscarExercicios(q.trim())
-        .then((r) => vivo && setAchados(r.slice(0, 12)))
+        .then((r) => vivo && setAchados(r.slice(0, 20)))
         .catch(() => vivo && setAchados([]));
     }, 200);
     return () => {
@@ -140,6 +142,8 @@ function Buscar({
       window.clearTimeout(t);
     };
   }, [q]);
+  if (criando)
+    return <FormExercicio nomeInicial={q.trim()} aoSalvar={(e) => onEscolher(e.id)} aoCancelar={() => setCriando(false)} />;
   return (
     <div className="sessao__busca">
       <input
@@ -148,7 +152,7 @@ function Buscar({
         placeholder={trocarDe ? "Buscar outro exercício" : "Buscar exercício (ex.: remada)"}
         // Na troca, os substitutos vêm primeiro: sem foco, o teclado do iPhone não os cobre.
         ref={busca}
-        autoFocus={!trocarDe}
+        autoFocus={!trocarDe || q !== ""}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onFechar()}
@@ -187,10 +191,16 @@ function Buscar({
           <li key={a.id}>
             <button type="button" onClick={() => onEscolher(a.id)}>
               {a.nome}
+              {a.meu && <span className="mudo"> · seu</span>}
             </button>
           </li>
         ))}
       </ul>
+      {q.trim().length >= 2 && (
+        <button type="button" className="sessao__link" onClick={() => setCriando(true)}>
+          não achou? criar exercício
+        </button>
+      )}
       <button type="button" className="sessao__link" onClick={onFechar}>
         cancelar
       </button>

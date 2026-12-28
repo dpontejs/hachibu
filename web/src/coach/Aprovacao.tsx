@@ -2,10 +2,12 @@ import { useEffect, useId, useState, type CSSProperties } from "react";
 import {
   api,
   type ArgsAjusteMetas,
+  type ExercicioProprioIn,
   type Metas,
   type PendenciaCoach,
   type SemanaAjuste,
 } from "../api";
+import { resumoExercicio } from "../components/MeusExercicios";
 import { DiasDaSemana } from "../components/SemanaAjustada";
 
 const LINHAS: {
@@ -254,6 +256,8 @@ export default function Aprovacao({
     : [];
   const semanaAjustada = pendente.ferramenta === "propor_semana";
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
+  const exercicios =
+    pendente.ferramenta === "propor_exercicios" ? (pendente.args.exercicios as ExercicioProprioIn[]) : null;
   const itensTreino = Array.isArray(pendente.args.itens)
     ? pendente.args.itens.filter((i): i is string => typeof i === "string")
     : [];
@@ -320,6 +324,8 @@ export default function Aprovacao({
                       ? Array.isArray(pendente.args.dias) && pendente.args.dias.some((d) => d.delta > 0)
                         ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
                         : "SEMANA VOLTA AO NORMAL"
+                    : exercicios
+                      ? "EXERCÍCIOS NOVOS"
                     : treinoDoDia
                       ? "TREINO DE HOJE"
                       : "PEDIDO DO COACH"}
@@ -401,6 +407,14 @@ export default function Aprovacao({
         <Semana dias={semana} />
       ) : semanaAjustada && Array.isArray(args.dias) ? (
         <DiasDaSemana semana={args as unknown as Pick<SemanaAjuste, "dias" | "saldo">} />
+      ) : exercicios ? (
+        <ul className="aprovacao__mudancas" aria-label="Exercícios">
+          {exercicios.map((e) => (
+            <li key={e.nome}>
+              {e.nome} <span className="mudo">({resumoExercicio(e)})</span>
+            </li>
+          ))}
+        </ul>
       ) : treinoDoDia && itensTreino.length > 0 ? (
         <div className="aprovacao__semana">
           <section className="aprovacao__dia">

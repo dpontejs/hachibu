@@ -19,6 +19,7 @@ from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import NaoEPrato, analisar_foto, casar_com_taco, ler_rotulo, transcrever_documento
 from hachibu.coach.skills import criar_tool_carregar_skill
 from hachibu.db import connect
+from hachibu.treino.meus_exercicios import ExercicioProprioIn
 from hachibu.treino.modelos import ExercicioPlano, PlanoIn
 from hachibu.treino.sessoes import SerieFeitaIn
 
@@ -302,9 +303,34 @@ def criar_tools(
 
     @tool
     def buscar_exercicio(termo: str) -> str:
-        """Busca exercícios do catálogo pelo nome (ex.: "agachamento"), filtrados pelo equipamento do
-        aluno. Use o id devolvido no plano."""
+        """Busca exercícios pelo nome (ex.: "agachamento"), no catálogo e nos que o aluno criou, filtrados
+        pelo equipamento dele. Use o id devolvido no plano."""
         return rodar(f.buscar_exercicio, termo)
+
+    @tool
+    def propor_exercicios(exercicios: list[ExercicioProprioIn]) -> str:
+        """Cria exercícios só deste aluno, quando o catálogo não tem o que ele faz nem um equivalente: antes,
+        procure com buscar_exercicio por mais de um nome. Mande todos os que faltam de uma vez. O aluno vê a
+        lista e aprova; depois, os ids devolvidos valem em planos e treinos. Corrigir ou apagar um deles é com
+        o aluno: tela Treino, em "meus exercícios"."""
+        db = connect(db_path)
+        try:
+            card = f.validar_exercicios(db, user_id, exercicios)
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        finally:
+            db.close()
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_exercicios",
+                "args": card,
+                "descricao": f"Criar nos seus exercícios: {', '.join(e.nome for e in exercicios)}.",
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.criar_exercicios, exercicios)
 
     @tool
     def registrar_corrida(
@@ -516,12 +542,12 @@ def criar_tools(
         """Transforma em plano o treino que o ALUNO trouxe (de um personal, ou o PDF exportado pelo próprio
         Hachibu), em texto, PDF ou foto (leia com ler_documento_anexo). Copie como está: as mesmas
         divisões, nos dias da semana (0 = segunda), com os exercícios casados com o catálogo
-        (buscar_exercicio; se nenhum bater, use o mais próximo e diga qual trocou), séries, reps e
-        descanso; corrida, cardio e atividades nos dias em que aparecem. Não ajuste nada ao perfil: o que
-        foge dele aparece como aviso no card para o aluno conferir. Drop set, rest-pause e falha vão em
-        tecnica; biset e triset (3A/3B), em biset. Se algo não couber nos campos (ex.: isometria por
-        tempo, semanas de carga diferente), adapte e diga o que adaptou. versao_base: a de ler_plano
-        (vazio se ele não tem plano). Só grava depois da aprovação."""
+        (buscar_exercicio; diga qual trocou por um equivalente e crie antes, com propor_exercicios, os que
+        não têm par), séries, reps e descanso; corrida, cardio e atividades nos dias em que aparecem. Não
+        ajuste nada ao perfil: o que foge dele aparece como aviso no card para o aluno conferir. Drop set,
+        rest-pause e falha vão em tecnica; biset e triset (3A/3B), em biset. Se algo não couber nos campos
+        (ex.: isometria por tempo, semanas de carga diferente), adapte e diga o que adaptou. versao_base:
+        a de ler_plano (vazio se ele não tem plano). Só grava depois da aprovação."""
         return _propor_plano("importar_plano", plano, justificativa, versao_base, True)
 
     @tool
@@ -794,6 +820,7 @@ def criar_tools(
         rascunho_plano,
         ler_plano,
         buscar_exercicio,
+        propor_exercicios,
         propor_plano,
         importar_plano,
         registrar_teste_corrida,

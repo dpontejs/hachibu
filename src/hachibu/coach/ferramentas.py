@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from hachibu import alimentos, compras, gasto_real, memorias, peso, semana
 from hachibu import cardapio as _cardapio
 from hachibu import suplementos as suplementos_mod
-from hachibu.alimentos import AlimentoIn, buscar_alimentos
+from hachibu.alimentos import AlimentoIn, buscar_alimentos, normalizar
 from hachibu.cardapio import SemanaIn
 from hachibu.diario import (
     MACROS,
@@ -34,14 +34,15 @@ from hachibu.diario import (
 from hachibu.metas import PISO_KCAL, Metas, PerfilIn, calcular_metas, diagnostico, gasto_diario
 from hachibu.perfil import gravar_perfil, ler_metas, plano_das_metas, recalcular_pela_formula
 from hachibu.perfil import ler_perfil as _ler_perfil
-from hachibu.treino import aerobico
+from hachibu.treino import aerobico, meus_exercicios
 from hachibu.treino import ciclismo as ciclismo_mod
 from hachibu.treino import zonas as zonas_mod
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
 from hachibu.treino.exercicios import buscar as buscar_no_catalogo
-from hachibu.treino.exercicios import por_id
+from hachibu.treino.exercicios import por_id, visivel
 from hachibu.treino.fila import dados_da_fila
+from hachibu.treino.meus_exercicios import ExercicioProprioIn
 from hachibu.treino.modelos import DE_TRABALHO, DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import gravar_plano, plano_ativo, semana_corrida
 from hachibu.treino.sessoes import (
@@ -589,9 +590,31 @@ def buscar_exercicio(db, user_id: int, termo: str) -> list[dict]:
     equipamento = _perfil(db, user_id).equipamento
     return [
         {"id": e.id, "nome": e.nome, "grupo": e.grupo}
-        for e in buscar_no_catalogo(termo)
+        for e in buscar_no_catalogo(termo, user_id)
         if equipamento in e.equipamentos
     ][:15]
+
+
+def validar_exercicios(db, user_id: int, exercicios: list[ExercicioProprioIn]) -> dict:
+    """Exercícios que o catálogo não tem: confere e devolve o card."""
+    if not 1 <= len(exercicios) <= 10:
+        raise ErroFerramenta("proponha de 1 a 10 exercícios por vez.")
+    nomes = [normalizar(e.nome) for e in exercicios]
+    if len(set(nomes)) < len(nomes):
+        raise ErroFerramenta("há um exercício repetido na lista.")
+    for e in exercicios:
+        try:
+            meus_exercicios.conferir(db, user_id, e.nome)
+        except meus_exercicios.ExercicioJaExiste as existente:
+            raise ErroFerramenta(f"'{e.nome}' já existe: use o id {existente.id}.") from None
+    if len(meus_exercicios.meus_exercicios(db, user_id)) + len(exercicios) > meus_exercicios.LIMITE_PROPRIOS:
+        raise ErroFerramenta("a lista de exercícios do aluno está cheia: ele precisa apagar algum.")
+    return {"exercicios": [e.model_dump() for e in exercicios]}
+
+
+def criar_exercicios(db, user_id: int, exercicios: list[ExercicioProprioIn]) -> dict:
+    validar_exercicios(db, user_id, exercicios)  # algo pode ter mudado até a aprovação
+    return {"exercicios": meus_exercicios.salvar_exercicios(db, user_id, exercicios)}
 
 
 def validar_proposta(
@@ -627,7 +650,7 @@ def validar_proposta(
     # Estrutura bloqueia sempre: sem o exercício no catálogo, ou com ele duas vezes no dia, o registro das
     # séries e a "última vez" se misturam.
     fora = sorted(
-        {e.exercicio_id for d in plano.dias for e in d.exercicios if por_id(e.exercicio_id) is None}
+        {e.exercicio_id for d in plano.dias for e in d.exercicios if visivel(e.exercicio_id, user_id) is None}
     )
     repetidos = [
         f"{DIAS[d.dia]}: '{i}' repetido no mesmo dia"
@@ -712,7 +735,7 @@ def validar_treino_do_dia(
         raise ErroFerramenta("o nome do treino do dia tem no máximo 40 caracteres (ex.: 'Inferior A curto').")
     erros = []
     for e in exercicios:
-        ex = por_id(e.exercicio_id)
+        ex = visivel(e.exercicio_id, user_id)
         if ex is None:
             erros.append(f"o exercício '{e.exercicio_id}' não existe no catálogo (use buscar_exercicio)")
         elif perfil.equipamento not in ex.equipamentos:
@@ -925,7 +948,7 @@ def ler_gasto_real(db, user_id: int, agora: datetime | None = None, fuso: str = 
 
 def historico_exercicio(db, user_id: int, exercicio_id: str, local: str | None = None) -> dict:
     """As 5 últimas sessões finalizadas com o exercício (do local, se pedido) e a melhor série de sempre."""
-    exercicio = por_id(exercicio_id)
+    exercicio = visivel(exercicio_id, user_id)
     if exercicio is None:
         raise ErroFerramenta(f"exercício {exercicio_id!r} não existe no catálogo. Use buscar_exercicio.")
     filtro, args = "", [user_id, exercicio_id]

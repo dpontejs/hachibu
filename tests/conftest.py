@@ -33,6 +33,7 @@ MIGRACOES = [
     "026_tecnicas.sql",
     "027_meus_alimentos.sql",
     "028_semanas_ajustadas.sql",
+    "029_exercicios_proprios.sql",
 ]
 
 CONVITE = "convite-teste"

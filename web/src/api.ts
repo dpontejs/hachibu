@@ -226,6 +226,16 @@ export interface ExercicioDia {
   biset?: boolean;
 }
 
+/** Exercício criado pelo aluno. */
+export interface ExercicioProprioIn {
+  nome: string;
+  grupo: string;
+  padrao: string;
+  /** O mínimo para fazer. */
+  equipamento: "academia" | "casa_halteres" | "peso_corporal";
+}
+export type ExercicioProprio = ExercicioProprioIn & { id: string };
+
 export interface CorridaDia {
   /** Vem da semana atual da progressão de iniciante. */
   progressao: boolean;
@@ -1033,7 +1043,12 @@ export const api = {
       `/exercicios/${encodeURIComponent(exercicioId)}/substitutos`,
     ),
   buscarExercicios: (q: string) =>
-    request<{ id: string; nome: string; grupo: string }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),
+    request<{ id: string; nome: string; grupo: string; meu: boolean }[]>("GET", `/exercicios?q=${encodeURIComponent(q)}`),
+  meusExercicios: () => request<ExercicioProprio[]>("GET", "/exercicios/meus"),
+  criarExercicio: (e: ExercicioProprioIn) => request<ExercicioProprio>("POST", "/exercicios/meus", e),
+  corrigirExercicio: (id: string, e: ExercicioProprioIn) =>
+    request<ExercicioProprio>("PUT", `/exercicios/meus/${encodeURIComponent(id)}`, e),
+  apagarExercicio: (id: string) => request<unknown>("DELETE", `/exercicios/meus/${encodeURIComponent(id)}`),
   coachConversas: () => request<{ conversas: ConversaCoach[] }>("GET", "/coach/conversas"),
   /** `null` quando a thread não existe ou não é do usuário (404): vira conversa nova. */
   async coachHistorico(threadId: string): Promise<RespostaCoach | null> {
@@ -1067,6 +1082,9 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "memoria_inexistente") return "Essa memória não existe mais.";
     if (e.detail === "alimento_repetido") return "Você já tem um produto com esse nome. Corrija o que existe ou mude o nome.";
     if (e.detail === "limite_de_alimentos") return "Sua lista de produtos está cheia. Apague algum que não usa mais.";
+    if (e.detail === "exercicio_ja_existe") return "Já existe um exercício com esse nome. Procure por ele na busca.";
+    if (e.detail === "limite_de_exercicios") return "Sua lista de exercícios está cheia. Apague algum que não usa mais.";
+    if (e.detail === "exercicio_inexistente") return "Esse exercício não existe mais.";
     if (e.detail === "cardapio_mudou") return "O cardápio mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "refeicao_inexistente") return "Essa refeição não existe mais.";
     if (e.detail === "alimento_inexistente") return "Um dos alimentos não existe mais. Tire e busque de novo.";

@@ -146,6 +146,27 @@ describe("SessaoTreino", () => {
     expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ exercicio_id: "supino_halteres" });
   });
 
+  it("não achou o exercício: cria na hora, com o nome já digitado, e ele entra no treino", async () => {
+    const novo = { ...SUPINO, ordem: 1, exercicio_id: "meu_1", nome: "Máquina do canto", ultima: null };
+    const chamadas = servidor((u, method, body) => {
+      if (u === "/api/sessoes/7" && method === "GET") return json(SESSAO);
+      if (u.startsWith("/api/exercicios?q=")) return json([]);
+      if (u === "/api/exercicios/meus" && method === "POST") return json({ id: "meu_1", ...(body as object) }, 201);
+      if (u === "/api/sessoes/7/exercicios" && method === "POST") return json({ ...SESSAO, exercicios: [SUPINO, novo] });
+    });
+    const user = userEvent.setup();
+    renderSessao();
+    await user.click(await screen.findByRole("button", { name: "+ exercício" }));
+    expect(screen.queryByRole("button", { name: /criar exercício/i })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: /buscar exercício/i }), "Máquina do canto");
+    await user.click(screen.getByRole("button", { name: /criar exercício/i }));
+    expect(screen.getByLabelText("Nome")).toHaveValue("Máquina do canto");
+    await user.selectOptions(screen.getByLabelText("Músculo principal"), "costas");
+    await user.click(screen.getByRole("button", { name: "Salvar exercício" }));
+    expect(await screen.findByRole("region", { name: "Máquina do canto" })).toBeInTheDocument();
+    expect(chamadas.find((c) => c.url === "/api/sessoes/7/exercicios")!.body).toEqual({ exercicio_id: "meu_1" });
+  });
+
   it("trocar mostra os substitutos na hora, sem os que já estão na sessão", async () => {
     const remada = { ...SUPINO, ordem: 1, exercicio_id: "remada_curvada", nome: "Remada curvada" };
     const chamadas = servidor((u, method) => {

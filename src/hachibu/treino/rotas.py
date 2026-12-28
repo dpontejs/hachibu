@@ -17,7 +17,7 @@ from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil, recalcular_pela_formula
 from hachibu.treino.aerobico import estado_progressao
 from hachibu.treino.ciclismo import alvos_ciclismo
-from hachibu.treino.exercicios import buscar, por_id, substitutos
+from hachibu.treino.exercicios import buscar, por_id, substitutos, visivel
 from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
 from hachibu.treino.repositorio import desativar_plano, gravar_plano, plano_ativo, semana_corrida
@@ -114,7 +114,7 @@ def editar_dia(
     if not plano.dias[dia].exercicios:
         raise HTTPException(422, "dia_sem_musculacao")
     ids = [e.exercicio_id for e in dados.exercicios]
-    if any(por_id(i) is None for i in ids):
+    if any(visivel(i, user_id) is None for i in ids):
         raise HTTPException(422, "exercicio_inexistente")
     if len(set(ids)) < len(ids):
         raise HTTPException(422, "exercicio_repetido")
@@ -143,13 +143,19 @@ def listar_substitutos(exercicio_id: str, user_id: UserId, db: Db) -> list[dict]
         raise HTTPException(409, "perfil_incompleto")
     return [
         {"id": e.id, "nome": e.nome, "grupo": e.grupo, "tipo": tipo}
-        for e, tipo in substitutos(exercicio_id, perfil.equipamento)
+        for e, tipo in substitutos(exercicio_id, perfil.equipamento, user_id)
     ]
 
 
 @router.get("/exercicios")
 def buscar_exercicios(user_id: UserId, q: str = "") -> list[dict]:
     return [
-        {"id": e.id, "nome": e.nome, "grupo": e.grupo, "equipamentos": list(e.equipamentos)}
-        for e in buscar(q)
+        {
+            "id": e.id,
+            "nome": e.nome,
+            "grupo": e.grupo,
+            "equipamentos": list(e.equipamentos),
+            "meu": e.dono is not None,
+        }
+        for e in buscar(q, user_id)
     ]
