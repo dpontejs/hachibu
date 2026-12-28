@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, mensagemDeErro, type Cardapio, type ItemCardapio } from "../api";
+import { api, mensagemDeErro, type Cardapio, type CardapioSalvo, type ItemCardapio } from "../api";
 import EditorItens, { itemPrato, paraEnvio, totalDe, type ItemPrato } from "../components/EditorItens";
+import ValePara from "../components/ValePara";
 import { decimal } from "../formato";
 
 const MAX_ITENS = 15;
@@ -21,12 +22,12 @@ export default function EditarRefeicao({
   refeicao: number;
   /** 0 = a padrão; as outras, na ordem da dieta. */
   opcao: number;
-  aoSalvar: (c: Cardapio, avisos: string[]) => void;
+  aoSalvar: (r: CardapioSalvo) => void;
   aoFechar: () => void;
 }) {
   // O cardápio de quando a edição abriu: se ele mudar no meio, o servidor recusa pela versão.
   const [cardapio] = useState(atual);
-  const { modelo: nomeModelo, dia: nomeDia } = cardapio.semana[dia];
+  const { modelo: nomeModelo } = cardapio.semana[dia];
   const [{ original, foraDaqui, meta, daDieta, escrito }] = useState(() => {
     const { modelos, alimentos, meta } = cardapio.edicao!;
     const r = modelos.find((m) => m.nome === nomeModelo)!.refeicoes[refeicao];
@@ -43,7 +44,6 @@ export default function EditarRefeicao({
     };
   });
   const [itens, setItens] = useState<ItemPrato[]>(original);
-  const diasDoModelo = cardapio.semana.filter((d) => d.modelo === nomeModelo).map((d) => d.dia);
   const [soNoDia, setSoNoDia] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -68,7 +68,7 @@ export default function EditarRefeicao({
         so_no_dia: soNoDia ? dia : null,
         itens: prontos,
       });
-      aoSalvar(r.cardapio, r.avisos);
+      aoSalvar(r);
     } catch (e) {
       setErro(mensagemDeErro(e));
       setSalvando(false);
@@ -94,21 +94,7 @@ export default function EditarRefeicao({
             {meta && ` (meta ${meta.proteina_g})`}
           </p>
         )}
-        {diasDoModelo.length > 1 && (
-          <fieldset className="editar-refeicao__dias">
-            <legend>Vale para</legend>
-            <label>
-              <input type="radio" name="vale-para" checked={!soNoDia} onChange={() => setSoNoDia(false)} />
-              <span>
-                Todos os dias {nomeModelo} <span className="mudo">({diasDoModelo.join(", ")})</span>
-              </span>
-            </label>
-            <label>
-              <input type="radio" name="vale-para" checked={soNoDia} onChange={() => setSoNoDia(true)} />
-              <span>Só {nomeDia}</span>
-            </label>
-          </fieldset>
-        )}
+        <ValePara cardapio={cardapio} dia={dia} soNoDia={soNoDia} aoMudar={setSoNoDia} />
         {erro && (
           <p className="aviso" role="alert">
             {erro}

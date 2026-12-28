@@ -525,6 +525,13 @@ export interface Cardapio {
   };
 }
 
+/** Depois de uma mudança à mão: o cardápio novo, o dia-modelo que mudou e o que foge da meta ou das restrições. */
+export interface CardapioSalvo {
+  cardapio: Cardapio;
+  modelo: string;
+  avisos: string[];
+}
+
 /** Uma semana com a meta de cada dia; `delta` é a diferença sobre a normal. */
 export interface SemanaAjuste {
   semana: string;
@@ -1049,7 +1056,7 @@ export const api = {
     opcao: number;
     so_no_dia: number | null;
     itens: ItemCardapio[];
-  }) => request<{ cardapio: Cardapio; modelo: string; avisos: string[] }>("PUT", "/cardapio/refeicao", corpo),
+  }) => request<CardapioSalvo>("PUT", "/cardapio/refeicao", corpo),
   semanas: () => request<{ hoje: string; atual: SemanaAjuste; proxima: SemanaAjuste }>("GET", "/semana"),
   previaSemana: (s: SemanaIn) => request<SemanaAjuste>("POST", "/semana/previa", s),
   /** Lista vazia desfaz. */
@@ -1060,6 +1067,26 @@ export const api = {
     request<{ agendado: boolean }>("POST", "/push/descanso", dados),
   cancelarDescanso: () => request<void>("DELETE", "/push/descanso"),
   pushDesinscrever: (endpoint: string) => request<void>("DELETE", "/push/inscricao", { endpoint }),
+  /** Sem `versao_base`, é a primeira de um cardápio novo, igual para a semana toda. */
+  novaRefeicaoDoCardapio: (corpo: {
+    versao_base: number | null;
+    modelo: string | null;
+    so_no_dia: number | null;
+    nome: string;
+    itens: ItemCardapio[];
+  }) => request<CardapioSalvo>("POST", "/cardapio/refeicao", corpo),
+  /** Como o dia fica, na ordem: `de` é a posição que a refeição tinha; a que não vai, sai. */
+  organizarRefeicoes: (corpo: {
+    versao_base: number;
+    modelo: string;
+    so_no_dia: number | null;
+    refeicoes: { de: number; nome: string }[];
+  }) => request<CardapioSalvo>("PUT", "/cardapio/refeicoes", corpo),
+  diaIgualA: (versao_base: number, dia: number, modelo: string) =>
+    request<CardapioSalvo>("PUT", "/cardapio/dia", { versao_base, dia, modelo }),
+  /** Dias das últimas duas semanas com refeições que dá para repetir. */
+  diasRegistrados: () => request<{ data: string; refeicoes: string[]; kcal: number }[]>("GET", "/cardapio/dias-registrados"),
+  cardapioDoDia: (data: string) => request<CardapioSalvo>("POST", "/cardapio/do-dia", { data }),
   planejadoHoje: () => request<{ hoje: PlanejadoHoje | null }>("GET", "/cardapio/hoje"),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
@@ -1117,6 +1144,8 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "limite_de_exercicios") return "Sua lista de exercícios está cheia. Apague algum que não usa mais.";
     if (e.detail === "exercicio_inexistente") return "Esse exercício não existe mais.";
     if (e.detail === "cardapio_mudou") return "O cardápio mudou em outro lugar. Feche a edição e abra de novo.";
+    if (e.detail === "refeicoes_demais") return "O dia já tem 8 refeições, o máximo. Tire uma antes.";
+    if (e.detail === "dia_sem_refeicoes") return "Esse dia não tem mais refeições para repetir. Escolha outro.";
     if (e.detail === "refeicao_inexistente") return "Essa refeição não existe mais.";
     if (e.detail === "alimento_inexistente") return "Um dos alimentos não existe mais. Tire e busque de novo.";
     if (e.detail === "sem_musculacao") return "O plano não tem musculação. Monte um com o coach antes do ciclo.";

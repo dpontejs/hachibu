@@ -369,6 +369,17 @@ def ler_cardapio(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> 
     }
 
 
+def _mais_perto(erro: str, antes: list[dict], depois: list[dict], metas: Metas) -> bool:
+    """O dia do `erro` já existia e não ficou mais longe da meta: o que começou à mão melhora aos poucos."""
+    dia = next(b for b in depois if erro.startswith(f"dia {b['nome']}:"))
+    era = next((b for b in antes if b["nome"] == dia["nome"]), None)
+    if era is None:
+        return False
+    if "proteína" in erro:
+        return dia["proteina_g"] >= era["proteina_g"]
+    return abs(dia["kcal"] - metas.kcal) <= abs(era["kcal"] - metas.kcal)
+
+
 def validar_cardapio(
     db,
     user_id: int,
@@ -421,7 +432,8 @@ def validar_cardapio(
     ja_tinha: list[str] = []
     if origem == "coach" and atual is not None:
         antes = _cardapio.problemas(db, atual[1], metas.kcal, metas.proteina_g, restricoes, user_id)
-        ja_tinha = [e for e in erros + contrarias if e in antes[1] + antes[2]]
+        ja_tinha = [e for e in erros if _mais_perto(e, antes[0], resumo, metas)]
+        ja_tinha += [c for c in contrarias if c in antes[2]]
     novos = [e for e in erros + contrarias if e not in ja_tinha]
     if origem == "coach" and novos:
         raise ErroFerramenta("o cardápio não passa nas regras: " + " | ".join(novos))
