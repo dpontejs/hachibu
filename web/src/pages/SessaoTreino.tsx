@@ -260,6 +260,11 @@ function DescansoPadrao({ segundos, onMudar }: { segundos: number; onMudar: (s: 
 const textoCarga = (c: number | null) => (c === null ? "" : String(c).replace(".", ","));
 /** Sugestão da queda quando não há uma anterior: 80% da carga de cima, de 0,5 em 0,5 kg. */
 const QUEDA = 0.8;
+const MOTIVO_SUGESTAO = {
+  subir: "Você chegou ao topo em todas as séries. Dá para subir.",
+  leve: "Semana leve: alivie um pouco a carga.",
+  voltar: "Acabou a semana leve: volte à carga de antes.",
+};
 
 /** `editada` e `repsEditadas`: digitadas à mão, não vindas da última vez nem da série de cima. */
 type Valor = { carga: string; reps: string; editada?: boolean; repsEditadas?: boolean };
@@ -341,6 +346,18 @@ function Exercicio({
     if (nova > 0 && tipo !== "drop") setValores((atual) => ({ ...atual, [nova]: { ...valor(nova - 1), editada: false } }));
     onLinhas({ extras: linhas.extras + 1, tipos: { ...linhas.tipos, [nova]: tipo } });
   };
+  // Some quando já há série feita (a carga de hoje está decidida) ou quando já foi usada.
+  const deHoje = tipos.map((_, i) => i).filter((i) => !cargaPropria(tipos[i]));
+  const sugerida =
+    e.sugestao && !e.feitas.length && deHoje.some((i) => lerCarga(valor(i).carga) !== e.sugestao!.carga_kg) ? e.sugestao : null;
+  /** Subiu a carga: as reps voltam para a base da faixa. */
+  const usarSugestao = ({ carga_kg, motivo }: NonNullable<ExercicioSessao["sugestao"]>) =>
+    setValores((atual) => {
+      const novo = { ...atual };
+      for (const i of deHoje)
+        novo[i] = { ...valor(i), carga: textoCarga(carga_kg), ...(motivo === "subir" && { reps: String(e.reps_min) }) };
+      return novo;
+    });
   const mudarTipo = (ordem: number, tipo: TipoSerie) => {
     setTipoAberto(null);
     // Também na série já feita: se ela for desmarcada, a linha guarda o tipo.
@@ -390,6 +407,14 @@ function Exercicio({
         </p>
         {!somenteLeitura && mostrarDescanso && <DescansoPadrao segundos={e.descanso_s} onMudar={onDescanso} />}
       </div>
+      {!somenteLeitura && sugerida && (
+        <p className="sessao__sugestao">
+          <span>{MOTIVO_SUGESTAO[sugerida.motivo]}</span>
+          <button type="button" onClick={() => usarSugestao(sugerida)}>
+            usar {kg(sugerida.carga_kg)} kg
+          </button>
+        </p>
+      )}
       {trocando && e.feitas.length > 0 && (
         <p className="mudo sessao__aviso-busca">
           {e.feitas.length === 1 ? "A série feita fica" : `As ${e.feitas.length} séries feitas ficam`} neste

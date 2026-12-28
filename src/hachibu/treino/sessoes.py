@@ -18,7 +18,8 @@ from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import apagar_registro, ocupado
-from hachibu.treino.ciclo import ajustar, rir_na_troca, semana_do_ciclo
+from hachibu.treino.carga import sugerir
+from hachibu.treino.ciclo import RIR_LEVE, ajustar, rir_na_troca, semana_do_ciclo
 from hachibu.treino.exercicios import por_id, visivel
 from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
@@ -85,9 +86,21 @@ def _sessao(db, user_id: int, id_: int, escrita: bool = False):
 
 
 def ultima_vez(
-    db, user_id: int, exercicio_id: str, local: str | None, exceto: int | None = None
+    db,
+    user_id: int,
+    exercicio_id: str,
+    local: str | None,
+    exceto: int | None = None,
+    fora_da_leve: bool = False,
 ) -> dict | None:
-    """Séries da última sessão com este exercício: do mesmo local, se houver; senão, de qualquer local."""
+    """Séries da última sessão com este exercício: do mesmo local, se houver; senão, de qualquer local.
+    `fora_da_leve` pula as semanas leves do ciclo, em que a carga é menor de propósito."""
+    sem_leve = (
+        "AND NOT EXISTS (SELECT 1 FROM sessao_exercicios p WHERE p.sessao_id = s.id "
+        f"AND p.exercicio_id = x.exercicio_id AND p.rir = {RIR_LEVE}) "
+        if fora_da_leve
+        else ""
+    )
 
     def buscar(mesmo_local: bool):
         filtro = " AND lower(trim(s.local)) = lower(trim(?))" if mesmo_local else ""
@@ -98,7 +111,7 @@ def ultima_vez(
             "SELECT s.id, s.data, s.local FROM series x JOIN sessoes s ON s.id = x.sessao_id "
             "WHERE s.user_id = ? AND x.exercicio_id = ? AND s.id != ? AND s.finalizada_em IS NOT NULL "
             "AND x.tipo != 'aquecimento'"
-            f"{filtro} "
+            f"{filtro} {sem_leve}"
             "ORDER BY s.iniciada_em DESC LIMIT 1",
             args,
         ).fetchone()
@@ -111,7 +124,30 @@ def ultima_vez(
         "ORDER BY ordem_exercicio, ordem",
         (sessao["id"], exercicio_id),
     ).fetchall()
-    return {"data": sessao["data"], "local": sessao["local"], "series": [dict(r) for r in series]}
+    planejadas = db.execute(
+        "SELECT SUM(series_planejadas) AS n FROM sessao_exercicios WHERE sessao_id = ? AND exercicio_id = ?",
+        (sessao["id"], exercicio_id),
+    ).fetchone()["n"]
+    return {
+        "data": sessao["data"],
+        "local": sessao["local"],
+        "planejadas": planejadas or 0,
+        "series": [dict(r) for r in series],
+    }
+
+
+def _sugestao(db, user_id: int, sessao, e, ex, ultima: dict | None) -> dict | None:
+    if ultima is None or sessao["finalizada_em"] is not None:
+        return None
+    referencia = ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], sessao["id"], fora_da_leve=True)
+    return sugerir(
+        referencia,
+        ultima,
+        e["reps_max"],
+        leve=e["rir"] == RIR_LEVE,
+        halter=bool(ex and "halter" in ex.nome.casefold()),
+        hoje=date.fromisoformat(sessao["data"]),
+    )
 
 
 def montar(db, user_id: int, sessao) -> dict:
@@ -125,6 +161,7 @@ def montar(db, user_id: int, sessao) -> dict:
             (sessao["id"], e["ordem"]),
         ).fetchall()
         ex = por_id(e["exercicio_id"])
+        ultima = ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"])
         exercicios.append(
             {
                 "ordem": e["ordem"],
@@ -139,7 +176,8 @@ def montar(db, user_id: int, sessao) -> dict:
                 "volta": e["volta"],
                 "rir": e["rir"],
                 "feitas": [dict(f) for f in feitas],
-                "ultima": ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"]),
+                "ultima": ultima,
+                "sugestao": _sugestao(db, user_id, sessao, e, ex, ultima),
             }
         )
     return {

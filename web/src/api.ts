@@ -410,6 +410,8 @@ export interface ExercicioSessao {
   rir?: number | null;
   feitas: SerieFeita[];
   ultima: UltimaVez | null;
+  /** Carga para hoje, quando não é a da última vez. */
+  sugestao?: { carga_kg: number; motivo: "subir" | "leve" | "voltar" } | null;
 }
 
 export interface SessaoTreino {

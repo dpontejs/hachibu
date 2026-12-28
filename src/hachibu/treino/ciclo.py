@@ -20,9 +20,11 @@ from hachibu.treino.validador import validar_plano
 
 SEMANAS = 12
 BLOCOS = ("Base técnica", "Progressão", "Intensificação")
+# Na semana leve. Só nela: a sugestão de carga reconhece por aqui as sessões leves.
+RIR_LEVE = 3
 # Repetições na reserva em cada semana. Zero só nos isolados e máquinas simples, onde falhar é seguro.
-RIR_COMPOSTO = (2, 2, 1, 3, 2, 1, 1, 3, 2, 1, 1, 3)
-RIR_ISOLADO = (2, 1, 1, 3, 2, 1, 0, 3, 2, 1, 0, 3)
+RIR_COMPOSTO = (2, 2, 1, RIR_LEVE, 2, 1, 1, RIR_LEVE, 2, 1, 1, RIR_LEVE)
+RIR_ISOLADO = (2, 1, 1, RIR_LEVE, 2, 1, 0, RIR_LEVE, 2, 1, 0, RIR_LEVE)
 # Semana leve: de um terço a metade das séries a menos, pelo arredondamento.
 PARTE_LEVE = 0.6
 
