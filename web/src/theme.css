@@ -850,7 +850,8 @@ input[type="number"] {
 }
 .meus-exercicios > .treino__livre,
 .meus-exercicios__abrir,
-.sessao__busca .sessao__link {
+.sessao__busca .sessao__link,
+.editar-dia > .sessao__link {
   min-height: 44px;
 }
 .adicionar select {
@@ -3074,6 +3075,27 @@ ul.treino__alerta {
   padding: 0 4px;
   font-weight: 600;
 }
+.editar-dia__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.editar-dia__acoes button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--trilho);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--texto);
+  cursor: pointer;
+}
+.editar-dia__acoes button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .editar-dia__campos {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
@@ -3281,7 +3303,8 @@ ul.treino__alerta {
   gap: 4px;
   font-size: 13px;
 }
-.sessao input {
+.sessao input,
+.sessao__busca input {
   background: var(--bg);
   border: 1px solid var(--trilho);
   border-radius: var(--raio-p);
@@ -3289,7 +3312,8 @@ ul.treino__alerta {
   font-size: 16px; /* evita o zoom do iOS */
   outline: none;
 }
-.sessao input:focus {
+.sessao input:focus,
+.sessao__busca input:focus {
   border-color: var(--acento);
 }
 .sessao__exercicio {

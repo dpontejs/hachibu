@@ -1231,6 +1231,18 @@ describe("Treino", () => {
       expect(confirmar).toHaveBeenCalledTimes(2);
     });
 
+    it("trocar de aba com a edição aberta também pergunta", async () => {
+      const user = abrirCom({ fila: { proximo: 2, depois: 0, feito_hoje: null, alerta: null } });
+      await user.click(await screen.findByRole("button", { name: "Editar Corpo inteiro B" }));
+      vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+      const abas = within(screen.getByRole("navigation", { name: "Abas do treino" }));
+      await user.click(abas.getByRole("link", { name: "CORRIDA" }));
+      expect(screen.getByRole("form", { name: "Editar Corpo inteiro B" })).toBeInTheDocument();
+      await user.click(abas.getByRole("link", { name: "CORRIDA" }));
+      await user.click(abas.getByRole("link", { name: "MUSCULAÇÃO" }));
+      expect(await screen.findByRole("button", { name: "Editar Corpo inteiro B" })).toBeInTheDocument();
+    });
+
     it("nomes repetidos ganham número, e a sessão de um dia que saiu do plano continua acessível", async () => {
       const plano = comFila({ proximo: 2, depois: 4, feito_hoje: null, alerta: null });
       plano.dias = plano.dias.map((d) =>
