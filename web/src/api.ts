@@ -104,6 +104,8 @@ export interface Hoje {
   data: string; // AAAA-MM-DD, já no fuso de Brasília
   metas: Metas;
   consumido: Consumido;
+  /** Semana com dias altos: quanto a meta de hoje mudou e a meta normal. */
+  ajuste?: { delta: number; dias_altos: string[]; metas_normais: Metas } | null;
   agua_ml: number;
   refeicoes: RefeicaoResumo[];
 }
@@ -482,12 +484,27 @@ export interface Cardapio {
   origem?: "coach" | "profissional";
   modelos: DiaModeloResumo[];
   semana: { dia: string; modelo: string }[];
+  /** Esta semana, dia a dia: null no dia normal; modelo null no dia alto (o cardápio não vale). */
+  ajustes?: ({ delta: number; modelo: DiaModeloResumo | null } | null)[];
   /** O cardápio com ids e gramas, para editar na tela. */
   edicao?: {
     modelos: { nome: string; refeicoes: (OpcaoEditavel & { alternativas: OpcaoEditavel[] })[] }[];
     alimentos: Record<number, Alimento>;
     meta: { kcal: number; proteina_g: number } | null;
   };
+}
+
+/** Uma semana com a meta de cada dia; `delta` é a diferença sobre a normal. */
+export interface SemanaAjuste {
+  semana: string;
+  normal: number;
+  dias: { dia: string; data: string; kcal: number; delta: number }[];
+  /** Acima de 0, o que ficou sem compensar; abaixo, a semana fica menor que o normal. */
+  saldo: number;
+}
+export interface SemanaIn {
+  proxima: boolean;
+  extras: { dia: number; kcal: number }[];
 }
 
 /** `declarado`: kcal e macros escritos na dieta do profissional, no lugar da conta. */
@@ -992,6 +1009,10 @@ export const api = {
     so_no_dia: number | null;
     itens: ItemCardapio[];
   }) => request<{ cardapio: Cardapio; modelo: string; avisos: string[] }>("PUT", "/cardapio/refeicao", corpo),
+  semanas: () => request<{ hoje: string; atual: SemanaAjuste; proxima: SemanaAjuste }>("GET", "/semana"),
+  previaSemana: (s: SemanaIn) => request<SemanaAjuste>("POST", "/semana/previa", s),
+  /** Lista vazia desfaz. */
+  ajustarSemana: (s: SemanaIn) => request<SemanaAjuste>("PUT", "/semana", s),
   pushChave: () => request<{ chave: string }>("GET", "/push/chave"),
   pushInscrever: (inscricao: PushSubscriptionJSON) => request<void>("POST", "/push/inscricao", inscricao),
   agendarDescanso: (dados: { segundos: number; corpo: string; sessao_id: number }) =>

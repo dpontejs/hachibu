@@ -213,6 +213,13 @@ export default function Hoje() {
             <span className="vt kcal__resto kcal__resto--acima">{-restantes} acima</span>
           )}
         </div>
+        {dados.ajuste && (
+          <p className="mudo">
+            {dados.ajuste.delta > 0
+              ? `Dia mais alto: +${dados.ajuste.delta} kcal. O cardápio não vale hoje.`
+              : `−${-dados.ajuste.delta} kcal hoje, para compensar ${new Intl.ListFormat("pt-BR").format(dados.ajuste.dias_altos)}.`}
+          </p>
+        )}
         <Barra
           valor={consumido.kcal}
           meta={metas.kcal}

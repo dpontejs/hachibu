@@ -11,6 +11,7 @@ from hachibu.alimentos import VISIVEL, alimentos_por_id
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.perfil import ler_metas
+from hachibu.semana import DIAS, ajuste, com_delta, segunda_da_semana
 
 router = APIRouter(prefix="/api")
 
@@ -289,9 +290,13 @@ def obter_hoje(user_id: UserId, request: Request, db: Db) -> dict:
 
 def resumo_do_dia(db, user_id: int, dia: str) -> dict | None:
     """Metas, consumido, água e refeições do dia; None se o usuário ainda não tem perfil."""
-    metas = ler_metas(db, user_id)
-    if metas is None:
+    quando = date.fromisoformat(dia)
+    normais = ler_metas(db, user_id)
+    if normais is None:
         return None
+    deltas = ajuste(db, user_id, segunda_da_semana(quando))
+    delta = deltas[quando.weekday()]
+    metas = com_delta(normais, delta)
     refeicoes = db.execute(
         "SELECT id, nome, kcal, proteina_g, carbo_g, gordura_g, criado_em FROM meals "
         "WHERE user_id = ? AND data = ? ORDER BY criado_em, id",
@@ -313,6 +318,14 @@ def resumo_do_dia(db, user_id: int, dia: str) -> dict | None:
     return {
         "data": dia,
         "metas": metas.model_dump(),
+        # Semana com dias altos: quanto a meta de hoje mudou, por causa de quais dias, e a meta normal.
+        "ajuste": {
+            "delta": delta,
+            "dias_altos": [DIAS[d] for d, x in enumerate(deltas) if x > 0],
+            "metas_normais": normais.model_dump(),
+        }
+        if delta
+        else None,
         "consumido": consumido,
         "agua_ml": agua,
         "refeicoes": [

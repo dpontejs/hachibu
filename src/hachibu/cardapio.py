@@ -7,20 +7,21 @@ TACO, as checagens contra a meta e as restrições, e as versões gravadas.
 import copy
 import re
 from collections import Counter
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from hachibu import memorias
+from hachibu import semana as _semana
 from hachibu.alimentos import VISIVEL, alimentos_por_id, normalizar
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
 from hachibu.perfil import ler_metas
+from hachibu.semana import DIAS
 
-DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 # Cada dia-modelo fica a até ±10% da meta de kcal e com pelo menos 90% da proteína.
 TOLERANCIA_KCAL = 0.10
 PISO_PROTEINA = 0.90
@@ -133,7 +134,7 @@ class AlimentosInexistentes(Exception):
         self.ids = ids
 
 
-def _alimentos(db, cardapio: CardapioIn) -> dict[int, dict]:
+def _alimentos(db, cardapio: CardapioIn, exigir: bool = True) -> dict[int, dict]:
     ids = sorted(
         {
             i.alimento_id
@@ -149,7 +150,7 @@ def _alimentos(db, cardapio: CardapioIn) -> dict[int, dict]:
     ).fetchall()
     achados = {r["id"]: dict(r) for r in linhas}
     faltando = [i for i in ids if i not in achados]
-    if faltando:
+    if faltando and exigir:
         raise AlimentosInexistentes(faltando)
     return achados
 
@@ -243,6 +244,71 @@ def divergencias(db, cardapio: CardapioIn) -> list[str]:
 def media_do_dia(cardapio_resumo: list[dict]) -> dict[str, int]:
     """Média dos 7 dias da semana (cada dia-modelo pesa pelos dias em que vale)."""
     return {k: round(sum(b[k] * len(b["dias"]) for b in cardapio_resumo) / 7) for k in MACROS}
+
+
+# ---------- semana com dias altos ----------
+
+# O que encolhe num dia baixo: fonte de carboidrato ou gordura (menos de 30% das kcal em proteína) com
+# densidade que faça diferença. Carnes, ovos e whey ficam pela proteína; as verduras, pelo volume.
+PROTEINA_MAXIMA = 0.30
+KCAL_MINIMA_100G = 50
+# Mesmo gordos (ovo frito, hambúrguer), contam como a proteína da refeição.
+NAO_ENCOLHEM = {"Carnes e derivados", "Pescados e frutos do mar", "Ovos e derivados"}
+# Ninguém recebe um prato com quase nada de arroz: daí para baixo, o corte fica incompleto.
+PORCAO_MINIMA = 0.40
+
+
+def reduzir(modelo: DiaModelo, alimentos: dict[int, dict], corte: float) -> DiaModelo:
+    """O dia-modelo com `corte` kcal a menos, na mesma proporção em todos os itens que encolhem. As
+    alternativas encolhem igual."""
+
+    def encolhe(i: ItemCardapio) -> bool:
+        a = alimentos.get(i.alimento_id)  # um id que não existe mais fica como está
+        if a is None or a["categoria"] in NAO_ENCOLHEM:
+            return False
+        return a["kcal"] >= KCAL_MINIMA_100G and 4 * a["proteina_g"] < PROTEINA_MAXIMA * a["kcal"]
+
+    movel = sum(conta(alimentos, [i for i in r.itens if encolhe(i)])["kcal"] for r in modelo.refeicoes)
+    fator = max(1 - corte / movel, PORCAO_MINIMA) if movel else 1
+
+    def porcao(i: ItemCardapio) -> ItemCardapio:
+        if not encolhe(i):
+            return i
+        # De 5 em 5 g, que é o que se mede na balança; o pouco (óleo, manteiga), de 1 em 1.
+        passo = 5 if i.gramas >= 50 else 1
+        return i.model_copy(update={"gramas": min(max(round(i.gramas * fator / passo) * passo, 1), i.gramas)})
+
+    def opcao(o):
+        itens = [porcao(i) for i in o.itens]
+        declarado = o.declarado
+        if declarado is not None:  # os números da dieta descem o mesmo que a conta desceu
+            antes, depois = (
+                conta(alimentos, [i for i in lista if i.alimento_id in alimentos])
+                for lista in (o.itens, itens)
+            )
+            declarado = Macros(**{k: max(getattr(declarado, k) - antes[k] + depois[k], 0) for k in MACROS})
+        return o.model_copy(update={"itens": itens, "declarado": declarado})
+
+    return modelo.model_copy(
+        update={
+            "refeicoes": [
+                opcao(r).model_copy(update={"alternativas": [opcao(a) for a in r.alternativas]})
+                for r in modelo.refeicoes
+            ]
+        }
+    )
+
+
+def modelos_da_semana(db, user_id: int, cardapio: CardapioIn, segunda: date) -> list[DiaModelo | None]:
+    """O que se come em cada dia da semana de `segunda`: o dia-modelo, com porções menores nos dias baixos, ou
+    None nos altos (praia, festa: o cardápio não vale)."""
+    por_nome = {m.nome: m for m in cardapio.modelos}
+    deltas = _semana.ajuste(db, user_id, segunda)
+    alimentos = _alimentos(db, cardapio, exigir=False) if any(d < 0 for d in deltas) else {}
+    return [
+        None if delta > 0 else reduzir(por_nome[nome], alimentos, -delta) if delta < 0 else por_nome[nome]
+        for nome, delta in zip(cardapio.semana, deltas, strict=True)
+    ]
 
 
 # ---------- restrições ----------
@@ -379,7 +445,7 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/cardapio")
-def rota_cardapio(user_id: UserId, db: Db) -> dict:
+def rota_cardapio(request: Request, user_id: UserId, db: Db) -> dict:
     atual = ativo(db, user_id)
     if atual is None:
         return {"cardapio": None}
@@ -389,9 +455,83 @@ def rota_cardapio(user_id: UserId, db: Db) -> dict:
             **meta,
             "modelos": resumir(db, cardapio),
             "semana": [{"dia": DIAS[i], "modelo": nome} for i, nome in enumerate(cardapio.semana)],
+            "ajustes": _ajustes(db, user_id, cardapio, date.fromisoformat(_hoje(request))),
             "edicao": _edicao(db, user_id, cardapio),
         }
     }
+
+
+def _ajustes(db, user_id: int, cardapio: CardapioIn, hoje: date) -> list[dict | None]:
+    """Esta semana, dia a dia: None no dia normal; no baixo, as porções menores; no alto, sem cardápio."""
+    segunda = _semana.segunda_da_semana(hoje)
+    deltas = _semana.ajuste(db, user_id, segunda)
+    if not any(deltas):
+        return [None] * 7
+
+    def resumo(m: DiaModelo) -> dict:
+        return resumir(db, CardapioIn(modelos=[m], semana=[m.nome] * 7))[0]
+
+    return [
+        {"delta": delta, "modelo": resumo(m) if m else None} if delta else None
+        for delta, m in zip(deltas, modelos_da_semana(db, user_id, cardapio, segunda), strict=True)
+    ]
+
+
+class DiaAlto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dia: int = Field(ge=0, le=6, description="0 = segunda ... 6 = domingo")
+    kcal: int = Field(ge=50, le=2000, description="quantas kcal a mais que a meta normal nesse dia")
+
+
+class SemanaIn(BaseModel):
+    """Os dias mais altos da semana; os outros compensam. Lista vazia desfaz."""
+
+    model_config = ConfigDict(extra="forbid")
+    proxima: bool = False
+    extras: list[DiaAlto] = Field(max_length=6)
+
+    @model_validator(mode="after")
+    def _um_por_dia(self):
+        if len({e.dia for e in self.extras}) < len(self.extras):
+            raise ValueError("cada dia aparece uma vez só")
+        return self
+
+    def por_dia(self) -> dict[int, int]:
+        return {e.dia: e.kcal for e in self.extras}
+
+
+def _planejar(db, user_id: int, dados: SemanaIn, request: Request) -> tuple[date, list[int]]:
+    try:
+        return _semana.planejar(
+            db, user_id, date.fromisoformat(_hoje(request)), dados.proxima, dados.por_dia()
+        )
+    except _semana.SemanaInvalida as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@router.get("/semana")
+def rota_semana(request: Request, user_id: UserId, db: Db) -> dict:
+    if ler_metas(db, user_id) is None:
+        raise HTTPException(409, "perfil_incompleto")
+    hoje = _hoje(request)
+    atual = _semana.segunda_da_semana(date.fromisoformat(hoje))
+    proxima = atual + timedelta(days=7)
+    return {"hoje": hoje} | {
+        nome: _semana.resumir(db, user_id, s, _semana.ajuste(db, user_id, s))
+        for nome, s in (("atual", atual), ("proxima", proxima))
+    }
+
+
+@router.post("/semana/previa")
+def rota_previa(dados: SemanaIn, request: Request, user_id: UserId, db: Db) -> dict:
+    return _semana.resumir(db, user_id, *_planejar(db, user_id, dados, request))
+
+
+@router.put("/semana")
+def rota_ajustar(dados: SemanaIn, request: Request, user_id: UserId, db: Db) -> dict:
+    segunda, deltas = _planejar(db, user_id, dados, request)
+    _semana.gravar(db, user_id, segunda, deltas)
+    return _semana.resumir(db, user_id, segunda, deltas)
 
 
 def _edicao(db, user_id: int, cardapio: CardapioIn) -> dict:
@@ -426,7 +566,7 @@ def _separar_dia(dados: dict, modelo: dict, dia: int) -> dict:
 
 
 @router.put("/cardapio/refeicao")
-def rota_editar_refeicao(dados: EdicaoRefeicaoIn, user_id: UserId, db: Db) -> dict:
+def rota_editar_refeicao(dados: EdicaoRefeicaoIn, request: Request, user_id: UserId, db: Db) -> dict:
     """O aluno muda à mão os itens de uma refeição. A meta e as restrições só avisam: a trava é para o
     coach."""
     atual = ativo(db, user_id)
@@ -469,7 +609,7 @@ def rota_editar_refeicao(dados: EdicaoRefeicaoIn, user_id: UserId, db: Db) -> di
         raise HTTPException(409, "cardapio_mudou") from None
     editados = alimentos_por_id(db, [i.alimento_id for i in dados.itens]).values()
     nomes = tuple(f"{a['nome']} contraria" for a in editados)
-    return rota_cardapio(user_id, db) | {
+    return rota_cardapio(request, user_id, db) | {
         "modelo": modelo["nome"],
         "avisos": [e for e in erros if e.startswith(f"dia {modelo['nome']}:")]
         + [c for c in contrarias if c.startswith(nomes)],
@@ -486,8 +626,11 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
     if atual is None:
         return None
     cardapio = atual[1]
-    semana = date.fromisoformat(dia).weekday()
-    modelo = next(m for m in cardapio.modelos if m.nome == cardapio.semana[semana])
+    quando = date.fromisoformat(dia)
+    semana = quando.weekday()
+    modelo = modelos_da_semana(db, user_id, cardapio, _semana.segunda_da_semana(quando))[semana]
+    if modelo is None:
+        return None  # dia alto: o cardápio não vale
     ids = sorted({i.alimento_id for r in modelo.refeicoes for _, itens, _ in opcoes(r) for i in itens})
     # Só os alimentos que ainda existem: um id fora da TACO some do item, não derruba o planejado.
     alimentos = {

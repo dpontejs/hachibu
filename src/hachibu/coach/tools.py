@@ -12,9 +12,9 @@ from typing import Literal
 
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import interrupt
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from hachibu.cardapio import CardapioIn
+from hachibu.cardapio import CardapioIn, DiaAlto, SemanaIn
 from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import NaoEPrato, analisar_foto, casar_com_taco, ler_rotulo, transcrever_documento
 from hachibu.coach.skills import criar_tool_carregar_skill
@@ -248,7 +248,8 @@ def criar_tools(
             proposta = f.validar_ajuste_metas(
                 db, user_id, kcal, proteina_g, carbo_g, gordura_g, agora=agora(), fuso=fuso
             )
-            atual = f.saldo_do_dia(db, user_id, agora(), fuso=fuso)["metas"]
+            saldo = f.saldo_do_dia(db, user_id, agora(), fuso=fuso)
+            atual = saldo["ajuste"]["metas_normais"] if saldo["ajuste"] else saldo["metas"]
         except f.ErroFerramenta as e:
             return f"erro: {e}"
         finally:
@@ -572,7 +573,38 @@ def criar_tools(
     def ler_cardapio() -> str:
         """Cardápio da semana atual do aluno: versão, dias-modelo com ids da TACO e gramas (para propor
         mudanças a partir dele) e o resumo com kcal e proteína de cada dia-modelo."""
-        return rodar(f.ler_cardapio)
+        return rodar(f.ler_cardapio, agora(), fuso=fuso)
+
+    @tool
+    def propor_semana(extras: list[DiaAlto], justificativa: str, proxima: bool = False) -> str:
+        """Dias em que o aluno vai comer mais (praia, festa, viagem), compensados nos outros dias da MESMA
+        semana, para o total de kcal ficar igual. extras: os dias altos e quantas kcal a mais em cada um. Os
+        outros dias baixam por igual, no máximo 20%, com a mesma proteína; as porções de carboidrato e gordura
+        do cardápio encolhem neles, e nos dias altos o cardápio não vale. proxima: true para a semana que vem.
+        Substitui o ajuste que já houver nessa semana (saldo_do_dia mostra o de hoje, ler_cardapio os
+        desta semana e da próxima); lista vazia desfaz. O aluno vê os sete dias e aprova antes de valer."""
+        db = connect(db_path)
+        try:
+            dados = SemanaIn(extras=extras, proxima=proxima)
+            card = f.planejar_semana(db, user_id, dados, agora(), fuso)
+        except ValidationError as e:
+            return f"erro: {e.errors()[0]['msg'].removeprefix('Value error, ')}"
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        finally:
+            db.close()
+        altos = [f"{d['dia']} +{d['delta']}" for d in card["dias"] if d["delta"] > 0]
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_semana",
+                "args": {"justificativa": justificativa, **card},
+                "descricao": f"Semana com dias mais altos: {', '.join(altos) or 'volta ao normal'}.",
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.aplicar_semana, dados, decisao["visto"]["dias"], agora(), fuso)
 
     @tool
     def ler_lista_compras() -> str:
@@ -775,6 +807,7 @@ def criar_tools(
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,
+        propor_semana,
         ler_lista_compras,
         propor_cardapio,
         importar_cardapio,

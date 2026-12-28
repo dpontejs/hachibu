@@ -1,8 +1,9 @@
 """O coach: agente único (create_agent) com as tools do aluno, skills e aprovação humana.
 
 A aprovação usa interrupt() dentro das tools que gravam planos e metas (ajustar_metas, propor_plano,
-importar_plano, propor_cardapio, importar_cardapio, propor_treino_do_dia): a proposta é validada antes de
-pausar, e a conversa fica salva no checkpointer até o aluno aprovar ou recusar, mesmo entre duas requisições.
+importar_plano, propor_semana, propor_cardapio, importar_cardapio, propor_treino_do_dia): a proposta é
+validada antes de pausar, e a conversa fica salva no checkpointer até o aluno aprovar ou recusar, mesmo entre
+duas requisições.
 """
 
 import logging
@@ -240,7 +241,9 @@ def responder(
         if not estado.interrupts:
             raise AprovacaoPendente  # não deveria acontecer: a rota confere antes
         # Retoma pelo id da pausa: com duas propostas na mesma resposta, a outra vira o próximo card.
-        entrada = Command(resume={estado.interrupts[0].id: decisao})
+        # `visto` = o card que o aluno aprovou, para a ferramenta conferir se ainda é aquilo.
+        pausa = estado.interrupts[0]
+        entrada = Command(resume={pausa.id: decisao | {"visto": pausa.value["args"]}})
     else:
         if estado.interrupts:
             raise AprovacaoPendente

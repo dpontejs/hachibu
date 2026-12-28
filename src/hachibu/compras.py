@@ -8,15 +8,16 @@ o aluno marcou como comprado vale até a semana virar.
 """
 
 import math
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from hachibu.auth import UserId
-from hachibu.cardapio import CardapioIn, ativo
+from hachibu.cardapio import DiaModelo, ativo, modelos_da_semana
 from hachibu.db import Db
 from hachibu.diario import hoje
+from hachibu.semana import segunda_da_semana
 
 # Cozido → cru (ids da TACO). Só pares em que a TACO descreve o mesmo corte ou o mesmo grão nas duas formas e
 # a razão de energia dá um rendimento plausível (teste test_fatores_de_conversao_plausiveis). Ficam de fora:
@@ -51,10 +52,6 @@ ORDEM = [
 ]
 
 
-def segunda_da_semana(dia: date) -> date:
-    return dia - timedelta(days=dia.weekday())
-
-
 def quantidade(gramas: float, unidades: bool = False) -> str:
     """Para cima, sempre: faltar no meio da semana é pior que sobrar um pouco."""
     if unidades:
@@ -66,12 +63,11 @@ def quantidade(gramas: float, unidades: bool = False) -> str:
     return f"{kg:g}".replace(".", ",") + " kg"
 
 
-def _somar(db, cardapio: CardapioIn) -> dict[int, dict]:
+def _somar(db, dias: list[DiaModelo | None]) -> dict[int, dict]:
     """Gramas da semana por alimento de compra, com o nome do prato quando houve conversão."""
-    por_modelo = {m.nome: m for m in cardapio.modelos}
     comido: dict[int, float] = {}
-    for nome in cardapio.semana:
-        for r in por_modelo[nome].refeicoes:
+    for modelo in filter(None, dias):
+        for r in modelo.refeicoes:
             for i in r.itens:
                 comido[i.alimento_id] = comido.get(i.alimento_id, 0) + i.gramas
     ids = set(comido) | {CRU_DE[i] for i in comido if i in CRU_DE}
@@ -110,7 +106,7 @@ def montar(db, user_id: int, semana: date) -> dict | None:
         )
     }
     grupos: dict[str, list[dict]] = {}
-    for alimento_id, item in _somar(db, atual[1]).items():
+    for alimento_id, item in _somar(db, modelos_da_semana(db, user_id, atual[1], semana)).items():
         unidades = alimento_id in OVOS
         marcado = marcados.get(alimento_id)
         # Comprado é o que cobre a lista de agora: se o cardápio aumentou o item, o comprado não basta mais.

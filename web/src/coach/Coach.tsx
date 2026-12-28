@@ -35,6 +35,7 @@ const FRASES: Record<string, string> = {
   apagar_refeicao: "Apagando a refeição…",
   registrar_agua: "Registrando a água…",
   ajustar_metas: "Preparando a proposta de meta…",
+  propor_semana: "Distribuindo as calorias da semana…",
   analisar_foto_refeicao: "Olhando a foto do prato…",
   avaliar_pratos: "Comparando os pratos com o seu dia…",
   ler_documento_anexo: "Lendo o documento…",
@@ -618,10 +619,12 @@ export default function Coach({
     const eraTreinoDoDia = pendente?.ferramenta === "propor_treino_do_dia";
     // Perfil de treino aprovado: a meta de kcal e a modalidade mudam (Hoje e Treino recarregam).
     const eraPerfilTreino = pendente?.ferramenta === "ajustar_perfil_treino";
+    // Dias altos: mudam a meta do Hoje (que ouve o mesmo evento), o cardápio e as compras.
+    const eraSemana = pendente?.ferramenta === "propor_semana";
     const avisarPlano = () => {
       if ((eraPlano || eraPerfilTreino) && aprovar) window.dispatchEvent(new Event(EVENTO_PLANO));
       if (eraPerfilTreino && aprovar) window.dispatchEvent(new Event(EVENTO_REGISTRO));
-      if (eraCardapio && aprovar) window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+      if ((eraCardapio || eraSemana) && aprovar) window.dispatchEvent(new Event(EVENTO_CARDAPIO));
       // A sessão de hoje foi aberta: a tela Treino mostra "continuar treino".
       if (eraTreinoDoDia && aprovar) window.dispatchEvent(new Event(EVENTO_REGISTRO));
     };
