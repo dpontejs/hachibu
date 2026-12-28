@@ -349,7 +349,7 @@ export interface PlanoTreino {
   avisos: string[];
   tem_condicoes: boolean;
   /** Fila da musculação (índices de `dias`): o próximo treino segue o último feito, não o dia da semana. */
-  fila?: { proximo: number; depois: number; feito_hoje: number | null; alerta: string | null } | null;
+  fila?: { proximo: number; depois: number; feito_hoje: number | null; feitas_na_volta?: number[]; alerta: string | null } | null;
 }
 
 // ---------- registro da musculação ----------
