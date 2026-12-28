@@ -18,6 +18,8 @@ import { abrirCoachCom, EVENTO_PLANO, EVENTO_REGISTRO } from "../coach/abrir";
 import ZonasCiclismo from "../components/ZonasCiclismo";
 import ZonasCorrida from "../components/ZonasCorrida";
 import { emAndamento, isoLocal } from "../sessaoAberta";
+import { textoReserva } from "../series";
+import Ciclo, { ComecarCiclo } from "../components/Ciclo";
 import EditarDia from "../components/EditarDia";
 import MeusExercicios from "../components/MeusExercicios";
 
@@ -567,7 +569,7 @@ function RegistroCardio(props: {
 
 const TECNICA = { drop_set: "drop set na última", rest_pause: "rest-pause na última", falha: "última até a falha" };
 
-function Exercicios({ d }: { d: DiaTreino }) {
+function Exercicios({ d, reservas }: { d: DiaTreino; reservas?: (number | null)[] }) {
   if (!d.exercicios.length) return null;
   return (
     <ol className="treino__exercicios">
@@ -578,6 +580,7 @@ function Exercicios({ d }: { d: DiaTreino }) {
             {e.series} × {e.reps_min}–{e.reps_max}
             {!e.biset && ` · ${e.descanso_s} s`}
           </span>
+          {reservas?.[i] != null && <span className="treino__tecnica">{textoReserva(reservas[i], e.tecnica)}</span>}
           {(e.tecnica || e.biset) && (
             <span className="treino__tecnica">
               {[e.tecnica && TECNICA[e.tecnica], e.biset && "biset com o próximo"].filter(Boolean).join(" · ")}
@@ -1041,6 +1044,15 @@ export default function Treino() {
           })),
         }
       : plano.dias[visto];
+  const noCiclo = plano.ciclo && !plano.ciclo.concluido ? plano.ciclo : null;
+  // Séries, técnica e reserva desta semana do ciclo; na sessão aberta, as que ela já tem.
+  const daSemana =
+    abertaHoje !== null && aberta && visto === abertaHoje
+      ? aberta.exercicios.map((e) => ({ series: e.series_planejadas, tecnica: e.tecnica, rir: e.rir ?? null }))
+      : // Já feito hoje: a semana pode ter virado com ele, e estas séries seriam as da próxima.
+        deHojeFeito && visto === deHoje
+        ? undefined
+        : noCiclo?.dias[visto];
   // Trocou hoje: a divisão da fila fica para o próximo treino (a fila se ajusta ao finalizar).
   const aSeguir = fila ? (deHojeFeito || trocado ? fila.proximo : fila.depois) : null;
   // Também entra o dia com registro fora do plano (ex.: corrida registrada pelo coach num dia livre): dá para apagar.
@@ -1111,6 +1123,7 @@ export default function Treino() {
         </h2>
         {!naModalidade && (
           <>
+            {divisoes.length > 0 && plano.ciclo && <Ciclo ciclo={plano.ciclo} aoMudar={carregar} />}
             {divisoes.length > 0 && (
               <Trilha
                 divisoes={divisoes.map(({ dia }) => ({ dia, nome: rotulo(dia) }))}
@@ -1146,6 +1159,9 @@ export default function Treino() {
                 </button>
               </p>
             )}
+            {editando === visto && noCiclo && (
+              <p className="mudo">Aqui você muda o plano base. O ciclo ajusta as séries por cima dele.</p>
+            )}
             {editando === visto ? (
               <EditarDia
                 key={visto}
@@ -1159,7 +1175,10 @@ export default function Treino() {
               />
             ) : (
               <>
-                <Exercicios d={muscHoje} />
+                <Exercicios
+                  d={{ ...muscHoje, exercicios: muscHoje.exercicios.map((e, i) => ({ ...e, ...daSemana?.[i] })) }}
+                  reservas={daSemana?.map((a) => a.rir)}
+                />
                 {plano.dias[visto].exercicios.length > 0 && (
                   <button
                     type="button"
@@ -1307,6 +1326,7 @@ export default function Treino() {
         />
       )}
 
+      {!naModalidade && divisoes.length > 0 && !plano.ciclo && <ComecarCiclo aoMudar={carregar} />}
       {!naModalidade && <MeusExercicios />}
 
       {naModalidade && aerobicos.length === 0 && (

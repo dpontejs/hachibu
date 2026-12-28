@@ -17,6 +17,7 @@ from hachibu.memorias import listar as listar_memorias
 from hachibu.perfil import ler_perfil, recalcular_pela_formula
 from hachibu.treino.aerobico import estado_progressao
 from hachibu.treino.ciclismo import alvos_ciclismo
+from hachibu.treino.ciclo import ajustar, ler_ciclo
 from hachibu.treino.exercicios import buscar, por_id, substitutos, visivel
 from hachibu.treino.fila import dados_da_fila
 from hachibu.treino.modelos import DiaPlano, ExercicioPlano, PlanoIn
@@ -60,6 +61,16 @@ def montar_semana(plano: PlanoIn, semana: int) -> list[dict]:
     return dias
 
 
+def _ciclo(db, user_id: int, plano: PlanoIn, perfil) -> dict | None:
+    """Onde o ciclo está e como cada dia fica nesta semana (`dias` do plano continua sendo a base,
+    que se edita)."""
+    ciclo = ler_ciclo(db, user_id, plano)
+    if ciclo is None or ciclo["concluido"]:
+        return ciclo
+    dias = ajustar(plano, perfil, ciclo["semana"])
+    return ciclo | {"dias": [[e.model_dump(include={"series", "tecnica", "rir"}) for e in d] for d in dias]}
+
+
 @router.get("/plano")
 def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
     ativo = plano_ativo(db, user_id)
@@ -75,6 +86,7 @@ def obter_plano(request: Request, user_id: UserId, db: Db) -> dict:
         "origem": meta["origem"],
         "criado_em": meta["criado_em"],
         "semana_corrida": semana,
+        "ciclo": _ciclo(db, user_id, plano, perfil),
         "progressao": estado_progressao(db, user_id),
         "dias": montar_semana(plano, semana),
         # O perfil pode ter mudado depois do plano: o aluno vê o que deixou de valer.

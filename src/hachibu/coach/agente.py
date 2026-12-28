@@ -1,9 +1,9 @@
 """O coach: agente único (create_agent) com as tools do aluno, skills e aprovação humana.
 
 A aprovação usa interrupt() dentro das tools que gravam planos e metas (ajustar_metas, propor_plano,
-importar_plano, propor_exercicios, propor_semana, propor_cardapio, importar_cardapio, propor_treino_do_dia): a
-proposta é validada antes de pausar, e a conversa fica salva no checkpointer até o aluno aprovar ou recusar,
-mesmo entre duas requisições.
+importar_plano, propor_exercicios, propor_ciclo, propor_semana, propor_cardapio, importar_cardapio,
+propor_treino_do_dia): a proposta é validada antes de pausar, e a conversa fica salva no checkpointer até o
+aluno aprovar ou recusar, mesmo entre duas requisições.
 """
 
 import logging

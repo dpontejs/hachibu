@@ -16,7 +16,9 @@ from hachibu import geral
 from hachibu.auth import UserId
 from hachibu.db import Db
 from hachibu.diario import _hoje
+from hachibu.perfil import ler_perfil
 from hachibu.treino.aerobico import apagar_registro, ocupado
+from hachibu.treino.ciclo import ajustar, rir_na_troca, semana_do_ciclo
 from hachibu.treino.exercicios import por_id, visivel
 from hachibu.treino.modelos import DE_TRABALHO, ExercicioPlano, TipoSerie
 from hachibu.treino.repositorio import plano_ativo
@@ -135,6 +137,7 @@ def montar(db, user_id: int, sessao) -> dict:
                 "tecnica": e["tecnica"],
                 "biset": bool(e["biset"]),
                 "volta": e["volta"],
+                "rir": e["rir"],
                 "feitas": [dict(f) for f in feitas],
                 "ultima": ultima_vez(db, user_id, e["exercicio_id"], sessao["local"], exceto=sessao["id"]),
             }
@@ -151,10 +154,12 @@ def montar(db, user_id: int, sessao) -> dict:
     }
 
 
-def _inserir_exercicio(db, sessao_id: int, ordem: int, e: ExercicioPlano, volta: int = 0) -> None:
+def _inserir_exercicio(
+    db, sessao_id: int, ordem: int, e: ExercicioPlano, volta: int = 0, rir: int | None = None
+) -> None:
     db.execute(
         "INSERT INTO sessao_exercicios (sessao_id, ordem, exercicio_id, series_planejadas, reps_min, "
-        "reps_max, descanso_s, tecnica, biset, volta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "reps_max, descanso_s, tecnica, biset, volta, rir) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             sessao_id,
             ordem,
@@ -166,6 +171,7 @@ def _inserir_exercicio(db, sessao_id: int, ordem: int, e: ExercicioPlano, volta:
             e.tecnica,
             e.biset,
             volta,
+            rir,
         ),
     )
 
@@ -195,6 +201,7 @@ def abrir_sessao(db, user_id, data, nome, plano_id, plano_dia, local, exercicios
                 cur.lastrowid,
                 ordem,
                 e,
+                rir=getattr(e, "rir", None),  # só os do ciclo têm
             )
         db.execute("COMMIT")
     except sqlite3.IntegrityError:
@@ -219,6 +226,9 @@ def iniciar(dados: SessaoIn, request: Request, user_id: UserId, db: Db) -> dict:
         if not dia.exercicios:
             raise HTTPException(422, "dia_sem_musculacao")
         exercicios, nome, plano_id = dia.exercicios, dia.nome, meta["id"]
+        semana, perfil = semana_do_ciclo(db, user_id, plano), ler_perfil(db, user_id)
+        if semana and perfil:
+            exercicios = ajustar(plano, perfil, semana)[dados.plano_dia]
     data = _hoje(request)  # fuso do app (e o relógio de teste, quando há)
     try:
         sessao_id = abrir_sessao(db, user_id, data, nome, plano_id, dados.plano_dia, dados.local, exercicios)
@@ -491,8 +501,8 @@ def trocar_exercicio(id_: int, ordem: int, dados: TrocaIn, user_id: UserId, db: 
             pass  # o mesmo exercício, ou a mesma troca repetida (clique duplo, retry): nada muda
         elif feitas["n"] == 0:
             db.execute(
-                "UPDATE sessao_exercicios SET exercicio_id = ? WHERE sessao_id = ? AND ordem = ?",
-                (dados.exercicio_id, id_, ordem),
+                "UPDATE sessao_exercicios SET exercicio_id = ?, rir = ? WHERE sessao_id = ? AND ordem = ?",
+                (dados.exercicio_id, rir_na_troca(dados.exercicio_id, atual["rir"]), id_, ordem),
             )
         else:
             _dividir(db, id_, ordem, atual, feitas["ate"], dados.exercicio_id)
@@ -563,6 +573,7 @@ def _dividir(db, id_: int, ordem: int, atual, ate: int, novo: str) -> None:
             biset=atual["biset"],
         ),
         volta=atual["volta"] + voltas if no_biset else 0,
+        rir=rir_na_troca(novo, atual["rir"]),
     )
 
 

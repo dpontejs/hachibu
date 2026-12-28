@@ -551,6 +551,34 @@ def criar_tools(
         return _propor_plano("importar_plano", plano, justificativa, versao_base, True)
 
     @tool
+    def propor_ciclo(semana: int, justificativa: str) -> str:
+        """Ciclo de 12 semanas da musculação (periodização): três blocos com as séries subindo e as
+        semanas 4, 8 e 12 leves, com a carga guiada por repetições na reserva. semana: 1 para começar;
+        outra de 1 a 12 para mudar (pular a leve = a seguinte; antecipar a leve = a 4, 8 ou 12 do bloco);
+        0 para encerrar. Veja em ler_plano se já há um ciclo. Não mexe no plano. O aluno aprova no
+        card."""
+        db = connect(db_path)
+        try:
+            card = f.validar_ciclo(db, user_id, semana)
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        finally:
+            db.close()
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_ciclo",
+                "args": {"justificativa": justificativa, **card},
+                "descricao": f"{card['mudancas'][0]} Motivo: {justificativa}",
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        if decisao["visto"]["mudancas"] != card["mudancas"]:
+            return "aprovado, mas nada foi gravado: o ciclo mudou depois da proposta. Proponha de novo."
+        return aplicado(f.aplicar_ciclo, semana)
+
+    @tool
     def registrar_musculacao_feita(
         plano_dia: int, data: str | None = None, series: list[SerieFeitaIn] | None = None
     ) -> str:
@@ -831,6 +859,7 @@ def criar_tools(
         salvar_suplemento,
         remover_suplemento,
         marcar_suplemento_tomado,
+        propor_ciclo,
         registrar_musculacao_feita,
         propor_treino_do_dia,
         ler_cardapio,

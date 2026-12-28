@@ -96,4 +96,5 @@ def desativar_plano(db, user_id: int) -> bool:
     if db.execute("UPDATE planos SET ativo = 0 WHERE user_id = ? AND ativo = 1", (user_id,)).rowcount == 0:
         return False
     zerar_grupo(db, user_id)
+    db.execute("DELETE FROM ciclos WHERE user_id = ?", (user_id,))
     return True
