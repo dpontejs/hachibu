@@ -21,7 +21,9 @@ import {
   deTrabalho,
   gruposDe,
   proximaSerie,
+  linhasDoPlano,
   rotuloDe,
+  semLinha,
   tiposDe,
   type Linhas,
   textoReserva,
@@ -283,6 +285,7 @@ function Exercicio({
   onMarcar,
   onDesmarcar,
   onTipo,
+  onTirar,
   onTrocar,
   onDescanso,
   naSessao,
@@ -303,6 +306,8 @@ function Exercicio({
   onDesmarcar: (ordem: number) => void;
   /** Troca o tipo de uma série já feita. */
   onTipo: (feita: SerieFeita, tipo: TipoSerie) => void;
+  /** Tira a linha; devolve o exercício como ficou, ou null se não deu. */
+  onTirar: (ordem: number) => Promise<ExercicioSessao | null>;
   onTrocar: (exercicioId: string) => void;
   onDescanso: (segundos: number) => Promise<boolean>;
 }) {
@@ -396,6 +401,18 @@ function Exercicio({
     }));
   };
 
+  async function tirar(ordem: number) {
+    if (feitaEm(ordem) && !window.confirm("Tirar esta série? O que você marcou nela será apagado.")) return;
+    const ficou = await onTirar(ordem);
+    if (!ficou) return;
+    setTipoAberto(null);
+    // Era do plano: o servidor já conta uma a menos. Senão, era uma das acrescentadas na tela.
+    const extras = linhasDoPlano(ficou) < linhasDoPlano(e) ? linhas.extras : Math.max(0, linhas.extras - 1);
+    onLinhas({ extras, tipos: semLinha(linhas.tipos, ordem) });
+    setValores((atual) => semLinha(atual, ordem));
+    secao.current?.querySelector("h2")?.focus();
+  }
+
   return (
     <section ref={secao} className="sessao__exercicio" aria-label={e.nome}>
       <header>
@@ -467,7 +484,7 @@ function Exercicio({
               <button
                 type="button"
                 className={`vt sessao__n sessao__n--${tipo}`}
-                aria-label={`Tipo da linha ${ordem + 1}: ${TIPOS[tipo].nome}. Mudar`}
+                aria-label={`Tipo da linha ${ordem + 1}: ${TIPOS[tipo].nome}. Mudar ou tirar`}
                 aria-expanded={tipoAberto === ordem}
                 disabled={somenteLeitura || ocupado}
                 onClick={() => setTipoAberto((t) => (t === ordem ? null : ordem))}
@@ -528,6 +545,16 @@ function Exercicio({
                       </span>
                     </button>
                   ))}
+                  {tipos.length > 1 && (
+                    <button type="button" className="sessao__tirar" disabled={ocupado} onClick={() => void tirar(ordem)}>
+                      <span className="vt" aria-hidden="true">
+                        ×
+                      </span>
+                      <span>
+                        Tirar esta série <span className="mudo">só no treino de hoje</span>
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
             </li>
@@ -837,6 +864,11 @@ export default function SessaoTreino() {
         </datalist>
       </label>
 
+      {!somenteLeitura && sessao.exercicios.length > 0 && (
+        <p className="mudo sessao__aviso-busca">
+          Toque no número da série para marcar aquecimento, drop set ou falha, ou para tirá-la.
+        </p>
+      )}
       {gruposDe(sessao.exercicios).map((grupo) => {
         const itens = grupo.map((e, i) => (
           <Exercicio
@@ -866,6 +898,9 @@ export default function SessaoTreino() {
             onDesmarcar={(ordem) => void acao(() => api.desmarcarSerie(sessaoId, e.ordem, ordem))}
             onTipo={({ ordem, carga_kg, reps }, tipo) =>
               void acao(() => api.marcarSerie(sessaoId, { ordem_exercicio: e.ordem, ordem, carga_kg, reps, tipo }))
+            }
+            onTirar={async (ordem) =>
+              (await acao(() => api.tirarSerie(sessaoId, e, ordem)))?.exercicios.find((x) => x.ordem === e.ordem) ?? null
             }
             onDescanso={async (s) => (await acao(() => api.mudarDescanso(sessaoId, e.ordem, s))) !== null}
             onTrocar={(novo) =>
