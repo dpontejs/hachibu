@@ -3074,6 +3074,27 @@ ul.treino__alerta {
   padding: 0 4px;
   font-weight: 600;
 }
+.editar-dia__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.editar-dia__acoes button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--trilho);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--texto);
+  cursor: pointer;
+}
+.editar-dia__acoes button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .editar-dia__campos {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));

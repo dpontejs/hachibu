@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { api, mensagemDeErro, type DiaTreino, type ExercicioDia, type PlanoTreino, type Tecnica } from "../api";
+import Buscar from "./BuscarExercicio";
 
 const CAMPOS = [
   { campo: "series", rotulo: "Séries", min: 1, max: 10 },
@@ -18,6 +19,31 @@ const inicial = (e: ExercicioDia): Linha => ({
   descanso_s: String(e.descanso_s),
 });
 
+/** Um exercício novo entra com a prescrição mais comum, para o aluno ajustar. */
+const nova = (exercicio_id: string, nome: string): Linha => ({
+  exercicio_id, nome, grupo: null, series: "3", reps_min: "8", reps_max: "12", descanso_s: "90", tecnica: null, biset: false,
+});
+const MAX_EXERCICIOS = 15;
+
+/** Sem a linha `i`. Se ela fechava um biset, a de cima não emenda com a que vem depois. */
+const sem = (ls: Linha[], i: number) =>
+  ls.map((l, j) => (j === i - 1 && !ls[i].biset ? { ...l, biset: false } : l)).filter((_, j) => j !== i);
+
+/** Sobe (-1) ou desce (1) uma posição: dentro do biset, troca de lugar com o par; fora, o biset anda inteiro. */
+export function mover(ls: Linha[], i: number, d: -1 | 1): Linha[] {
+  const grupos: Linha[][] = [];
+  ls.forEach((l, j) => (j > 0 && ls[j - 1].biset ? grupos[grupos.length - 1].push(l) : grupos.push([l])));
+  const g = grupos.findIndex((x) => x.includes(ls[i]));
+  const k = grupos[g].indexOf(ls[i]);
+  const par = grupos[g][k + d];
+  if (par) {
+    const eu = grupos[g][k];
+    grupos[g][k + d] = { ...eu, biset: par.biset };
+    grupos[g][k] = { ...par, biset: eu.biset };
+  } else if (grupos[g + d]) [grupos[g], grupos[g + d]] = [grupos[g + d], grupos[g]];
+  return grupos.flat();
+}
+
 /** O que está errado na linha, dizendo como corrigir; null se está certa. */
 function problema(l: Linha): string | null {
   for (const { campo, rotulo, min, max } of CAMPOS) {
@@ -28,7 +54,7 @@ function problema(l: Linha): string | null {
   return null;
 }
 
-/** Muda à mão a prescrição de um dia do plano: séries, reps, descanso, técnica e biset. */
+/** Muda à mão a musculação de um dia do plano: os exercícios, a ordem e a prescrição. Só vale ao salvar. */
 export default function EditarDia({
   dia,
   versao,
@@ -45,10 +71,40 @@ export default function EditarDia({
   const [versaoBase] = useState(versao);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  // Busca aberta: para trocar o exercício desta posição, ou "novo".
+  const [buscando, setBuscando] = useState<number | "novo" | null>(null);
+  const raiz = useRef<HTMLElement>(null);
   const mudar = (i: number, m: Partial<Linha>) => setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, ...m } : l)));
 
-  async function salvar(ev: FormEvent) {
-    ev.preventDefault();
+  /** Mexer nas linhas tira o foco do botão tocado: volta para o exercício, ou para o primeiro. */
+  const focar = (id: string, botao?: string) =>
+    requestAnimationFrame(() => {
+      const linha = raiz.current?.querySelector(`[data-id="${CSS.escape(id)}"]`) ?? raiz.current?.querySelector("fieldset");
+      const alvo = botao && linha?.querySelector<HTMLButtonElement>(`[data-acao="${botao}"]:not(:disabled)`);
+      (alvo || linha?.querySelector<HTMLElement>("legend"))?.focus();
+    });
+  function escolher(id: string, nome: string) {
+    const onde = buscando;
+    setBuscando(null);
+    if (linhas.some((l, i) => l.exercicio_id === id && i !== onde)) return setErro(`${nome} já está neste treino.`);
+    setErro(null);
+    setLinhas((ls) => (onde === "novo" ? [...ls, nova(id, nome)] : ls.map((l, i) => (i === onde ? { ...l, exercicio_id: id, nome } : l))));
+    focar(id);
+  }
+  function levar(i: number, d: -1 | 1) {
+    setBuscando(null);
+    setLinhas((ls) => mover(ls, i, d));
+    focar(linhas[i].exercicio_id, d < 0 ? "subir" : "descer");
+  }
+  function tirar(i: number) {
+    setBuscando(null);
+    setErro(null);
+    setLinhas((ls) => sem(ls, i));
+    focar(linhas[i + 1]?.exercicio_id ?? "");
+  }
+  const jaTem = linhas.map((l) => l.exercicio_id);
+
+  async function salvar() {
     if (salvando) return;
     const errado = linhas.map(problema).find(Boolean);
     if (errado) return setErro(errado);
@@ -77,12 +133,37 @@ export default function EditarDia({
   }
 
   return (
-    <form className="editar-dia" aria-label={`Editar ${dia.nome}`} onSubmit={salvar} noValidate>
+    // Não é um <form>: a busca abre outro dentro dele (criar exercício), e um não cabe no outro.
+    <section ref={raiz} role="form" className="editar-dia" aria-label={`Editar ${dia.nome}`}>
       {linhas.map((l, i) => {
         const proximo = linhas[i + 1];
         return (
-          <fieldset key={l.exercicio_id}>
-            <legend>{l.nome}</legend>
+          <fieldset key={l.exercicio_id} data-id={l.exercicio_id}>
+            <legend tabIndex={-1}>{l.nome}</legend>
+            <div className="editar-dia__acoes">
+              <button type="button" data-acao="subir" aria-label={`Subir ${l.nome}`} disabled={i === 0} onClick={() => levar(i, -1)}>
+                ↑
+              </button>
+              <button type="button" data-acao="descer" aria-label={`Descer ${l.nome}`} disabled={!proximo} onClick={() => levar(i, 1)}>
+                ↓
+              </button>
+              <button
+                type="button"
+                aria-label={`Trocar ${l.nome}`}
+                aria-expanded={buscando === i}
+                onClick={() => setBuscando((b) => (b === i ? null : i))}
+              >
+                trocar
+              </button>
+              {linhas.length > 1 && (
+                <button type="button" aria-label={`Tirar ${l.nome}`} onClick={() => tirar(i)}>
+                  tirar
+                </button>
+              )}
+            </div>
+            {buscando === i && (
+              <Buscar trocarDe={l.exercicio_id} naSessao={jaTem} onEscolher={escolher} onFechar={() => setBuscando(null)} />
+            )}
             <div className="editar-dia__campos">
               {CAMPOS.map(({ campo, rotulo }) => (
                 <label key={campo} className="campo">
@@ -120,7 +201,16 @@ export default function EditarDia({
           </fieldset>
         );
       })}
-      <p className="mudo">Vale a partir do próximo treino. Para trocar exercícios do plano, peça ao coach.</p>
+      {buscando === "novo" ? (
+        <Buscar onEscolher={escolher} onFechar={() => setBuscando(null)} />
+      ) : (
+        linhas.length < MAX_EXERCICIOS && (
+          <button type="button" className="sessao__link" onClick={() => setBuscando("novo")}>
+            + exercício
+          </button>
+        )
+      )}
+      <p className="mudo">Vale a partir do próximo treino, depois de salvar.</p>
       {erro && (
         <p className="aviso" role="alert">
           {erro}
@@ -130,10 +220,10 @@ export default function EditarDia({
         <button type="button" className="botao-fantasma" onClick={aoFechar} disabled={salvando}>
           Cancelar
         </button>
-        <button type="submit" className="botao" disabled={salvando}>
+        <button type="button" className="botao" onClick={() => void salvar()} disabled={salvando}>
           {salvando ? "Salvando…" : "Salvar no plano"}
         </button>
       </div>
-    </form>
+    </section>
   );
 }

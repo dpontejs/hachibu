@@ -1188,7 +1188,7 @@ export default function Treino() {
                     aria-label={`Editar ${plano.dias[visto].nome}`}
                     onClick={() => setEditando(visto)}
                   >
-                    editar no plano: séries, descanso e técnicas
+                    editar no plano: exercícios, séries e técnicas
                   </button>
                 )}
               </>
