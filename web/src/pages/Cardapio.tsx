@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, mensagemDeErro, type Cardapio as CardapioSemana } from "../api";
+import { api, mensagemDeErro, type Cardapio as CardapioSemana, type CardapioSalvo } from "../api";
 import { abrirCoachCom, EVENTO_CARDAPIO } from "../coach/abrir";
+import CriarCardapio from "../components/CriarCardapio";
 import EscolhaOpcao from "../components/EscolhaOpcao";
 import SemanaAjustada from "../components/SemanaAjustada";
 import { decimal } from "../formato";
 import EditarRefeicao from "./EditarRefeicao";
+import NovaRefeicao from "./NovaRefeicao";
+import OrganizarRefeicoes from "./OrganizarRefeicoes";
 
 const CURTOS = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
 // 0 = segunda, como no backend.
@@ -17,14 +20,24 @@ export default function Cardapio() {
   const [cardapio, setCardapio] = useState<CardapioSemana | null | undefined>(undefined);
   const [erro, setErro] = useState<string | null>(null);
   const [dia, setDia] = useState(diaDeHoje);
-  // Refeição (posição no dia) e opção em edição.
-  const [editando, setEditando] = useState<{ refeicao: number; opcao: number } | null>(null);
+  // Refeição (posição no dia) e opção em edição, uma nova, ou a ordem do dia.
+  const [editando, setEditando] = useState<{ refeicao: number; opcao: number } | "nova" | "organizar" | null>(null);
   const [salvo, setSalvo] = useState<string[] | null>(null);
   const painel = useRef<HTMLHeadingElement>(null);
   const fechar = () => {
     setEditando(null);
     painel.current?.focus();
   };
+
+  function gravado({ cardapio: novo, avisos }: CardapioSalvo) {
+    setCardapio(novo);
+    setSalvo(avisos);
+    setEditando(null);
+    // Depois de desenhar: ao criar, o painel ainda não estava na tela.
+    requestAnimationFrame(() => painel.current?.focus());
+    // As compras (aba montada ao lado) saem do cardápio.
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+  }
 
   const carregar = useCallback(() => {
     api
@@ -73,6 +86,7 @@ export default function Cardapio() {
         >
           MONTAR COM O COACH
         </button>
+        <CriarCardapio aoSalvar={gravado} />
         <SemanaAjustada />
       </section>
     );
@@ -82,6 +96,14 @@ export default function Cardapio() {
   // Semana com dias altos: no baixo, as porções menores; no alto, o cardápio não vale.
   const ajuste = cardapio.ajustes?.[dia] ?? null;
   const doDia = ajuste ? ajuste.modelo : modelo;
+  const abrir = (o: NonNullable<typeof editando>) => {
+    setSalvo(null);
+    setEditando(o);
+  };
+  const cancelar = () => {
+    fechar();
+    carregar(); // se o servidor recusou por ter mudado em outro lugar, reabrir parte do atual
+  };
 
   return (
     <section className="cardapio" aria-label="Cardápio">
@@ -99,6 +121,7 @@ export default function Cardapio() {
             aria-pressed={i === dia}
             aria-label={cardapio.semana[i].dia}
             onClick={() => {
+              if (editando && i !== dia && !window.confirm("Sair da edição sem salvar?")) return;
               setDia(i);
               setEditando(null);
               setSalvo(null);
@@ -143,23 +166,12 @@ export default function Cardapio() {
               )}
             </div>
           )}
-          {editando ? (
-            <EditarRefeicao
-              cardapio={cardapio}
-              dia={dia}
-              {...editando}
-              aoFechar={() => {
-                fechar();
-                carregar(); // se o servidor recusou por ter mudado em outro lugar, reabrir parte do atual
-              }}
-              aoSalvar={(novo, avisos) => {
-                setCardapio(novo);
-                setSalvo(avisos);
-                fechar();
-                // As compras (aba montada ao lado) saem do cardápio.
-                window.dispatchEvent(new Event(EVENTO_CARDAPIO));
-              }}
-            />
+          {editando === "nova" ? (
+            <NovaRefeicao cardapio={cardapio} dia={dia} aoFechar={cancelar} aoSalvar={gravado} />
+          ) : editando === "organizar" ? (
+            <OrganizarRefeicoes cardapio={cardapio} dia={dia} aoFechar={cancelar} aoSalvar={gravado} />
+          ) : editando ? (
+            <EditarRefeicao cardapio={cardapio} dia={dia} {...editando} aoFechar={cancelar} aoSalvar={gravado} />
           ) : null}
           {/* Escondida, e não desmontada, durante a edição: a opção escolhida em cada refeição continua. */}
           <div hidden={editando !== null}>
@@ -170,14 +182,23 @@ export default function Cardapio() {
                   r={r}
                   aoEditar={
                     cardapio.edicao &&
-                    ((opcao) => {
-                      setSalvo(null);
-                      setEditando({ refeicao: i, opcao });
-                    })
+                    ((opcao) => abrir({ refeicao: i, opcao }))
                   }
                 />
               ))}
             </dl>
+            {cardapio.edicao && doDia && (
+              <div className="cardapio__acoes">
+                {doDia.refeicoes.length < 8 && (
+                  <button type="button" className="treino__livre" onClick={() => abrir("nova")}>
+                    + refeição
+                  </button>
+                )}
+                <button type="button" className="treino__livre" onClick={() => abrir("organizar")}>
+                  organizar o dia
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}

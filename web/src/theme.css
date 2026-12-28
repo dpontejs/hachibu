@@ -1568,6 +1568,62 @@ a.abas__aba {
 .editar-refeicao .prato {
   padding: 0;
 }
+.editar-refeicao .campo select {
+  width: 100%;
+  min-height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  padding: 10px 12px;
+  font-size: 16px; /* 16 px evita o zoom automático do iOS */
+}
+.organizar,
+.cardapio__dias-feitos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.organizar li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.organizar input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  background: var(--bg);
+  border: 1px solid var(--trilho);
+  border-radius: 6px;
+  font-size: 16px;
+}
+.cardapio__criar,
+.cardapio__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.cardapio__acoes button {
+  min-height: 44px;
+}
+.cardapio__dias-feitos button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--trilho);
+  border-radius: var(--raio-p);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .editar-refeicao__dias {
   margin: 0;
   padding: 4px 12px;

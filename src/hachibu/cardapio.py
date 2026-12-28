@@ -11,7 +11,15 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from hachibu import memorias
 from hachibu import semana as _semana
@@ -25,6 +33,7 @@ from hachibu.semana import DIAS
 # Cada dia-modelo fica a até ±10% da meta de kcal e com pelo menos 90% da proteína.
 TOLERANCIA_KCAL = 0.10
 PISO_PROTEINA = 0.90
+MAX_REFEICOES = 8
 
 Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 
@@ -90,7 +99,7 @@ class RefeicaoCardapio(BaseModel):
 class DiaModelo(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: Nome = Field(description="ex.: A, B, Fim de semana")
-    refeicoes: list[RefeicaoCardapio] = Field(min_length=1, max_length=8)
+    refeicoes: list[RefeicaoCardapio] = Field(min_length=1, max_length=MAX_REFEICOES)
 
 
 class CardapioIn(BaseModel):
@@ -565,26 +574,68 @@ def _separar_dia(dados: dict, modelo: dict, dia: int) -> dict:
     return copia
 
 
-@router.put("/cardapio/refeicao")
-def rota_editar_refeicao(dados: EdicaoRefeicaoIn, request: Request, user_id: UserId, db: Db) -> dict:
-    """O aluno muda à mão os itens de uma refeição. A meta e as restrições só avisam: a trava é para o
-    coach."""
+def _para_mudar(db, user_id: int, versao_base: int, nome: str, so_no_dia: int | None) -> tuple:
+    """(ativo, cópia solta do cardápio, o dia-modelo nela), conferidos contra o que a tela tinha."""
     atual = ativo(db, user_id)
     if atual is None:
         raise HTTPException(404, "cardapio_inexistente")
-    meta, cardapio = atual
-    if meta["versao"] != dados.versao_base:
+    if atual[0]["versao"] != versao_base:
         raise HTTPException(409, "cardapio_mudou")
-    novo = cardapio.model_dump()
-    modelo = next((m for m in novo["modelos"] if m["nome"] == dados.modelo), None)
-    if (
-        modelo is None
-        or dados.refeicao >= len(modelo["refeicoes"])
-        or dados.opcao > len(modelo["refeicoes"][dados.refeicao]["alternativas"])
+    novo = atual[1].model_dump()
+    modelo = next((m for m in novo["modelos"] if m["nome"] == nome), None)
+    if modelo is None:
+        raise HTTPException(404, "refeicao_inexistente")
+    if so_no_dia is not None and novo["semana"][so_no_dia] != nome:
+        raise HTTPException(422, "dia_de_outro_modelo")
+    return atual, novo, modelo
+
+
+def _so_o_dia(novo: dict, modelo: dict, so_no_dia: int | None) -> dict:
+    """O dia-modelo a mudar: ele mesmo, ou uma cópia só para o dia, se outros dias também o usam."""
+    if so_no_dia is not None and novo["semana"].count(modelo["nome"]) > 1:
+        return _separar_dia(novo, modelo, so_no_dia)
+    return modelo
+
+
+def _gravar_do_aluno(
+    request: Request, db, user_id: int, atual: tuple | None, novo: dict, modelo: str, ids: list[int]
+) -> dict:
+    """Grava o que o aluno mudou à mão no dia `modelo`, com os alimentos `ids`. A meta e as restrições só
+    avisam: a trava é para o coach."""
+    try:
+        cardapio = CardapioIn.model_validate(novo)
+    except ValidationError:
+        raise HTTPException(422, "cardapio_invalido") from None
+    metas = ler_metas(db, user_id)
+    if metas is None:
+        raise HTTPException(409, "perfil_incompleto")
+    restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
+    try:
+        _, erros, contrarias = problemas(db, cardapio, metas.kcal, metas.proteina_g, restricoes, user_id)
+        if atual is None:
+            gravar(db, user_id, cardapio, None)
+        elif cardapio != atual[1]:
+            gravar(db, user_id, cardapio, atual[0]["versao"], atual[0]["origem"])
+    except AlimentosInexistentes:
+        raise HTTPException(422, "alimento_inexistente") from None
+    except VersaoMudou:
+        raise HTTPException(409, "cardapio_mudou") from None
+    nomes = tuple(f"{a['nome']} contraria" for a in alimentos_por_id(db, ids).values()) if ids else ()
+    return rota_cardapio(request, user_id, db) | {
+        "modelo": modelo,
+        "avisos": [e for e in erros if e.startswith(f"dia {modelo}:")]
+        + [c for c in contrarias if c.startswith(nomes)],
+    }
+
+
+@router.put("/cardapio/refeicao")
+def rota_editar_refeicao(dados: EdicaoRefeicaoIn, request: Request, user_id: UserId, db: Db) -> dict:
+    """O aluno muda à mão os itens de uma refeição."""
+    atual, novo, modelo = _para_mudar(db, user_id, dados.versao_base, dados.modelo, dados.so_no_dia)
+    if dados.refeicao >= len(modelo["refeicoes"]) or dados.opcao > len(
+        modelo["refeicoes"][dados.refeicao]["alternativas"]
     ):
         raise HTTPException(404, "refeicao_inexistente")
-    if dados.so_no_dia is not None and novo["semana"][dados.so_no_dia] != dados.modelo:
-        raise HTTPException(422, "dia_de_outro_modelo")
 
     def opcao_de(m: dict) -> dict:
         r = m["refeicoes"][dados.refeicao]
@@ -592,28 +643,150 @@ def rota_editar_refeicao(dados: EdicaoRefeicaoIn, request: Request, user_id: Use
 
     itens = [i.model_dump() for i in dados.itens]
     if itens != opcao_de(modelo)["itens"]:
-        if dados.so_no_dia is not None and novo["semana"].count(dados.modelo) > 1:
-            modelo = _separar_dia(novo, modelo, dados.so_no_dia)
+        modelo = _so_o_dia(novo, modelo, dados.so_no_dia)
         # Os números escritos na dieta eram dos itens antigos: daqui em diante vale a conta.
         opcao_de(modelo).update(itens=itens, declarado=None)
-        cardapio = CardapioIn.model_validate(novo)
-    metas = ler_metas(db, user_id)
-    restricoes = [m.texto for m in memorias.listar(db, user_id) if m.tipo == "restricao"]
-    try:
-        _, erros, contrarias = problemas(db, cardapio, metas.kcal, metas.proteina_g, restricoes, user_id)
-        if cardapio is not atual[1]:
-            gravar(db, user_id, cardapio, dados.versao_base, meta["origem"])
-    except AlimentosInexistentes:
-        raise HTTPException(422, "alimento_inexistente") from None
-    except VersaoMudou:
-        raise HTTPException(409, "cardapio_mudou") from None
-    editados = alimentos_por_id(db, [i.alimento_id for i in dados.itens]).values()
-    nomes = tuple(f"{a['nome']} contraria" for a in editados)
-    return rota_cardapio(request, user_id, db) | {
-        "modelo": modelo["nome"],
-        "avisos": [e for e in erros if e.startswith(f"dia {modelo['nome']}:")]
-        + [c for c in contrarias if c.startswith(nomes)],
-    }
+    ids = [i.alimento_id for i in dados.itens]
+    return _gravar_do_aluno(request, db, user_id, atual, novo, modelo["nome"], ids)
+
+
+class NovaRefeicaoIn(BaseModel):
+    """Sem `versao_base`, é a primeira refeição de um cardápio novo, que vale para a semana toda."""
+
+    model_config = ConfigDict(extra="forbid")
+    versao_base: int | None = None
+    modelo: str | None = None
+    so_no_dia: int | None = Field(default=None, ge=0, le=6)
+    nome: Nome
+    itens: list[ItemCardapio] = Field(min_length=1, max_length=15)
+
+
+def _semana_toda(refeicoes: list[dict]) -> dict:
+    return {"modelos": [{"nome": "A", "refeicoes": refeicoes}], "semana": ["A"] * 7}
+
+
+@router.post("/cardapio/refeicao", status_code=201)
+def rota_nova_refeicao(dados: NovaRefeicaoIn, request: Request, user_id: UserId, db: Db) -> dict:
+    refeicao = dados.model_dump(include={"nome", "itens"})
+    if dados.versao_base is None:
+        atual, novo = None, _semana_toda([refeicao])
+        nome = "A"
+    else:
+        atual, novo, modelo = _para_mudar(db, user_id, dados.versao_base, dados.modelo or "", dados.so_no_dia)
+        if len(modelo["refeicoes"]) >= MAX_REFEICOES:
+            raise HTTPException(422, "refeicoes_demais")
+        modelo = _so_o_dia(novo, modelo, dados.so_no_dia)
+        modelo["refeicoes"].append(refeicao)
+        nome = modelo["nome"]
+    ids = [i.alimento_id for i in dados.itens]
+    return _gravar_do_aluno(request, db, user_id, atual, novo, nome, ids)
+
+
+class RefeicaoNaOrdem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    de: int = Field(ge=0)  # posição que ela tinha
+    nome: Nome
+
+
+class RefeicoesIn(BaseModel):
+    """Como o dia fica: na ordem nova, com os nomes; a que não vem, sai."""
+
+    model_config = ConfigDict(extra="forbid")
+    versao_base: int
+    modelo: str
+    so_no_dia: int | None = Field(default=None, ge=0, le=6)
+    refeicoes: list[RefeicaoNaOrdem] = Field(min_length=1, max_length=MAX_REFEICOES)
+
+
+@router.put("/cardapio/refeicoes")
+def rota_organizar(dados: RefeicoesIn, request: Request, user_id: UserId, db: Db) -> dict:
+    atual, novo, modelo = _para_mudar(db, user_id, dados.versao_base, dados.modelo, dados.so_no_dia)
+    posicoes = [r.de for r in dados.refeicoes]
+    if max(posicoes) >= len(modelo["refeicoes"]) or len(set(posicoes)) < len(posicoes):
+        raise HTTPException(404, "refeicao_inexistente")
+    ficam = [modelo["refeicoes"][r.de] | {"nome": r.nome} for r in dados.refeicoes]
+    if ficam != modelo["refeicoes"]:
+        modelo = _so_o_dia(novo, modelo, dados.so_no_dia)
+        modelo["refeicoes"] = ficam
+    return _gravar_do_aluno(request, db, user_id, atual, novo, modelo["nome"], [])
+
+
+class DiaIgualIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    versao_base: int
+    dia: int = Field(ge=0, le=6)
+    modelo: str
+
+
+@router.put("/cardapio/dia")
+def rota_dia_igual(dados: DiaIgualIn, request: Request, user_id: UserId, db: Db) -> dict:
+    """O dia passa a usar outro dia-modelo. O que ficar sem nenhum dia na semana sai do cardápio."""
+    atual, novo, modelo = _para_mudar(db, user_id, dados.versao_base, dados.modelo, None)
+    novo["semana"][dados.dia] = modelo["nome"]
+    novo["modelos"] = [m for m in novo["modelos"] if m["nome"] in novo["semana"]]
+    return _gravar_do_aluno(request, db, user_id, atual, novo, modelo["nome"], [])
+
+
+# ---------- a partir de um dia registrado ----------
+
+DIAS_REGISTRADOS = 14
+# Refeição com os alimentos (só com as calorias não dá para repetir) e que não veio de uma dose de suplemento,
+# que já tem a rotina dela.
+_REPETIVEL = (
+    "user_id = ? "
+    "AND EXISTS (SELECT 1 FROM meal_items i WHERE i.meal_id = meals.id AND i.food_id IS NOT NULL) "
+    "AND NOT EXISTS (SELECT 1 FROM suplementos_tomados t WHERE t.meal_id = meals.id)"
+)
+
+
+@router.get("/cardapio/dias-registrados")
+def rota_dias_registrados(request: Request, user_id: UserId, db: Db) -> list[dict]:
+    desde = date.fromisoformat(_hoje(request)) - timedelta(days=DIAS_REGISTRADOS)
+    dias: dict[str, dict] = {}
+    for r in db.execute(
+        f"SELECT data, nome, kcal FROM meals WHERE {_REPETIVEL} AND data >= ? "
+        "ORDER BY data DESC, criado_em, id",
+        (user_id, desde.isoformat()),
+    ):
+        dia = dias.setdefault(r["data"], {"data": r["data"], "refeicoes": [], "kcal": 0})
+        dia["refeicoes"].append(r["nome"])
+        dia["kcal"] += r["kcal"]
+    return [d | {"kcal": round(d["kcal"])} for d in dias.values()]
+
+
+class DoDiaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: date
+
+
+@router.post("/cardapio/do-dia", status_code=201)
+def rota_do_dia(dados: DoDiaIn, request: Request, user_id: UserId, db: Db) -> dict:
+    """Cardápio novo com o que o aluno comeu num dia, igual para a semana toda: ponto de partida."""
+    refeicoes, avisos = [], []
+    for r in db.execute(
+        f"SELECT id, nome FROM meals WHERE {_REPETIVEL} AND data = ? ORDER BY criado_em, id",
+        (user_id, dados.data.isoformat()),
+    ).fetchall():
+        itens = db.execute(
+            "SELECT food_id AS alimento_id, gramas FROM meal_items "
+            "WHERE meal_id = ? AND food_id IS NOT NULL AND gramas > 0 ORDER BY id",
+            (r["id"],),
+        ).fetchall()
+        if itens:
+            refeicoes.append({"nome": r["nome"].strip()[:30].strip(), "itens": [dict(i) for i in itens]})
+    if not refeicoes:
+        raise HTTPException(404, "dia_sem_refeicoes")
+    # O cardápio tem limites que o diário não tem: o que não coube é dito, não some em silêncio.
+    if len(refeicoes) > MAX_REFEICOES:
+        avisos.append(f"Só cabem {MAX_REFEICOES} refeições: as últimas do dia ficaram de fora.")
+    for r in refeicoes[:MAX_REFEICOES]:
+        if len(r["itens"]) > 15 or any(i["gramas"] > 1500 for i in r["itens"]):
+            avisos.append(f"{r['nome']}: cabem 15 itens de até 1500 g cada. Confira o que ficou.")
+            r["itens"] = [i | {"gramas": min(i["gramas"], 1500)} for i in r["itens"][:15]]
+    novo = _semana_toda(refeicoes[:MAX_REFEICOES])
+    ids = [i["alimento_id"] for r in novo["modelos"][0]["refeicoes"] for i in r["itens"]]
+    salvo = _gravar_do_aluno(request, db, user_id, None, novo, "A", ids)
+    return salvo | {"avisos": avisos + salvo["avisos"]}
 
 
 def planejado(db, user_id: int, dia: str) -> dict | None:
