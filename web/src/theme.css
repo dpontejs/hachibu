@@ -1431,7 +1431,14 @@ a.abas__aba {
   gap: 10px;
   min-height: 48px;
 }
+.editar-refeicao p .vt {
+  font-size: 18px;
+}
+ul.treino__alerta {
+  padding-left: 28px;
+}
 .editar-refeicao__dias input {
+  flex: none;
   width: 22px;
   height: 22px;
   accent-color: var(--acento);
