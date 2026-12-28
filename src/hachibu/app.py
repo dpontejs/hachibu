@@ -28,6 +28,7 @@ from hachibu.config import Settings
 from hachibu.db import connect, migrate
 from hachibu.treino import aerobico as treino_aerobico
 from hachibu.treino import ciclismo as treino_ciclismo
+from hachibu.treino import ciclo as treino_ciclo
 from hachibu.treino import meus_exercicios
 from hachibu.treino import rotas as treino_rotas
 from hachibu.treino import sessoes as treino_sessoes
@@ -50,6 +51,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(diario.router)
     app.include_router(alimentos.router)
     app.include_router(meus_exercicios.router)
+    app.include_router(treino_ciclo.router)
     app.include_router(coach_rotas.router)
     app.include_router(memorias.router)
     app.include_router(treino_rotas.router)

@@ -785,6 +785,59 @@ input[type="number"] {
 .meus-alimentos__acoes button {
   min-height: 48px;
 }
+.ciclo,
+.ciclo__convite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ciclo {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--trilho);
+}
+.ciclo p,
+.ciclo__convite p {
+  margin: 0;
+}
+.ciclo__convite[open] > :not(summary) {
+  margin-top: 8px;
+}
+.ciclo__convite summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--mudo);
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ciclo__semanas {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.ciclo__semanas i {
+  flex: 1;
+  height: 14px;
+  background: var(--trilho);
+}
+.ciclo__semanas .leve {
+  height: 7px;
+}
+.ciclo__semanas .feita {
+  background: var(--acento);
+  opacity: 0.45;
+}
+.ciclo__semanas .atual {
+  background: var(--acento);
+}
+.ciclo__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.ciclo__acoes button {
+  min-height: 44px;
+}
 .meus-exercicios {
   display: flex;
   flex-direction: column;

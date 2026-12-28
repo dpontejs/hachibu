@@ -341,6 +341,21 @@ export interface ZonasCorrida {
   zonas: ZonaCorrida[];
 }
 
+export type Ciclo =
+  | { concluido: true }
+  | {
+      concluido: false;
+      semana: number;
+      bloco: number;
+      nome: string;
+      leve: boolean;
+      /** Treinos numa volta do rodízio (uma "semana" do ciclo) e quantos já foram feitos nela. */
+      treinos: number;
+      treinos_feitos: number;
+      /** Cada dia do plano como fica nesta semana, na ordem dos exercícios. */
+      dias: { series: number; tecnica: Tecnica | null; rir: number | null }[][];
+    };
+
 export interface PlanoTreino {
   /** Alvo de cada zona do pedal (potência ou FC); null sem medidor nem FC. */
   zonas_ciclismo?: { zona: number; pace: string }[] | null;
@@ -355,6 +370,8 @@ export interface PlanoTreino {
   /** Situação da progressão da corrida iniciante (semana 10 = concluída). */
   progressao?: { semana: number; faltam: number; concluida: boolean };
   dias: DiaTreino[];
+  /** Ciclo de 12 semanas em andamento; null sem ciclo. */
+  ciclo?: Ciclo | null;
   /** O que deixou de valer com o perfil atual (vazio = plano válido). */
   avisos: string[];
   tem_condicoes: boolean;
@@ -389,6 +406,8 @@ export interface ExercicioSessao {
   biset?: boolean;
   /** Volta do biset em que entrou, quando substitui outro no meio do treino. */
   volta?: number;
+  /** Repetições na reserva pedidas pela semana do ciclo. */
+  rir?: number | null;
   feitas: SerieFeita[];
   ultima: UltimaVez | null;
 }
@@ -924,6 +943,9 @@ export const api = {
     }
   },
   /** Muda à mão a musculação de um dia do plano: vira uma versão nova. */
+  /** Começa o ciclo ou muda a semana dele. */
+  irParaSemana: (semana: number) => request<unknown>("PUT", "/ciclo", { semana }),
+  encerrarCiclo: () => request<unknown>("DELETE", "/ciclo"),
   editarDiaDoPlano: (dia: number, versao_base: number, exercicios: Omit<ExercicioDia, "nome" | "grupo">[]) =>
     request<PlanoTreino>("PUT", `/plano/dias/${dia}/exercicios`, { versao_base, exercicios }),
   /** Recomeçar: tira o plano ativo (a versão fica no histórico). */
@@ -1088,6 +1110,8 @@ export function mensagemDeErro(e: unknown): string | null {
     if (e.detail === "cardapio_mudou") return "O cardápio mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "refeicao_inexistente") return "Essa refeição não existe mais.";
     if (e.detail === "alimento_inexistente") return "Um dos alimentos não existe mais. Tire e busque de novo.";
+    if (e.detail === "sem_musculacao") return "O plano não tem musculação. Monte um com o coach antes do ciclo.";
+    if (e.detail === "ciclo_inexistente") return "Esse ciclo já foi encerrado.";
     if (e.detail === "plano_mudou") return "O plano mudou em outro lugar. Feche a edição e abra de novo.";
     if (e.detail === "exercicios_demais") return "O treino já tem exercícios demais. Termine ou tire algum.";
     if (e.status === 422) return typeof e.detail === "string" ? e.detail : "Confira os campos.";

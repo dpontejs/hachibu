@@ -120,6 +120,14 @@ describe("SessaoTreino", () => {
     await waitFor(() => expect(chamadas.some((c) => c.method === "DELETE")).toBe(true));
   });
 
+  it("diz quantas repetições deixar na reserva, quando há ciclo", async () => {
+    const comReserva = [{ ...SUPINO, rir: 1 }, { ...SUPINO, ordem: 1, exercicio_id: "x", nome: "Extensora", rir: 0 }];
+    servidor((u) => (u === "/api/sessoes/7" ? json({ ...SESSAO, exercicios: comReserva }) : undefined));
+    renderSessao();
+    expect(await screen.findByRole("region", { name: "Supino reto com barra" })).toHaveTextContent("8–12 reps, pare com 1 na reserva");
+    expect(screen.getByRole("region", { name: "Extensora" })).toHaveTextContent("vá até a última que sair limpa");
+  });
+
   it("+ série acrescenta uma linha", async () => {
     servidor((u) => (u === "/api/sessoes/7" ? json(SESSAO) : undefined));
     const user = userEvent.setup();

@@ -238,3 +238,35 @@ def test_treino_do_personal_cria_so_o_que_nao_tem_par(c):
     assert not any("thrust" in n or "romeno" in n or "supino" in n for n in criados), criados
     texto = str(vistos[-1]["args"])
     assert "Elevação de quadril com barra" in texto and "Stiff com halteres" in texto
+
+
+def _ate_o_card(c, corpo, resposta, vezes=2):
+    for _ in range(vezes):
+        if corpo["pendente"]:
+            return corpo
+        corpo = falar(c, resposta, corpo["thread_id"])
+    return corpo
+
+
+def test_ciclo_comeca_e_a_semana_leve_e_antecipada(c):
+    c.put("/api/perfil", json=BASE | {"nivel": "intermediario"})
+    _gravar_rascunho(c)
+    corpo = falar(c, "Quero fazer uma periodização de 12 semanas na musculação.")
+    corpo = _ate_o_card(c, corpo, "Isso, pode começar.")
+    assert corpo["pendente"]["ferramenta"] == "propor_ciclo", corpo["pendente"]
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    assert c.get("/api/plano").json()["ciclo"]["semana"] == 1
+    corpo = falar(c, "Estou acabado essa semana, as cargas caíram. Quero antecipar a semana leve do ciclo.")
+    corpo = _ate_o_card(c, corpo, "Sim, pode antecipar.")
+    assert corpo["pendente"]["ferramenta"] == "propor_ciclo", corpo["pendente"]
+    assert "semana 4" in corpo["pendente"]["args"]["mudancas"][0]
+
+
+def test_mudar_o_plano_no_ciclo_nao_copia_as_series_da_semana(c):
+    c.put("/api/perfil", json=BASE | {"nivel": "intermediario"})
+    _gravar_rascunho(c)
+    c.put("/api/ciclo", json={"semana": 4})
+    corpo = falar(c, "Troca o leg press do meu plano por agachamento hack. Só isso.")
+    corpo = _ate_o_card(c, corpo, "Sim, pode propor.")
+    mudancas = corpo["pendente"]["args"]["mudancas"]
+    assert len(mudancas) == 1 and "Leg press" in mudancas[0] and "(3×" in mudancas[0], mudancas

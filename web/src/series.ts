@@ -53,6 +53,10 @@ export function anteriorDe(e: ExercicioSessao, tipos: TipoSerie[], ordem: number
   return { igual: mesmas[posicao], ultimaDoTipo: mesmas.at(-1) };
 }
 
+/** O quanto deixar sobrar ao parar a série, em palavras. */
+export const textoReserva = (rir: number) =>
+  rir === 0 ? "vá até a última que sair limpa" : `pare com ${rir} na reserva`;
+
 /** Exercícios em sequência ligados por biset (um sozinho é um grupo de um). */
 export function gruposDe(exercicios: ExercicioSessao[]): ExercicioSessao[][] {
   const grupos: ExercicioSessao[][] = [];

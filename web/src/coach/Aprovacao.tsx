@@ -256,6 +256,7 @@ export default function Aprovacao({
     : [];
   const semanaAjustada = pendente.ferramenta === "propor_semana";
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
+  const ciclo = pendente.ferramenta === "propor_ciclo";
   const exercicios =
     pendente.ferramenta === "propor_exercicios" ? (pendente.args.exercicios as ExercicioProprioIn[]) : null;
   const itensTreino = Array.isArray(pendente.args.itens)
@@ -324,6 +325,8 @@ export default function Aprovacao({
                       ? Array.isArray(pendente.args.dias) && pendente.args.dias.some((d) => d.delta > 0)
                         ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
                         : "SEMANA VOLTA AO NORMAL"
+                    : ciclo
+                      ? "CICLO DE TREINO"
                     : exercicios
                       ? "EXERCÍCIOS NOVOS"
                     : treinoDoDia
@@ -372,7 +375,7 @@ export default function Aprovacao({
             );
           })}
         </dl>
-      ) : perfilTreino && mudancas.length > 0 ? (
+      ) : (perfilTreino || ciclo) && mudancas.length > 0 ? (
         <ul className="aprovacao__mudancas" aria-label="Mudanças">
           {mudancas.map((m, i) => (
             <li key={i}>{m}</li>

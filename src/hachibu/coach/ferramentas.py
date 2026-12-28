@@ -36,6 +36,7 @@ from hachibu.perfil import gravar_perfil, ler_metas, plano_das_metas, recalcular
 from hachibu.perfil import ler_perfil as _ler_perfil
 from hachibu.treino import aerobico, meus_exercicios
 from hachibu.treino import ciclismo as ciclismo_mod
+from hachibu.treino import ciclo as ciclo_mod
 from hachibu.treino import zonas as zonas_mod
 from hachibu.treino.base import gerar_plano_base, referencia_de_volume
 from hachibu.treino.diferencas import diferencas, mudancas_por_divisao, resumo_semana
@@ -575,14 +576,30 @@ def ler_plano(db, user_id: int, agora: datetime | None = None, fuso: str = FUSO_
         )
     meta, plano = ativo
     semana = semana_corrida(db, user_id)
+    fila = dados_da_fila(db, user_id, plano, hoje(fuso, agora or datetime.now(UTC)), semana)
+    perfil = _perfil(db, user_id)
+    ciclo = ciclo_mod.ler_ciclo(db, user_id, plano)
+    if fila and ciclo and not ciclo["concluido"]:
+        do_dia = ciclo_mod.ajustar(plano, perfil, ciclo["semana"])[fila["proximo"]]
+        ciclo["proximo_treino"] = [
+            {
+                "exercicio_id": e.exercicio_id,
+                "series_nesta_semana": e.series,
+                "tecnica": e.tecnica,
+                "reserva": e.rir,
+            }
+            for e in do_dia
+        ]
     return {
         "versao": meta["versao"],
         "plano": plano.model_dump(),
         "legenda": _legenda(plano),
+        # O ciclo ajusta as séries na hora do treino; `plano` é a base e não leva esses números.
+        "ciclo": ciclo,
         "semana_corrida": semana,
-        "avisos": validar_plano(plano, _perfil(db, user_id), semana_corrida=semana),
+        "avisos": validar_plano(plano, perfil, semana_corrida=semana),
         # Musculação em rodízio: o treino de hoje é o próximo da fila (índice em `dias`), não o dia da semana.
-        "fila": dados_da_fila(db, user_id, plano, hoje(fuso, agora or datetime.now(UTC)), semana),
+        "fila": fila,
     }
 
 
@@ -778,6 +795,52 @@ def registrar_musculacao_feita(
     return {**feito, "fila": dados_da_fila(db, user_id, plano, dia_de_hoje, semana_corrida(db, user_id))}
 
 
+def _na_semana(db, user_id: int, dia: DiaPlano) -> list[ExercicioPlano]:
+    """As séries são as que o aluno aprovou; do ciclo vem só a reserva pedida nesta semana."""
+    semana = ciclo_mod.semana_do_ciclo(db, user_id, plano_ativo(db, user_id)[1])
+    return ciclo_mod.com_rir(dia.exercicios, semana) if semana else dia.exercicios
+
+
+def validar_ciclo(db, user_id: int, semana: int) -> dict:
+    """O que o card mostra ao começar (1), mudar de semana (2 a 12) ou encerrar (0) o ciclo."""
+    ativo = plano_ativo(db, user_id)
+    if ativo is None or not any(d.exercicios for d in ativo[1].dias):
+        raise ErroFerramenta("o aluno não tem musculação no plano: monte o plano antes do ciclo.")
+    if not 0 <= semana <= ciclo_mod.SEMANAS:
+        raise ErroFerramenta("semana vai de 1 a 12 (0 encerra o ciclo).")
+    atual = ciclo_mod.ler_ciclo(db, user_id, ativo[1])
+    if semana == 0:
+        if atual is None:
+            raise ErroFerramenta("não há ciclo para encerrar.")
+        return {"mudancas": ["O ciclo termina: os treinos voltam às séries do plano."]}
+    agora = f"semana {atual['semana']}" if atual and not atual["concluido"] else None
+    if agora and atual["semana"] == semana:
+        raise ErroFerramenta(f"o ciclo já está na semana {semana}.")
+    bloco = f"bloco {(semana - 1) // 4 + 1}, {ciclo_mod.BLOCOS[(semana - 1) // 4]}"
+    if ciclo_mod.leve(semana):
+        efeito = "Semana leve: cerca de 40% menos séries, com 3 repetições na reserva e sem técnicas."
+    else:
+        efeito = "As séries sobem a cada bloco, e as semanas 4, 8 e 12 são leves (cerca de 40% menos séries)."
+    return {
+        "mudancas": [
+            f"{agora} → semana {semana} ({bloco})"
+            if agora
+            else f"Ciclo de 12 semanas, a partir da {semana} ({bloco})",
+            efeito,
+            "Cada semana é uma volta completa do rodízio. O plano não muda.",
+        ]
+    }
+
+
+def aplicar_ciclo(db, user_id: int, semana: int) -> dict:
+    validar_ciclo(db, user_id, semana)
+    if semana == 0:
+        ciclo_mod.encerrar(db, user_id)
+        return {"ciclo": None}
+    ciclo_mod.ir_para(db, user_id, semana)
+    return {"ciclo": ciclo_mod.ler_ciclo(db, user_id, plano_ativo(db, user_id)[1])}
+
+
 def aplicar_treino_do_dia(
     db, user_id: int, base_dia: int, nome: str, exercicios: list[ExercicioPlano], agora: datetime, fuso: str
 ) -> dict:
@@ -799,7 +862,7 @@ def aplicar_treino_do_dia(
             meta["id"],
             base_dia,
             local["local"] if local else None,
-            DiaPlano(dia=base_dia, nome=card["nome"], exercicios=exercicios).exercicios,
+            _na_semana(db, user_id, DiaPlano(dia=base_dia, nome=card["nome"], exercicios=exercicios)),
         )
     except SessaoJaAberta:
         raise ErroFerramenta("já há um treino aberto: nada foi criado.") from None
