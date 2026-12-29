@@ -4101,8 +4101,32 @@ button.sessao__n:disabled {
   flex-direction: column;
   gap: 8px;
 }
-.planejado__botoes button {
-  min-height: 44px;
+.planejado__botoes button,
+.planejado__acoes button,
+.planejado__puladas button {
+  min-height: 48px;
+}
+.planejado__acoes {
+  display: flex;
+  gap: 8px;
+}
+.planejado__acoes .botao {
+  flex: 1;
+}
+.planejado__puladas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+.planejado__puladas li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .planejado__botoes {
   display: flex;

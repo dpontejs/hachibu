@@ -562,6 +562,8 @@ export interface RefeicaoPlanejada {
   proteina_g: number;
   /** Já há uma refeição registrada hoje com o mesmo nome. */
   feita: boolean;
+  /** O aluno avisou que não vai fazer esta refeição hoje. */
+  pulada: boolean;
   itens: { alimento_id: number; nome: string; gramas: number }[];
   /** A padrão (a primeira) e as alternativas da dieta, para o aluno escolher a que comeu. */
   opcoes?: { nome: string; kcal: number; proteina_g: number; itens: { alimento_id: number; nome: string; gramas: number }[] }[];
@@ -1088,6 +1090,8 @@ export const api = {
   diasRegistrados: () => request<{ data: string; refeicoes: string[]; kcal: number }[]>("GET", "/cardapio/dias-registrados"),
   cardapioDoDia: (data: string) => request<CardapioSalvo>("POST", "/cardapio/do-dia", { data }),
   planejadoHoje: () => request<{ hoje: PlanejadoHoje | null }>("GET", "/cardapio/hoje"),
+  pularRefeicao: (indice: number, nome: string, pulada: boolean) =>
+    request<{ hoje: PlanejadoHoje | null }>("PUT", "/cardapio/hoje/pulada", { indice, nome, pulada }),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
     request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),

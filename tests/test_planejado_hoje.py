@@ -1,10 +1,12 @@
 """Planejado de hoje: o dia-modelo do cardápio na data local, com ids e gramas para registrar num toque."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 
 from hachibu.cardapio import CardapioIn, gravar
+from hachibu.coach.tools import criar_tools
 from hachibu.db import connect
 from tests.test_cardapio import cardapio
 
@@ -91,3 +93,77 @@ def test_alimento_que_sumiu_da_taco_nao_derruba_o_planejado(relogio, settings, c
         db.close()
     cafe = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"][0]
     assert [i["alimento_id"] for i in cafe["itens"]] == [488, 182, 7]
+
+
+def pular(cliente, indice: int, nome: str, pulada: bool = True):
+    return cliente.put("/api/cardapio/hoje/pulada", json={"indice": indice, "nome": nome, "pulada": pulada})
+
+
+def estado(hoje: dict) -> list[tuple]:
+    return [(r["nome"], r["feita"], r["pulada"]) for r in hoje["refeicoes"]]
+
+
+def test_pular_vale_so_hoje_e_da_para_desfazer(app, relogio, com_cardapio):
+    antes = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
+    for _ in range(2):  # repetir o pedido não muda nada
+        r = pular(com_cardapio, 0, "Café")
+        assert r.status_code == 200
+    esperado = [("Café", False, True), ("Almoço", False, False), ("Jantar leve", False, False)]
+    assert estado(r.json()["hoje"]) == esperado
+    hoje = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
+    assert estado(hoje) == esperado and hoje["kcal"] == antes["kcal"]
+
+    app.state.agora = lambda: datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
+    amanha = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
+    assert not any(r["pulada"] for r in amanha["refeicoes"])
+
+    app.state.agora = lambda: datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
+    assert pular(com_cardapio, 0, "Café", False).json()["hoje"] == antes
+
+
+def test_registrar_uma_refeicao_pulada_vale_o_registro(relogio, com_cardapio):
+    pular(com_cardapio, 1, "Almoço")
+    com_cardapio.post("/api/refeicoes", json={"nome": "almoço", "itens": [{"alimento_id": 3, "gramas": 200}]})
+    hoje = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
+    assert estado(hoje)[1] == ("Almoço", True, False)
+
+
+def test_pular_um_de_dois_lanches_e_registrar_o_outro(relogio, settings, aluno):
+    lanche = {"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]}
+    dados = cardapio()
+    for m in dados["modelos"]:
+        m["refeicoes"] += [lanche, lanche]
+    db = connect(settings.db_path)
+    try:
+        gravar(db, 1, CardapioIn.model_validate(dados), None)
+    finally:
+        db.close()
+    assert estado(pular(aluno, 3, "Lanche").json()["hoje"])[3:] == [
+        ("Lanche", False, True),
+        ("Lanche", False, False),
+    ]
+    # O registro é do lanche que não foi pulado.
+    aluno.post("/api/refeicoes", json={"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]})
+    hoje = aluno.get("/api/cardapio/hoje").json()["hoje"]
+    assert estado(hoje)[3:] == [("Lanche", False, True), ("Lanche", True, False)]
+
+
+@pytest.mark.parametrize(("indice", "nome"), [(0, "Almoço"), (9, "Café")])
+def test_pular_com_a_tela_velha_e_recusado(relogio, com_cardapio, indice, nome):
+    assert pular(com_cardapio, indice, nome).status_code == 409
+    hoje = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
+    assert not any(r["pulada"] for r in hoje["refeicoes"])
+
+
+def test_pular_sem_cardapio_ou_de_outro_usuario(relogio, com_cardapio, make_user):
+    assert pular(make_user("b@x.com"), 0, "Café").status_code == 409
+    assert not any(r["pulada"] for r in com_cardapio.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"])
+
+
+def test_coach_ve_o_que_foi_pulado(relogio, settings, com_cardapio):
+    tools = {
+        t.name: t for t in criar_tools(settings.db_path, 1, lambda: datetime(2026, 12, 1, 18, 0, tzinfo=UTC))
+    }
+    assert json.loads(tools["saldo_do_dia"].invoke({}))["puladas"] == []
+    pular(com_cardapio, 0, "Café")
+    assert json.loads(tools["saldo_do_dia"].invoke({}))["puladas"] == ["Café"]

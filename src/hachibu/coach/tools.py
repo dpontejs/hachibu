@@ -191,7 +191,8 @@ def criar_tools(
 
     @tool
     def saldo_do_dia() -> str:
-        """Metas, quanto o aluno já consumiu hoje, quanto falta, água e as refeições do dia."""
+        """Metas, quanto o aluno já consumiu hoje, quanto falta, água, as refeições do dia e, em puladas, as
+        do cardápio que ele avisou que não vai fazer hoje."""
         return rodar(f.saldo_do_dia, agora(), fuso=fuso)
 
     @tool
