@@ -319,3 +319,39 @@ describe("Dieta importada com opções e meta nova", () => {
     expect(card).toHaveTextContent("Opção 2 (Mingau): Mingau · 121 g");
   });
 });
+
+describe("Ajuste de hoje", () => {
+  function card(args: object) {
+    render(
+      <Aprovacao
+        decidindo={false}
+        onDecidir={vi.fn()}
+        pendente={{
+          ferramenta: "propor_ajuste_do_dia",
+          descricao: "x",
+          args: { justificativa: "pizza", eventos: [], mudancas: [], meta: 2692, total: 2690, passa: 0, ...args },
+        }}
+      />,
+    );
+    return screen.getByRole("region", { name: /ajuste de hoje/i });
+  }
+
+  it("mostra o que entra, as porções que mudam e quanto passa da meta", () => {
+    const c = card({
+      eventos: [{ nome: "Pizza, 2 fatias", kcal: 600, no_lugar_de: null }],
+      mudancas: [{ nome: "Almoço", kcal_antes: 880, kcal_depois: 640, itens: [{ nome: "Arroz", antes: 250, depois: 120 }] }],
+      total: 2872,
+      passa: 180,
+    });
+    expect(c).toHaveTextContent("Pizza, 2 fatias: cerca de 600 kcal (estimativa), além das refeições.");
+    expect(c).toHaveTextContent("Arroz: 250 → 120 g");
+    expect(c).toHaveTextContent("Você vai passar cerca de 180 kcal da meta de hoje (2.872 de 2.692).");
+  });
+
+  it("no lugar de uma refeição e dentro da meta: não fala em passar", () => {
+    const c = card({ eventos: [{ nome: "Pizza", kcal: 600, no_lugar_de: "Jantar" }] });
+    expect(c).toHaveTextContent("no lugar de Jantar");
+    expect(c).toHaveTextContent("As outras refeições de hoje ficam como estão.");
+    expect(c).not.toHaveTextContent(/vai passar/i);
+  });
+});

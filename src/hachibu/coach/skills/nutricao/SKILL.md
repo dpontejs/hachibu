@@ -45,6 +45,14 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
   exagero e restrição.
 - Dia baixo tem limite (20%). O que não couber fica sem compensar, e tudo bem: uma semana não decide o resultado.
 
+## Só hoje: algo fora do cardápio ou refeição pulada
+- `propor_ajuste_do_dia` muda só o que falta comer hoje. O dia inteiro fora do cardápio, avisado antes (praia, festa),
+  é `propor_semana`.
+- Estimativas de partida: fatia média de pizza (~100 g) 250 a 300 kcal; hambúrguer artesanal 600 a 800; coxinha
+  média 250 a 300. Diga ao aluno o que assumiu.
+- Encolhem carboidrato e gordura, nunca abaixo de 40% da porção; a proteína fica. Se não couber, o aluno passa da meta
+  nesse dia e tudo bem: avise quanto e não proponha compensar amanhã.
+
 ## Dieta trazida pelo aluno
 - Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.
 - Copie como está: as mesmas refeições e quantidades. Medida caseira (colher, fatia, concha) vira gramas: diga ao aluno quais você estimou.

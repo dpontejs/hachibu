@@ -60,6 +60,12 @@ Como trabalhar:
   e use propor_semana: os outros dias da semana compensam. Se sobrar algo sem compensar, diga quanto e não
   force. Um
   dia que já passou do ponto não se compensa cortando os próximos: siga normal.
+- Algo fora do cardápio só hoje ("vou comer 2 fatias de pizza hoje"): se ele não disse, pergunte se é no
+  lugar de qual refeição ou além delas. Estime as kcal e os macros, diga que é estimativa e use
+  propor_ajuste_do_dia: o sistema recalcula o que falta hoje. Se passar da meta, avise quanto, sem drama e sem
+  cortar os outros dias. Refeição pulada: só redistribua se ele pedir, com a mesma ferramenta, sem evento.
+  Para desfazer, há um botão no "Planejado hoje" da tela Hoje. Quando ele contar que comeu, registre com o
+  mesmo nome do evento, senão ele conta duas vezes.
 - Restaurante ("vou comer no X, tem tal e tal"; foto do cardápio: leia com ler_documento_anexo, não com
   analisar_foto_refeicao): decomponha as opções em alimentos da TACO e compare com
   avaliar_pratos; recomende pelo que falta no dia. Nada é registrado até o aluno contar que comeu.

@@ -59,6 +59,15 @@ class Macros(BaseModel):
     gordura_g: float = Field(ge=0, le=500)
 
 
+class Evento(Macros):
+    """O que o aluno vai comer hoje fora do cardápio (ex.: pizza), com valores estimados."""
+
+    nome: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] = Field(
+        description="ex.: Pizza, 2 fatias"
+    )
+    kcal: float = Field(ge=30, le=5000)
+
+
 class OpcaoRefeicao(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: Nome = Field(description="como a dieta chama, ex.: Opção 2 (Mingau)")
@@ -267,30 +276,64 @@ NAO_ENCOLHEM = {"Carnes e derivados", "Pescados e frutos do mar", "Ovos e deriva
 PORCAO_MINIMA = 0.40
 
 
-def reduzir(modelo: DiaModelo, alimentos: dict[int, dict], corte: float) -> DiaModelo:
+def _encolhe(i: ItemCardapio, alimentos: dict[int, dict]) -> bool:
+    a = alimentos.get(i.alimento_id)  # um id que não existe mais fica como está
+    if a is None or a["categoria"] in NAO_ENCOLHEM:
+        return False
+    return a["kcal"] >= KCAL_MINIMA_100G and 4 * a["proteina_g"] < PROTEINA_MAXIMA * a["kcal"]
+
+
+def _movel(modelo: DiaModelo, alimentos: dict[int, dict]) -> float:
+    """As kcal do que pode encolher, nas opções padrão."""
+    return sum(
+        conta(alimentos, [i for i in r.itens if _encolhe(i, alimentos)])["kcal"] for r in modelo.refeicoes
+    )
+
+
+def reduzir(
+    modelo: DiaModelo, alimentos: dict[int, dict], corte: float, original: DiaModelo | None = None
+) -> DiaModelo:
     """O dia-modelo com `corte` kcal a menos, na mesma proporção em todos os itens que encolhem. As
-    alternativas encolhem igual."""
+    alternativas encolhem igual. `original`: as porções do cardápio, se `modelo` já é um dia reduzido: o
+    mínimo é sobre elas, para dois cortes seguidos não passarem dele."""
+    movel = _movel(modelo, alimentos)
+    minimo = PORCAO_MINIMA
+    if original is not None and movel:
+        minimo = min(PORCAO_MINIMA * _movel(original, alimentos) / movel, 1)
+    fator = max(1 - corte / movel, minimo) if movel else 1
 
-    def encolhe(i: ItemCardapio) -> bool:
-        a = alimentos.get(i.alimento_id)  # um id que não existe mais fica como está
-        if a is None or a["categoria"] in NAO_ENCOLHEM:
-            return False
-        return a["kcal"] >= KCAL_MINIMA_100G and 4 * a["proteina_g"] < PROTEINA_MAXIMA * a["kcal"]
+    def gramas(i: ItemCardapio) -> float:
+        return min(_porcao(i.gramas * fator, i.gramas), i.gramas) if _encolhe(i, alimentos) else i.gramas
 
-    movel = sum(conta(alimentos, [i for i in r.itens if encolhe(i)])["kcal"] for r in modelo.refeicoes)
-    fator = max(1 - corte / movel, PORCAO_MINIMA) if movel else 1
+    return _com_porcoes(modelo, alimentos, gramas)
 
-    def porcao(i: ItemCardapio) -> ItemCardapio:
-        if not encolhe(i):
-            return i
-        # De 5 em 5 g, que é o que se mede na balança; o pouco (óleo, manteiga), de 1 em 1.
-        passo = 5 if i.gramas >= 50 else 1
-        return i.model_copy(update={"gramas": min(max(round(i.gramas * fator / passo) * passo, 1), i.gramas)})
+
+# Redistribuir uma refeição pulada não pode virar um prato que ninguém come.
+AUMENTO_MAXIMO = 1.5
+
+
+def aumentar(modelo: DiaModelo, alimentos: dict[int, dict], mais: float) -> DiaModelo:
+    """O dia-modelo com `mais` kcal, na mesma proporção em todos os itens (a proteína sobe junto)."""
+    total = sum(
+        conta(alimentos, [i for i in r.itens if i.alimento_id in alimentos])["kcal"] for r in modelo.refeicoes
+    )
+    fator = min(1 + mais / total, AUMENTO_MAXIMO) if total else 1
+    return _com_porcoes(modelo, alimentos, lambda i: min(_porcao(i.gramas * fator, i.gramas), 1500))
+
+
+def _porcao(gramas: float, antes: float) -> float:
+    """De 5 em 5 g, que é o que se mede na balança; o pouco (óleo, manteiga), de 1 em 1."""
+    passo = 5 if antes >= 50 else 1
+    return max(round(gramas / passo) * passo, 1)
+
+
+def _com_porcoes(modelo: DiaModelo, alimentos: dict[int, dict], gramas) -> DiaModelo:
+    """O dia-modelo com `gramas(item)` em cada item, também nas alternativas."""
 
     def opcao(o):
-        itens = [porcao(i) for i in o.itens]
+        itens = [i.model_copy(update={"gramas": gramas(i)}) for i in o.itens]
         declarado = o.declarado
-        if declarado is not None:  # os números da dieta descem o mesmo que a conta desceu
+        if declarado is not None:  # os números da dieta mudam o mesmo que a conta mudou
             antes, depois = (
                 conta(alimentos, [i for i in lista if i.alimento_id in alimentos])
                 for lista in (o.itens, itens)
@@ -808,7 +851,7 @@ def rota_do_dia(dados: DoDiaIn, request: Request, user_id: UserId, db: Db) -> di
     return salvo | {"avisos": avisos + salvo["avisos"]}
 
 
-def _com_ordem(nomes: list[str]) -> list[tuple[str, int]]:
+def com_ordem(nomes: list[str]) -> list[tuple[str, int]]:
     """Cada refeição como (nome normalizado, qual delas): dois "Lanche" são ("lanche", 0) e ("lanche", 1)."""
     vistos = Counter()
     chaves = []
@@ -818,21 +861,75 @@ def _com_ordem(nomes: list[str]) -> list[tuple[str, int]]:
     return chaves
 
 
+def modelo_do_dia(db, user_id: int, dia: str) -> DiaModelo | None:
+    """O dia-modelo que vale em `dia` (ISO), antes do ajuste do dia. None sem cardápio ou em dia alto."""
+    atual = ativo(db, user_id)
+    if atual is None:
+        return None
+    quando = date.fromisoformat(dia)
+    return modelos_da_semana(db, user_id, atual[1], _semana.segunda_da_semana(quando))[quando.weekday()]
+
+
+class EventoDoDia(Evento):
+    no_lugar_de: int | None = Field(default=None, description="posição da refeição que ele substitui")
+
+
+class AjusteDoDia(BaseModel):
+    """O que o aluno aprovou para hoje: `modelo` tem as mesmas refeições do dia-modelo, na mesma ordem."""
+
+    modelo: DiaModelo
+    eventos: list[EventoDoDia] = []
+
+
+def ler_ajuste(db, user_id: int, dia: str, base: DiaModelo) -> tuple[AjusteDoDia | None, bool]:
+    """O ajuste que vale em `dia` e se há um que caiu porque o cardápio mudou depois dele."""
+    row = db.execute(
+        "SELECT base, ajuste FROM dias_ajustados WHERE user_id = ? AND data = ?",
+        (user_id, dia),
+    ).fetchone()
+    if row is None:
+        return None, False
+    if row["base"] != base.model_dump_json():
+        return None, True
+    return AjusteDoDia.model_validate_json(row["ajuste"]), False
+
+
+def estado_do_dia(
+    db, user_id: int, dia: str, chaves: list[tuple[str, int]]
+) -> tuple[set[tuple[str, int]], set[tuple[str, int]]]:
+    """Das refeições (`chaves` de `com_ordem`), quais já foram feitas e quais o aluno pulou."""
+    # Contagem por nome: dois "Lanche" no dia precisam de dois "Lanche" registrados.
+    registradas = Counter(
+        normalizar(r["nome"])
+        for r in db.execute("SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, dia))
+    )
+    puladas = {
+        (r["nome"], r["ordem"])
+        for r in db.execute(
+            "SELECT nome, ordem FROM refeicoes_puladas WHERE user_id = ? AND data = ?", (user_id, dia)
+        )
+    }
+    # As não puladas ficam com os registros primeiro; se sobrar, a pulada foi comida e vale o registro.
+    feitas = set()
+    for chave in sorted(chaves, key=lambda c: c in puladas):
+        if registradas[chave[0]] > 0:
+            registradas[chave[0]] -= 1
+            feitas.add(chave)
+    return feitas, puladas - feitas
+
+
 def planejado(db, user_id: int, dia: str) -> dict | None:
     """O dia-modelo de `dia` (ISO) com ids e gramas, para registrar uma refeição planejada em um toque.
 
     Uma refeição conta como feita quando já há uma refeição registrada no dia com o mesmo nome.
     shortcut: casa pelo nome; se o aluno passar a renomear o que registra, guardar o vínculo na refeição.
     """
-    atual = ativo(db, user_id)
-    if atual is None:
+    base = modelo_do_dia(db, user_id, dia)
+    if base is None:
         return None
-    cardapio = atual[1]
-    quando = date.fromisoformat(dia)
-    semana = quando.weekday()
-    modelo = modelos_da_semana(db, user_id, cardapio, _semana.segunda_da_semana(quando))[semana]
-    if modelo is None:
-        return None  # dia alto: o cardápio não vale
+    ajuste, caiu = ler_ajuste(db, user_id, dia, base)
+    modelo = ajuste.modelo if ajuste else base
+    eventos = ajuste.eventos if ajuste else []
     ids = sorted({i.alimento_id for r in modelo.refeicoes for _, itens, _ in opcoes(r) for i in itens})
     # Só os alimentos que ainda existem: um id fora da TACO some do item, não derruba o planejado.
     alimentos = {
@@ -841,11 +938,6 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
             f"SELECT id, nome, kcal, proteina_g FROM foods WHERE id IN ({', '.join('?' for _ in ids)})", ids
         )
     }
-    # Contagem por nome: dois "Lanche" no dia-modelo precisam de dois "Lanche" registrados.
-    registradas = Counter(
-        normalizar(r["nome"])
-        for r in db.execute("SELECT nome FROM meals WHERE user_id = ? AND data = ?", (user_id, dia))
-    )
 
     def opcao(nome, itens, declarado) -> dict:
         validos = [i for i in itens if i.alimento_id in alimentos]
@@ -867,41 +959,53 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
             "proteina_g": round(numeros["proteina_g"]),
         }
 
-    chaves = _com_ordem([r.nome for r in modelo.refeicoes])
-    puladas = {
-        (r["nome"], r["ordem"])
-        for r in db.execute(
-            "SELECT nome, ordem FROM refeicoes_puladas WHERE user_id = ? AND data = ?", (user_id, dia)
-        )
-    }
-    # As não puladas ficam com os registros primeiro; se sobrar, a pulada foi comida e vale o registro.
-    feitas = set()
-    for chave in sorted(chaves, key=lambda c: c in puladas):
-        if registradas[chave[0]] > 0:
-            registradas[chave[0]] -= 1
-            feitas.add(chave)
+    # A ordem vem do cardápio inteiro: trocar um dos dois "Lanche" pelo evento não muda qual é o outro.
+    linhas = list(zip(modelo.refeicoes, com_ordem([r.nome for r in modelo.refeicoes]), strict=True))
+    for e in eventos:
+        do_evento = (e, (normalizar(e.nome), 0))
+        if e.no_lugar_de is None:
+            linhas.append(do_evento)
+        else:
+            linhas[e.no_lugar_de] = do_evento
+    feitas, puladas = estado_do_dia(db, user_id, dia, [chave for _, chave in linhas])
 
     refeicoes = []
-    for r, chave in zip(modelo.refeicoes, chaves, strict=True):
-        todas = [opcao(*o) for o in opcoes(r)]
-        feita = chave in feitas
+    for r, chave in linhas:
+        fora = isinstance(r, Evento)
+        todas = [opcao(r.nome, [], r)] if fora else [opcao(*o) for o in opcoes(r)]
         # O topo (itens, kcal) é a opção padrão; `opcoes` traz todas, para o aluno escolher a que comeu.
         refeicoes.append(
             {
                 **todas[0],
                 "nome": r.nome,
+                "ordem": chave[1],
                 "opcoes": todas,
-                "feita": feita,
-                "pulada": chave in puladas and not feita,
+                "feita": chave in feitas,
+                "pulada": chave in puladas,
+                # Fora do cardápio, só com valores estimados: é com eles que se registra.
+                "evento": r.model_dump(include=set(MACROS)) if fora else None,
             }
         )
     return {
         "data": dia,
-        "dia": DIAS[semana],
+        "dia": DIAS[date.fromisoformat(dia).weekday()],
         "modelo": modelo.nome,
-        "kcal": sum(r["kcal"] for r in refeicoes),
-        "proteina_g": sum(r["proteina_g"] for r in refeicoes),
+        # O que ele vai comer hoje: a pulada não entra.
+        "kcal": sum(r["kcal"] for r in refeicoes if not r["pulada"]),
+        "proteina_g": sum(r["proteina_g"] for r in refeicoes if not r["pulada"]),
         "refeicoes": refeicoes,
+        "ajuste": {
+            "eventos": [
+                {
+                    "nome": e.nome,
+                    "no_lugar_de": None if e.no_lugar_de is None else base.refeicoes[e.no_lugar_de].nome,
+                }
+                for e in eventos
+            ]
+        }
+        if ajuste
+        else None,
+        "ajuste_caiu": caiu,
     }
 
 
@@ -927,8 +1031,7 @@ def rota_pular(request: Request, dados: PuladaIn, user_id: UserId, db: Db) -> di
     atual = refeicoes[dados.indice] if dados.indice < len(refeicoes) else None
     if dados.data != dia or atual is None or atual["nome"] != dados.nome or (dados.pulada and atual["feita"]):
         raise HTTPException(409, "O plano de hoje mudou. Confira a refeição e tente de novo.")
-    chaves = _com_ordem([r["nome"] for r in refeicoes])
-    chave = chaves[dados.indice]
+    chave = (normalizar(atual["nome"]), atual["ordem"])
     if dados.pulada:
         db.execute(
             "INSERT INTO refeicoes_puladas (user_id, data, nome, ordem) VALUES (?, ?, ?, ?) "
@@ -937,9 +1040,21 @@ def rota_pular(request: Request, dados: PuladaIn, user_id: UserId, db: Db) -> di
         )
     else:
         # Junto sai a de mesmo nome pulada e depois comida: senão o registro dela passaria para esta.
-        feitas = [c for c, r in zip(chaves, refeicoes, strict=True) if r["feita"] and c[0] == chave[0]]
+        feitas = [
+            (chave[0], r["ordem"]) for r in refeicoes if r["feita"] and normalizar(r["nome"]) == chave[0]
+        ]
         db.executemany(
             "DELETE FROM refeicoes_puladas WHERE user_id = ? AND data = ? AND nome = ? AND ordem = ?",
             [(user_id, dia, *c) for c in [chave, *feitas]],
         )
+    return {"hoje": planejado(db, user_id, dia)}
+
+
+@router.delete("/cardapio/hoje/ajuste")
+def rota_desfazer_ajuste(data: str, request: Request, user_id: UserId, db: Db) -> dict:
+    """Volta às porções normais de hoje. `data`: o dia que a tela mostrava."""
+    dia = _hoje(request)
+    if data != dia:
+        raise HTTPException(409, "O dia virou. Confira o plano de hoje.")
+    db.execute("DELETE FROM dias_ajustados WHERE user_id = ? AND data = ?", (user_id, dia))
     return {"hoje": planejado(db, user_id, dia)}

@@ -4103,8 +4103,20 @@ button.sessao__n:disabled {
 }
 .planejado__botoes button,
 .planejado__acoes button,
-.planejado__puladas button {
+.planejado__puladas button,
+.planejado__ajuste button,
+.planejado__redistribuir {
   min-height: 48px;
+}
+.planejado__ajuste {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.planejado__ajuste button {
+  flex: none;
 }
 .planejado__acoes {
   display: flex;

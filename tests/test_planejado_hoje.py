@@ -112,7 +112,8 @@ def test_pular_vale_so_hoje_e_da_para_desfazer(app, relogio, com_cardapio):
     esperado = [("Café", False, True), ("Almoço", False, False), ("Jantar leve", False, False)]
     assert estado(r.json()["hoje"]) == esperado
     hoje = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]
-    assert estado(hoje) == esperado and hoje["kcal"] == antes["kcal"]
+    assert estado(hoje) == esperado
+    assert hoje["kcal"] == antes["kcal"] - antes["refeicoes"][0]["kcal"]  # o total é o que ele vai comer
 
     app.state.agora = lambda: datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
     amanha = com_cardapio.get("/api/cardapio/hoje").json()["hoje"]

@@ -10,11 +10,11 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from hachibu import alimentos, compras, gasto_real, memorias, peso, semana
+from hachibu import ajuste_dia, alimentos, compras, gasto_real, memorias, peso, semana
 from hachibu import cardapio as _cardapio
 from hachibu import suplementos as suplementos_mod
 from hachibu.alimentos import AlimentoIn, buscar_alimentos, normalizar
-from hachibu.cardapio import SemanaIn
+from hachibu.cardapio import Evento, SemanaIn
 from hachibu.diario import (
     MACROS,
     AlimentoInexistente,
@@ -101,6 +101,22 @@ def saldo_do_dia(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> 
     ]
     planejado = _cardapio.planejado(db, user_id, hoje(fuso, agora).isoformat())
     resumo["puladas"] = [r["nome"] for r in planejado["refeicoes"] if r["pulada"]] if planejado else []
+    # As porções que valem hoje no lugar das do cardápio, se o aluno aprovou um ajuste.
+    resumo["ajuste_do_dia"] = (
+        planejado["ajuste"]
+        | {
+            "refeicoes": [
+                {
+                    "nome": r["nome"],
+                    "kcal": r["kcal"],
+                    "itens": [f"{i['nome']} · {i['gramas']:g} g" for i in r["itens"]],
+                }
+                for r in planejado["refeicoes"]
+            ]
+        }
+        if planejado and planejado["ajuste"]
+        else None
+    )
     return resumo
 
 
@@ -345,6 +361,25 @@ def aplicar_semana(db, user_id: int, dados: SemanaIn, visto: list[dict], agora: 
         raise ErroFerramenta("o dia virou ou algo mudou desde a proposta. Proponha de novo.")
     semana.gravar(db, user_id, date.fromisoformat(card["semana"]), [d["delta"] for d in card["dias"]])
     return card
+
+
+def planejar_ajuste_do_dia(
+    db, user_id: int, evento: Evento | None, no_lugar_de: str | None, agora: datetime, fuso: str
+) -> dict:
+    """As porções do que falta hoje, sem gravar: é o que o card mostra."""
+    try:
+        return ajuste_dia.planejar(db, user_id, hoje(fuso, agora).isoformat(), evento, no_lugar_de)[0]
+    except ajuste_dia.AjusteInvalido as e:
+        raise ErroFerramenta(f"{e}.") from None
+
+
+def aplicar_ajuste_do_dia(
+    db, user_id: int, evento: Evento | None, no_lugar_de: str | None, visto: dict, agora: datetime, fuso: str
+) -> dict:
+    try:
+        return ajuste_dia.aplicar(db, user_id, hoje(fuso, agora).isoformat(), evento, no_lugar_de, visto)
+    except ajuste_dia.AjusteInvalido as e:
+        raise ErroFerramenta(f"{e}.") from None
 
 
 def ler_cardapio(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> dict:
