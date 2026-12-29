@@ -99,6 +99,8 @@ def saldo_do_dia(db, user_id: int, agora: datetime, fuso: str = FUSO_PADRAO) -> 
             (user_id, hoje(fuso, agora).isoformat()),
         )
     ]
+    planejado = _cardapio.planejado(db, user_id, hoje(fuso, agora).isoformat())
+    resumo["puladas"] = [r["nome"] for r in planejado["refeicoes"] if r["pulada"]] if planejado else []
     return resumo
 
 

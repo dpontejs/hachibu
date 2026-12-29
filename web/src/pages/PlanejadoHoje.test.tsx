@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { PlanejadoHoje as Planejado } from "../api";
+import { EVENTO_CARDAPIO } from "../coach/abrir";
 import Hoje from "./Hoje";
 
 const HOJE = {
@@ -14,24 +15,26 @@ const HOJE = {
 };
 
 const PLANEJADO: Planejado = {
+  data: "2026-12-01",
   dia: "terça",
   modelo: "B",
   kcal: 2513,
   proteina_g: 177,
   refeicoes: [
-    { nome: "Café", kcal: 800, proteina_g: 31, feita: true, itens: [{ alimento_id: 53, nome: "Pão, trigo, francês", gramas: 100 }] },
+    { nome: "Café", kcal: 800, proteina_g: 31, feita: true, pulada: false, itens: [{ alimento_id: 53, nome: "Pão, trigo, francês", gramas: 100 }] },
     {
       nome: "Almoço",
       kcal: 880,
       proteina_g: 80,
       feita: false,
+      pulada: false,
       itens: [
         { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 250 },
         { alimento_id: 561, nome: "Feijão, carioca, cozido", gramas: 200 },
         { alimento_id: 410, nome: "Frango, peito, sem pele, grelhado", gramas: 200 },
       ],
     },
-    { nome: "Jantar", kcal: 833, proteina_g: 66, feita: false, itens: [{ alimento_id: 377, nome: "Carne, bovina, patinho, sem gordura, grelhado", gramas: 150 }] },
+    { nome: "Jantar", kcal: 833, proteina_g: 66, feita: false, pulada: false, itens: [{ alimento_id: 377, nome: "Carne, bovina, patinho, sem gordura, grelhado", gramas: 150 }] },
   ],
 };
 
@@ -43,6 +46,13 @@ function servidor(
   planejado: Planejado | null,
   post: () => Response = () => json({ id: 9 }, 201),
   planejadoGet: () => Promise<Response> | Response = () => json({ hoje: planejado }),
+  pulada: (corpo: { indice: number; pulada: boolean }) => Response = (corpo) => {
+    planejado = {
+      ...planejado!,
+      refeicoes: planejado!.refeicoes.map((r, i) => (i === corpo.indice ? { ...r, pulada: corpo.pulada } : r)),
+    };
+    return json({ hoje: planejado });
+  },
 ) {
   const chamadas: { url: string; method: string; body?: unknown }[] = [];
   let refeicoes = HOJE.refeicoes;
@@ -53,6 +63,7 @@ function servidor(
       const method = init?.method ?? "GET";
       chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (u === "/api/cardapio/hoje") return planejadoGet();
+      if (u === "/api/cardapio/hoje/pulada") return pulada(JSON.parse(String(init!.body)));
       if (u === "/api/refeicoes" && method === "POST") {
         const r = post();
         if (r.ok) refeicoes = [...refeicoes, { id: 9, nome: "Almoço", kcal: 700, criado_em: "2026-12-01T15:00:00Z" }];
@@ -151,6 +162,7 @@ describe("Planejado hoje", () => {
           kcal: 500,
           proteina_g: 10,
           feita: false,
+          pulada: false,
           itens: [
             { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 100 },
             { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 50 },
@@ -190,6 +202,7 @@ describe("Planejado hoje", () => {
       kcal: 353,
       proteina_g: 31,
       feita: false,
+      pulada: false,
       itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }],
       opcoes: [
         { nome: "Opção 1", kcal: 353, proteina_g: 31, itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }] },
@@ -252,6 +265,72 @@ describe("Planejado hoje", () => {
     const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
     expect(bloco).toHaveTextContent(/todas as refeições do plano de hoje/i);
     expect(within(bloco).queryByRole("button", { name: /comi isso/i })).not.toBeInTheDocument();
+  });
+
+  it("pular: passa para a próxima sem registrar nada, e desfazer traz a refeição de volta", async () => {
+    const chamadas = servidor(PLANEJADO);
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: "Pular Almoço" }));
+    expect(await within(bloco).findByRole("heading", { name: "Jantar" })).toBeInTheDocument();
+    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ data: "2026-12-01", indice: 1, nome: "Almoço", pulada: true });
+    expect(chamadas.some((c) => c.method === "POST")).toBe(false);
+    expect(within(bloco).getByRole("status")).toHaveTextContent("1 de 3 refeições do plano registradas · 1 pulada");
+    // O botão tocado sumiu: o foco fica no bloco, não volta para o começo da página.
+    expect(within(bloco).getByRole("heading", { name: /planejado hoje/i })).toHaveFocus();
+
+    await user.click(within(bloco).getByRole("button", { name: "Desfazer: Almoço" }));
+    expect(await within(bloco).findByRole("heading", { name: "Almoço" })).toBeInTheDocument();
+    expect(bloco).not.toHaveTextContent(/pulad/i);
+  });
+
+  it("falha ao pular avisa e mantém a refeição na vez", async () => {
+    servidor(PLANEJADO, undefined, undefined, () => json({ detail: "falhou" }, 500));
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: "Pular Almoço" }));
+    expect(await within(bloco).findByRole("alert")).toBeInTheDocument();
+    expect(within(bloco).getByRole("heading", { name: "Almoço" })).toBeInTheDocument();
+    expect(within(bloco).getByRole("button", { name: "Pular Almoço" })).toBeEnabled();
+  });
+
+  it("com o comi isso aberto não dá para desfazer outra: os ajustes não se perdem", async () => {
+    servidor({ ...PLANEJADO, refeicoes: PLANEJADO.refeicoes.map((r, i) => ({ ...r, pulada: i === 1 })) });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    expect(within(bloco).queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
+    await user.click(within(bloco).getByRole("button", { name: /cancelar/i }));
+    expect(within(bloco).getByRole("button", { name: /desfazer/i })).toBeInTheDocument();
+  });
+
+  it("uma leitura antiga que chega depois de pular não traz a refeição de volta", async () => {
+    let soltar: (r: Response) => void = () => {};
+    let gets = 0;
+    servidor(PLANEJADO, undefined, () => {
+      gets += 1;
+      return gets === 1 ? json({ hoje: PLANEJADO }) : new Promise<Response>((r) => (soltar = r));
+    });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+    await user.click(within(bloco).getByRole("button", { name: "Pular Almoço" }));
+    await within(bloco).findByRole("heading", { name: "Jantar" });
+    await act(async () => soltar(json({ hoje: PLANEJADO })));
+    expect(within(bloco).getByRole("heading", { name: "Jantar" })).toBeInTheDocument();
+  });
+
+  it("o resto do dia pulado: não diz que tudo foi registrado", async () => {
+    servidor({ ...PLANEJADO, refeicoes: PLANEJADO.refeicoes.map((r) => ({ ...r, pulada: !r.feita })) });
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    expect(bloco).toHaveTextContent("Não falta nenhuma refeição do plano de hoje.");
+    expect(bloco).not.toHaveTextContent(/foram registradas/i);
+    expect(within(bloco).getAllByRole("button", { name: /desfazer/i })).toHaveLength(2);
   });
 
   it("sem cardápio, o bloco não aparece", async () => {

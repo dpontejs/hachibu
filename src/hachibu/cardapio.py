@@ -808,6 +808,16 @@ def rota_do_dia(dados: DoDiaIn, request: Request, user_id: UserId, db: Db) -> di
     return salvo | {"avisos": avisos + salvo["avisos"]}
 
 
+def _com_ordem(nomes: list[str]) -> list[tuple[str, int]]:
+    """Cada refeição como (nome normalizado, qual delas): dois "Lanche" são ("lanche", 0) e ("lanche", 1)."""
+    vistos = Counter()
+    chaves = []
+    for nome in map(normalizar, nomes):
+        chaves.append((nome, vistos[nome]))
+        vistos[nome] += 1
+    return chaves
+
+
 def planejado(db, user_id: int, dia: str) -> dict | None:
     """O dia-modelo de `dia` (ISO) com ids e gramas, para registrar uma refeição planejada em um toque.
 
@@ -857,15 +867,36 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
             "proteina_g": round(numeros["proteina_g"]),
         }
 
+    chaves = _com_ordem([r.nome for r in modelo.refeicoes])
+    puladas = {
+        (r["nome"], r["ordem"])
+        for r in db.execute(
+            "SELECT nome, ordem FROM refeicoes_puladas WHERE user_id = ? AND data = ?", (user_id, dia)
+        )
+    }
+    # As não puladas ficam com os registros primeiro; se sobrar, a pulada foi comida e vale o registro.
+    feitas = set()
+    for chave in sorted(chaves, key=lambda c: c in puladas):
+        if registradas[chave[0]] > 0:
+            registradas[chave[0]] -= 1
+            feitas.add(chave)
+
     refeicoes = []
-    for r in modelo.refeicoes:
+    for r, chave in zip(modelo.refeicoes, chaves, strict=True):
         todas = [opcao(*o) for o in opcoes(r)]
-        chave = normalizar(r.nome)
-        feita = registradas[chave] > 0
-        registradas[chave] -= feita
+        feita = chave in feitas
         # O topo (itens, kcal) é a opção padrão; `opcoes` traz todas, para o aluno escolher a que comeu.
-        refeicoes.append({**todas[0], "nome": r.nome, "opcoes": todas, "feita": feita})
+        refeicoes.append(
+            {
+                **todas[0],
+                "nome": r.nome,
+                "opcoes": todas,
+                "feita": feita,
+                "pulada": chave in puladas and not feita,
+            }
+        )
     return {
+        "data": dia,
         "dia": DIAS[semana],
         "modelo": modelo.nome,
         "kcal": sum(r["kcal"] for r in refeicoes),
@@ -877,3 +908,38 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
 @router.get("/cardapio/hoje")
 def rota_hoje(request: Request, user_id: UserId, db: Db) -> dict:
     return {"hoje": planejado(db, user_id, _hoje(request))}
+
+
+class PuladaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: str = Field(description="o dia que a tela mostrava: aberta desde ontem, não pula a de hoje")
+    indice: int = Field(ge=0, description="posição da refeição no dia, como a tela mostrou")
+    nome: str
+    pulada: bool
+
+
+@router.put("/cardapio/hoje/pulada")
+def rota_pular(request: Request, dados: PuladaIn, user_id: UserId, db: Db) -> dict:
+    """Pula (ou desfaz) uma refeição planejada só hoje. As metas e o cardápio não mudam."""
+    dia = _hoje(request)
+    hoje = planejado(db, user_id, dia)
+    refeicoes = hoje["refeicoes"] if hoje else []
+    atual = refeicoes[dados.indice] if dados.indice < len(refeicoes) else None
+    if dados.data != dia or atual is None or atual["nome"] != dados.nome or (dados.pulada and atual["feita"]):
+        raise HTTPException(409, "O plano de hoje mudou. Confira a refeição e tente de novo.")
+    chaves = _com_ordem([r["nome"] for r in refeicoes])
+    chave = chaves[dados.indice]
+    if dados.pulada:
+        db.execute(
+            "INSERT INTO refeicoes_puladas (user_id, data, nome, ordem) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
+            (user_id, dia, *chave),
+        )
+    else:
+        # Junto sai a de mesmo nome pulada e depois comida: senão o registro dela passaria para esta.
+        feitas = [c for c, r in zip(chaves, refeicoes, strict=True) if r["feita"] and c[0] == chave[0]]
+        db.executemany(
+            "DELETE FROM refeicoes_puladas WHERE user_id = ? AND data = ? AND nome = ? AND ordem = ?",
+            [(user_id, dia, *c) for c in [chave, *feitas]],
+        )
+    return {"hoje": planejado(db, user_id, dia)}
