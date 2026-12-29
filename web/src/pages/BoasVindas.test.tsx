@@ -38,7 +38,7 @@ describe("BoasVindas", () => {
 });
 
 describe("BoasVindas: conteúdo", () => {
-  it("explica o app em seções: como funciona, o que faz, em breve, instalar, dados e nome", () => {
+  it("explica o app em seções: como funciona, o que faz, instalar, dados e nome", () => {
     render(
       <MemoryRouter>
         <BoasVindas />
@@ -49,13 +49,14 @@ describe("BoasVindas: conteúdo", () => {
       "DE ONDE VEM O NOME",
       "COMO FUNCIONA",
       "O QUE ELE FAZ",
-      "EM BREVE",
       "NO SEU CELULAR",
       "SEUS DADOS",
       "PRONTO PARA COMECAR?",
     ]);
     expect(screen.getByText(/Adicionar à Tela de Início/)).toBeInTheDocument();
     expect(screen.getByText(/fotos não são guardadas/i)).toBeInTheDocument();
+    const recursos = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(recursos).toEqual(expect.arrayContaining(["MUSCULACAO", "CORRIDA", "CARDAPIO"]));
     expect(screen.queryByText(/um pixel de cada vez/i)).not.toBeInTheDocument();
   });
 });
