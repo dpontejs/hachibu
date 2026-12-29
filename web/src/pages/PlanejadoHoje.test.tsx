@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { PlanejadoHoje as Planejado } from "../api";
+import { EVENTO_CARDAPIO } from "../coach/abrir";
 import Hoje from "./Hoje";
 
 const HOJE = {
@@ -14,6 +15,7 @@ const HOJE = {
 };
 
 const PLANEJADO: Planejado = {
+  data: "2026-12-01",
   dia: "terça",
   modelo: "B",
   kcal: 2513,
@@ -272,7 +274,7 @@ describe("Planejado hoje", () => {
     const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
     await user.click(within(bloco).getByRole("button", { name: "Pular Almoço" }));
     expect(await within(bloco).findByRole("heading", { name: "Jantar" })).toBeInTheDocument();
-    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ indice: 1, nome: "Almoço", pulada: true });
+    expect(chamadas.find((c) => c.method === "PUT")!.body).toEqual({ data: "2026-12-01", indice: 1, nome: "Almoço", pulada: true });
     expect(chamadas.some((c) => c.method === "POST")).toBe(false);
     expect(within(bloco).getByRole("status")).toHaveTextContent("1 de 3 refeições do plano registradas · 1 pulada");
     // O botão tocado sumiu: o foco fica no bloco, não volta para o começo da página.
@@ -292,6 +294,34 @@ describe("Planejado hoje", () => {
     expect(await within(bloco).findByRole("alert")).toBeInTheDocument();
     expect(within(bloco).getByRole("heading", { name: "Almoço" })).toBeInTheDocument();
     expect(within(bloco).getByRole("button", { name: "Pular Almoço" })).toBeEnabled();
+  });
+
+  it("com o comi isso aberto não dá para desfazer outra: os ajustes não se perdem", async () => {
+    servidor({ ...PLANEJADO, refeicoes: PLANEJADO.refeicoes.map((r, i) => ({ ...r, pulada: i === 1 })) });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    expect(within(bloco).queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
+    await user.click(within(bloco).getByRole("button", { name: /cancelar/i }));
+    expect(within(bloco).getByRole("button", { name: /desfazer/i })).toBeInTheDocument();
+  });
+
+  it("uma leitura antiga que chega depois de pular não traz a refeição de volta", async () => {
+    let soltar: (r: Response) => void = () => {};
+    let gets = 0;
+    servidor(PLANEJADO, undefined, () => {
+      gets += 1;
+      return gets === 1 ? json({ hoje: PLANEJADO }) : new Promise<Response>((r) => (soltar = r));
+    });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    window.dispatchEvent(new Event(EVENTO_CARDAPIO));
+    await user.click(within(bloco).getByRole("button", { name: "Pular Almoço" }));
+    await within(bloco).findByRole("heading", { name: "Jantar" });
+    await act(async () => soltar(json({ hoje: PLANEJADO })));
+    expect(within(bloco).getByRole("heading", { name: "Jantar" })).toBeInTheDocument();
   });
 
   it("o resto do dia pulado: não diz que tudo foi registrado", async () => {

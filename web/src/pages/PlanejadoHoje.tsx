@@ -20,12 +20,18 @@ export default function PlanejadoHoje({
   const [plano, setPlano] = useState<Planejado | null>(null);
   const [pulando, setPulando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [editando, setEditando] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
+  // Só a resposta mais nova vale: uma leitura pedida antes de pular traria a refeição de volta.
+  const pedido = useRef(0);
 
   const carregar = useCallback(() => {
+    const este = ++pedido.current;
     api
       .planejadoHoje()
-      .then((r) => setPlano(r.hoje ?? null))
+      .then((r) => {
+        if (este === pedido.current) setPlano(r.hoje ?? null);
+      })
       .catch(() => {
         /* sem o planejado, a tela Hoje segue com o resto */
       });
@@ -49,6 +55,7 @@ export default function PlanejadoHoje({
   // Registrou: a refeição sai da vez na hora, antes de o servidor confirmar (senão o mesmo "comi isso"
   // voltaria a aparecer e um segundo toque registraria duas vezes).
   function registrada() {
+    setErro(null);
     setPlano((p) => p && { ...p, refeicoes: p.refeicoes.map((r, i) => (i === indice ? { ...r, feita: true } : r)) });
     void aoRegistrar();
   }
@@ -58,13 +65,15 @@ export default function PlanejadoHoje({
     setPulando(true);
     setErro(null);
     try {
-      setPlano((await api.pularRefeicao(i, plano!.refeicoes[i].nome, pulada)).hoje);
-      titulo.current?.focus(); // o botão tocado some da tela
+      const { hoje } = await api.pularRefeicao(plano!.data, i, plano!.refeicoes[i].nome, pulada);
+      pedido.current++;
+      setPlano(hoje);
     } catch (e) {
       setErro(mensagemDeErro(e));
       carregar(); // se o cardápio mudou em outro lugar, a tela passa a mostrar o de agora
     } finally {
       setPulando(false);
+      titulo.current?.focus(); // o botão tocado some da tela, ou perdeu o foco ao desabilitar
     }
   }
 
@@ -90,6 +99,7 @@ export default function PlanejadoHoje({
           aoRegistrar={registrada}
           aoPular={() => void pular(indice, true)}
           pulando={pulando}
+          aoEditar={setEditando}
         />
       ) : puladas > 0 ? (
         <p>Não falta nenhuma refeição do plano de hoje.</p>
@@ -101,7 +111,8 @@ export default function PlanejadoHoje({
           {erro}
         </p>
       )}
-      {puladas > 0 && (
+      {/* Desfazer muda a refeição da vez: com o formulário aberto, os ajustes se perderiam. */}
+      {puladas > 0 && !editando && (
         <ul className="planejado__puladas" aria-label="Refeições puladas">
           {plano.refeicoes.map(
             (r, i) =>
@@ -137,11 +148,13 @@ function Proxima({
   aoRegistrar,
   aoPular,
   pulando,
+  aoEditar,
 }: {
   refeicao: RefeicaoPlanejada;
   aoRegistrar: () => void;
   aoPular: () => void;
   pulando: boolean;
+  aoEditar: (editando: boolean) => void;
 }) {
   const ajuda = useId();
   const [escolhida, setEscolhida] = useState(0);
@@ -152,6 +165,12 @@ function Proxima({
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+
+  const editando = linhas !== null;
+  useEffect(() => {
+    aoEditar(editando);
+    return () => aoEditar(false);
+  }, [aoEditar, editando]);
 
   // Por posição, não por alimento: o mesmo alimento pode aparecer duas vezes na refeição.
   const abrir = () => {

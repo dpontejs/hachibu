@@ -896,6 +896,7 @@ def planejado(db, user_id: int, dia: str) -> dict | None:
             }
         )
     return {
+        "data": dia,
         "dia": DIAS[semana],
         "modelo": modelo.nome,
         "kcal": sum(r["kcal"] for r in refeicoes),
@@ -911,6 +912,7 @@ def rota_hoje(request: Request, user_id: UserId, db: Db) -> dict:
 
 class PuladaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    data: str = Field(description="o dia que a tela mostrava: aberta desde ontem, não pula a de hoje")
     indice: int = Field(ge=0, description="posição da refeição no dia, como a tela mostrou")
     nome: str
     pulada: bool
@@ -921,18 +923,23 @@ def rota_pular(request: Request, dados: PuladaIn, user_id: UserId, db: Db) -> di
     """Pula (ou desfaz) uma refeição planejada só hoje. As metas e o cardápio não mudam."""
     dia = _hoje(request)
     hoje = planejado(db, user_id, dia)
-    nomes = [r["nome"] for r in hoje["refeicoes"]] if hoje else []
-    if dados.indice >= len(nomes) or nomes[dados.indice] != dados.nome:
-        raise HTTPException(409, "O cardápio de hoje mudou. Confira a refeição e tente de novo.")
-    chave = (user_id, dia, *_com_ordem(nomes)[dados.indice])
+    refeicoes = hoje["refeicoes"] if hoje else []
+    atual = refeicoes[dados.indice] if dados.indice < len(refeicoes) else None
+    if dados.data != dia or atual is None or atual["nome"] != dados.nome or (dados.pulada and atual["feita"]):
+        raise HTTPException(409, "O plano de hoje mudou. Confira a refeição e tente de novo.")
+    chaves = _com_ordem([r["nome"] for r in refeicoes])
+    chave = chaves[dados.indice]
     if dados.pulada:
         db.execute(
             "INSERT INTO refeicoes_puladas (user_id, data, nome, ordem) VALUES (?, ?, ?, ?) "
             "ON CONFLICT DO NOTHING",
-            chave,
+            (user_id, dia, *chave),
         )
     else:
-        db.execute(
-            "DELETE FROM refeicoes_puladas WHERE user_id = ? AND data = ? AND nome = ? AND ordem = ?", chave
+        # Junto sai a de mesmo nome pulada e depois comida: senão o registro dela passaria para esta.
+        feitas = [c for c, r in zip(chaves, refeicoes, strict=True) if r["feita"] and c[0] == chave[0]]
+        db.executemany(
+            "DELETE FROM refeicoes_puladas WHERE user_id = ? AND data = ? AND nome = ? AND ordem = ?",
+            [(user_id, dia, *c) for c in [chave, *feitas]],
         )
     return {"hoje": planejado(db, user_id, dia)}

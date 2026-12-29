@@ -95,8 +95,9 @@ def test_alimento_que_sumiu_da_taco_nao_derruba_o_planejado(relogio, settings, c
     assert [i["alimento_id"] for i in cafe["itens"]] == [488, 182, 7]
 
 
-def pular(cliente, indice: int, nome: str, pulada: bool = True):
-    return cliente.put("/api/cardapio/hoje/pulada", json={"indice": indice, "nome": nome, "pulada": pulada})
+def pular(cliente, indice: int, nome: str, pulada: bool = True, data: str = "2026-12-01"):
+    corpo = {"data": data, "indice": indice, "nome": nome, "pulada": pulada}
+    return cliente.put("/api/cardapio/hoje/pulada", json=corpo)
 
 
 def estado(hoje: dict) -> list[tuple]:
@@ -128,7 +129,8 @@ def test_registrar_uma_refeicao_pulada_vale_o_registro(relogio, com_cardapio):
     assert estado(hoje)[1] == ("Almoço", True, False)
 
 
-def test_pular_um_de_dois_lanches_e_registrar_o_outro(relogio, settings, aluno):
+@pytest.fixture
+def dois_lanches(settings, aluno):
     lanche = {"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]}
     dados = cardapio()
     for m in dados["modelos"]:
@@ -138,14 +140,43 @@ def test_pular_um_de_dois_lanches_e_registrar_o_outro(relogio, settings, aluno):
         gravar(db, 1, CardapioIn.model_validate(dados), None)
     finally:
         db.close()
-    assert estado(pular(aluno, 3, "Lanche").json()["hoje"])[3:] == [
-        ("Lanche", False, True),
-        ("Lanche", False, False),
-    ]
-    # O registro é do lanche que não foi pulado.
-    aluno.post("/api/refeicoes", json={"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]})
-    hoje = aluno.get("/api/cardapio/hoje").json()["hoje"]
-    assert estado(hoje)[3:] == [("Lanche", False, True), ("Lanche", True, False)]
+    return aluno
+
+
+def comer_lanche(cliente):
+    cliente.post("/api/refeicoes", json={"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]})
+
+
+def lanches(cliente) -> list[tuple]:
+    hoje = cliente.get("/api/cardapio/hoje").json()["hoje"]
+    return [(feita, pulada) for _, feita, pulada in estado(hoje)[3:]]
+
+
+def test_pular_um_de_dois_lanches_e_registrar_o_outro(relogio, dois_lanches):
+    pular(dois_lanches, 3, "Lanche")
+    assert lanches(dois_lanches) == [(False, True), (False, False)]
+    comer_lanche(dois_lanches)  # o registro é do lanche que não foi pulado
+    assert lanches(dois_lanches) == [(False, True), (True, False)]
+
+
+def test_pular_os_dois_lanches_comer_um_e_desfazer_o_outro(relogio, dois_lanches):
+    pular(dois_lanches, 3, "Lanche")
+    pular(dois_lanches, 4, "Lanche")
+    comer_lanche(dois_lanches)
+    assert lanches(dois_lanches) == [(True, False), (False, True)]
+    pular(dois_lanches, 4, "Lanche", False)
+    assert lanches(dois_lanches) == [(True, False), (False, False)]
+
+
+def test_refeicao_ja_registrada_nao_pode_ser_pulada(relogio, dois_lanches):
+    comer_lanche(dois_lanches)
+    assert pular(dois_lanches, 3, "Lanche").status_code == 409
+    assert lanches(dois_lanches) == [(True, False), (False, False)]
+
+
+def test_tela_aberta_desde_ontem_nao_pula_a_refeicao_de_hoje(relogio, com_cardapio):
+    assert com_cardapio.get("/api/cardapio/hoje").json()["hoje"]["data"] == "2026-12-01"
+    assert pular(com_cardapio, 0, "Café", data="2026-11-30").status_code == 409
 
 
 @pytest.mark.parametrize(("indice", "nome"), [(0, "Almoço"), (9, "Café")])
@@ -155,8 +186,15 @@ def test_pular_com_a_tela_velha_e_recusado(relogio, com_cardapio, indice, nome):
     assert not any(r["pulada"] for r in hoje["refeicoes"])
 
 
-def test_pular_sem_cardapio_ou_de_outro_usuario(relogio, com_cardapio, make_user):
-    assert pular(make_user("b@x.com"), 0, "Café").status_code == 409
+def test_pular_e_so_do_proprio_aluno(relogio, settings, com_cardapio, make_user):
+    outro = make_user("b@x.com")
+    assert pular(outro, 0, "Café").status_code == 409  # sem cardápio
+    db = connect(settings.db_path)
+    try:
+        gravar(db, 2, CardapioIn.model_validate(cardapio()), None)
+    finally:
+        db.close()
+    assert pular(outro, 0, "Café").status_code == 200
     assert not any(r["pulada"] for r in com_cardapio.get("/api/cardapio/hoje").json()["hoje"]["refeicoes"])
 
 

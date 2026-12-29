@@ -571,6 +571,7 @@ export interface RefeicaoPlanejada {
 
 /** O dia-modelo do cardápio para hoje (data local do app). */
 export interface PlanejadoHoje {
+  data: string;
   dia: string;
   modelo: string;
   kcal: number;
@@ -1090,8 +1091,8 @@ export const api = {
   diasRegistrados: () => request<{ data: string; refeicoes: string[]; kcal: number }[]>("GET", "/cardapio/dias-registrados"),
   cardapioDoDia: (data: string) => request<CardapioSalvo>("POST", "/cardapio/do-dia", { data }),
   planejadoHoje: () => request<{ hoje: PlanejadoHoje | null }>("GET", "/cardapio/hoje"),
-  pularRefeicao: (indice: number, nome: string, pulada: boolean) =>
-    request<{ hoje: PlanejadoHoje | null }>("PUT", "/cardapio/hoje/pulada", { indice, nome, pulada }),
+  pularRefeicao: (data: string, indice: number, nome: string, pulada: boolean) =>
+    request<{ hoje: PlanejadoHoje | null }>("PUT", "/cardapio/hoje/pulada", { data, indice, nome, pulada }),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
     request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),
