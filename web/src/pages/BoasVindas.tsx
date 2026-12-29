@@ -23,6 +23,21 @@ const PASSOS = [
 
 const RECURSOS = [
   {
+    rotulo: "MUSCULACAO",
+    texto:
+      "Plano da semana montado na conversa com o coach, registro de séries e cargas durante o treino e sugestão de carga para a próxima vez.",
+  },
+  {
+    rotulo: "CORRIDA",
+    texto:
+      "Treinos leves, intervalados e longões, com ritmos calculados pelo seu tempo nos 5 km e aumento de volume seguro.",
+  },
+  {
+    rotulo: "CARDAPIO",
+    texto:
+      "Cardápio da semana montado com o coach, por você ou a partir da dieta do seu nutricionista, com a lista de compras gerada sozinha.",
+  },
+  {
     rotulo: "FOTO DO PRATO",
     texto:
       "A IA identifica cada alimento e estima a porção; as calorias saem da tabela TACO, não de um palpite. Você confere a lista, corrige as gramas se precisar e só então registra.",
@@ -51,21 +66,6 @@ const RECURSOS = [
     rotulo: "VOCE DECIDE",
     texto:
       "O coach propõe e explica; você aprova ou recusa. Limites de segurança ficam no próprio sistema: nada de meta abaixo do piso saudável ou com déficit exagerado.",
-  },
-];
-
-const EM_BREVE = [
-  {
-    rotulo: "MUSCULACAO",
-    texto: "Plano semanal, registro de séries e cargas, progressão e troca de exercício pela conversa.",
-  },
-  {
-    rotulo: "CORRIDA",
-    texto: "Treinos leves, intervalados e longões, ritmos calculados pelo seu tempo nos 5 km e aumento de volume seguro.",
-  },
-  {
-    rotulo: "CARDAPIO",
-    texto: "Cardápio da semana montado pelas suas metas e preferências, com a lista de compras gerada sozinha.",
   },
 ];
 
@@ -132,20 +132,8 @@ export default function BoasVindas() {
 
       <section className="landing__secao">
         <h2 className="rotulo px">O QUE ELE FAZ</h2>
-        <ul className="landing__recursos landing__recursos--seis">
+        <ul className="landing__recursos landing__recursos--tres">
           {RECURSOS.map((r) => (
-            <li key={r.rotulo} className="landing__recurso">
-              <h3 className="px">{r.rotulo}</h3>
-              <p>{r.texto}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="landing__secao">
-        <h2 className="rotulo px">EM BREVE</h2>
-        <ul className="landing__recursos landing__recursos--breve">
-          {EM_BREVE.map((r) => (
             <li key={r.rotulo} className="landing__recurso">
               <h3 className="px">{r.rotulo}</h3>
               <p>{r.texto}</p>

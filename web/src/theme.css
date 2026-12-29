@@ -2816,13 +2816,6 @@ ul.treino__alerta {
   color: #c3c7d2;
   line-height: 1.6;
 }
-.landing__recursos--breve .landing__recurso {
-  background: transparent;
-  border: 1px dashed var(--trilho);
-}
-.landing__recursos--breve .landing__recurso h3 {
-  color: var(--mudo);
-}
 .landing__colunas {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -2851,7 +2844,7 @@ ul.treino__alerta {
 }
 
 @media (min-width: 760px) {
-  .landing__recursos--seis {
+  .landing__recursos--tres {
     grid-template-columns: repeat(3, 1fr);
   }
 }
