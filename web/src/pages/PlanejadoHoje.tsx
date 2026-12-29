@@ -121,7 +121,7 @@ export default function PlanejadoHoje({
       )}
       {aviso && plano.ajuste && (
         <p className="mudo" role="status">
-          As porções ajustadas continuam: elas não contam com a refeição que voltou. Volte ao normal ou peça outro ajuste ao
+          As porções ajustadas continuam como estavam. Se precisar, volte ao normal ou peça outro ajuste ao
           coach.
         </p>
       )}
