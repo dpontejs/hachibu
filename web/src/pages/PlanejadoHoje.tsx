@@ -23,6 +23,7 @@ export default function PlanejadoHoje({
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
+  const [aviso, setAviso] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
   // Só a resposta mais nova vale: uma leitura pedida antes de pular traria a refeição de volta.
   const pedido = useRef(0);
@@ -63,21 +64,27 @@ export default function PlanejadoHoje({
     void aoRegistrar();
   }
 
-  const pular = (i: number, pulada: boolean) =>
-    mudar(() => api.pularRefeicao(plano!.data, i, plano!.refeicoes[i].nome, pulada));
+  async function pular(i: number, pulada: boolean) {
+    const ajustado = plano!.ajuste !== null;
+    const mudou = await mudar(() => api.pularRefeicao(plano!.data, i, plano!.refeicoes[i].nome, pulada));
+    setAviso(mudou && ajustado && !pulada);
+  }
   const desfazerAjuste = () => mudar(() => api.desfazerAjusteDoDia(plano!.data));
 
   async function mudar(pedir: () => Promise<{ hoje: Planejado | null }>) {
-    if (ocupado) return;
+    if (ocupado) return false;
     setOcupado(true);
     setErro(null);
+    setAviso(false);
     try {
       const { hoje } = await pedir();
       pedido.current++;
       setPlano(hoje);
+      return true;
     } catch (e) {
       setErro(mensagemDeErro(e));
       carregar(); // se o cardápio mudou em outro lugar, a tela passa a mostrar o de agora
+      return false;
     } finally {
       setOcupado(false);
       titulo.current?.focus(); // o botão tocado some da tela, ou perdeu o foco ao desabilitar
@@ -102,13 +109,21 @@ export default function PlanejadoHoje({
         <div className="planejado__ajuste">
           <span>
             Porções ajustadas para hoje
-            {plano.ajuste.evento && `: ${plano.ajuste.evento}`}
-            {plano.ajuste.no_lugar_de && ` no lugar de ${plano.ajuste.no_lugar_de}`}
+            {plano.ajuste.eventos.length > 0 &&
+              `: ${plano.ajuste.eventos
+                .map((e) => (e.no_lugar_de ? `${e.nome} no lugar de ${e.no_lugar_de}` : e.nome))
+                .join("; ")}`}
           </span>
           <button type="button" className="botao-fantasma" disabled={ocupado} onClick={() => void desfazerAjuste()}>
             Voltar ao normal
           </button>
         </div>
+      )}
+      {aviso && plano.ajuste && (
+        <p className="mudo" role="status">
+          As porções ajustadas continuam: elas não contam com a refeição que voltou. Volte ao normal ou peça outro ajuste ao
+          coach.
+        </p>
       )}
       {plano.ajuste_caiu && !editando && (
         <div className="planejado__ajuste">
@@ -160,7 +175,7 @@ export default function PlanejadoHoje({
           )}
         </ul>
       )}
-      {puladas > 0 && proxima && !editando && (
+      {puladas > 0 && plano.refeicoes.some((r) => !r.feita && !r.pulada && !r.evento) && !editando && (
         <button
           type="button"
           className="botao-fantasma planejado__redistribuir"
@@ -346,7 +361,11 @@ function Proxima({
             </p>
           )}
           <div className="planejado__botoes">
-            <button type="button" className="botao-fantasma" onClick={() => setLinhas(null)} disabled={salvando}>
+            <button type="button" className="botao-fantasma" onClick={() => {
+                setLinhas(null);
+                setErro(null);
+              }}
+              disabled={salvando}>
               Cancelar
             </button>
             <button type="submit" className="botao" disabled={!validos || salvando}>

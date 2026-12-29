@@ -9,6 +9,7 @@ from hachibu.cardapio import (
     AjusteDoDia,
     DiaModelo,
     Evento,
+    EventoDoDia,
     _alimentos,
     ativo,
     aumentar,
@@ -29,15 +30,44 @@ class AjusteInvalido(ValueError):
     """Mensagem em português do que impede o ajuste."""
 
 
-def _posicao(nome: str, base: DiaModelo, feitas: set, chaves: list) -> int:
+def _posicao(nome: str, base: DiaModelo, livres: list[int], puladas: list[int]) -> int:
+    """A refeição que sai: entre duas de mesmo nome, a que ele ainda ia comer."""
     iguais = [i for i, r in enumerate(base.refeicoes) if normalizar(r.nome) == normalizar(nome)]
     if not iguais:
         nomes = ", ".join(r.nome for r in base.refeicoes)
         raise AjusteInvalido(f"não há {nome} no cardápio de hoje. As refeições são: {nomes}")
-    livres = [i for i in iguais if chaves[i] not in feitas]
-    if not livres:
-        raise AjusteInvalido(f"{nome} já foi registrada hoje. Chame sem no_lugar_de")
-    return livres[0]
+    disponiveis = [i for i in iguais if i in livres]
+    if not disponiveis:
+        raise AjusteInvalido(f"{nome} já foi registrada ou trocada hoje. Chame sem no_lugar_de")
+    return min(disponiveis, key=lambda i: i in puladas)
+
+
+def _com_evento(
+    db, user_id: int, dia: str, base: DiaModelo, eventos: list[EventoDoDia], novo: Evento, lugar: str | None
+) -> list[EventoDoDia]:
+    """Os eventos de hoje com `novo`: um de mesmo nome é corrigido, os outros ficam."""
+    chave = normalizar(novo.nome)
+    chaves = com_ordem([r.nome for r in base.refeicoes])
+    if chave in {c for c, _ in chaves}:
+        raise AjusteInvalido(f"dê ao evento outro nome: {novo.nome} já é uma refeição do cardápio")
+    if estado_do_dia(db, user_id, dia, [(chave, 0)])[0]:
+        raise AjusteInvalido(
+            f"já há {novo.nome} registrada hoje e ela já conta no dia. Chame sem evento para ajustar o "
+            "resto, ou use outro nome se for comer de novo"
+        )
+    outros = [e for e in eventos if normalizar(e.nome) != chave]
+    posicao = None
+    if lugar:
+        trocadas = {e.no_lugar_de for e in outros}
+        valem = [i for i in range(len(chaves)) if i not in trocadas]
+        feitas, puladas = estado_do_dia(db, user_id, dia, [chaves[i] for i in valem])
+        posicao = _posicao(
+            lugar,
+            base,
+            [i for i in valem if chaves[i] not in feitas],
+            [i for i in valem if chaves[i] in puladas],
+        )
+    return [*outros, EventoDoDia(**novo.model_dump(), no_lugar_de=posicao)]
 
 
 def planejar(
@@ -48,33 +78,26 @@ def planejar(
     resumo = resumo_do_dia(db, user_id, dia)
     if base is None or resumo is None:
         raise AjusteInvalido("hoje não há cardápio valendo (ele não tem um, ou é um dia alto da semana)")
-    chaves = com_ordem([r.nome for r in base.refeicoes])
-    anterior = ler_ajuste(db, user_id, dia, base)[0]
-    novo = evento is not None
-    if novo:
-        chave = normalizar(evento.nome)
-        if chave in {c for c, _ in chaves}:
-            raise AjusteInvalido(f"dê ao evento outro nome: {evento.nome} já é uma refeição do cardápio")
-        if estado_do_dia(db, user_id, dia, [(chave, 0)])[0]:
-            raise AjusteInvalido(
-                f"já há {evento.nome} registrada hoje e ela já conta no dia. Chame sem evento para ajustar o "
-                "resto, ou use outro nome se for comer de novo"
-            )
-        feitas = estado_do_dia(db, user_id, dia, chaves)[0]
-        fora = _posicao(no_lugar_de, base, feitas, chaves) if no_lugar_de else None
-    elif no_lugar_de:
+    if evento is None and no_lugar_de:
         raise AjusteInvalido("no_lugar_de só vale junto com o evento que entra")
-    else:  # redistribuir não desfaz a pizza que já estava combinada
-        evento, fora = (anterior.evento, anterior.no_lugar_de) if anterior else (None, None)
+    atual = ler_ajuste(db, user_id, dia, base)[0] or AjusteDoDia(modelo=base)
+    eventos = atual.eventos
+    if evento:
+        eventos = _com_evento(db, user_id, dia, base, eventos, evento, no_lugar_de)
 
-    do_evento = (normalizar(evento.nome), 0) if evento else None
-    valem = [c for i, c in enumerate(chaves) if i != fora]
-    feitas, puladas = estado_do_dia(db, user_id, dia, [*valem, *([do_evento] if evento else [])])
-    # Um evento novo com o nome de um que foi pulado antes está de volta ao dia.
-    a_comer = evento.kcal if evento and do_evento not in feitas and (novo or do_evento not in puladas) else 0
-    faltam = [i for i, c in enumerate(chaves) if i != fora and c not in feitas and c not in puladas]
+    chaves = com_ordem([r.nome for r in base.refeicoes])
+    trocadas = {e.no_lugar_de for e in eventos}
+    valem = [i for i in range(len(chaves)) if i not in trocadas]
+    dos_eventos = [(normalizar(e.nome), 0) for e in eventos]
+    feitas, puladas = estado_do_dia(db, user_id, dia, [*(chaves[i] for i in valem), *dos_eventos])
+    if evento:  # combinado de novo, volta ao dia mesmo que um igual tenha sido pulado
+        puladas = puladas - {(normalizar(evento.nome), 0)}
+    fora_do_dia = feitas | puladas
+    faltam = [i for i in valem if chaves[i] not in fora_do_dia]
+    a_comer = sum(e.kcal for e, c in zip(eventos, dos_eventos, strict=True) if c not in fora_do_dia)
 
-    alimentos = _alimentos(db, ativo(db, user_id)[1], exigir=False)
+    cardapio = ativo(db, user_id)[1]
+    alimentos = _alimentos(db, cardapio, exigir=False)
 
     def kcal(refeicoes) -> float:
         return sum(
@@ -82,30 +105,31 @@ def planejar(
             for r in refeicoes
         )
 
-    meta = resumo["metas"]["kcal"]
-    comprometido = resumo["consumido"]["kcal"] + a_comer
-    pendentes = base.model_copy(update={"refeicoes": [base.refeicoes[i] for i in faltam]})
-    restante = kcal(pendentes.refeicoes)
-    sobra = restante + comprometido - meta
-    # Subir só até o que o cardápio já daria no dia, e só quando o pedido é redistribuir.
-    espaco = min(meta, kcal(base.refeicoes)) - comprometido - restante
-    if sobra > 0:
-        pendentes = reduzir(pendentes, alimentos, sobra)
-    elif espaco > 0 and not novo:
-        pendentes = aumentar(pendentes, alimentos, espaco)
+    def so_o_que_falta(modelo: DiaModelo) -> DiaModelo:
+        return modelo.model_copy(update={"refeicoes": [modelo.refeicoes[i] for i in faltam]})
 
-    refeicoes = list(base.refeicoes)
+    # A conta parte sempre das porções normais do dia, nunca de um ajuste sobre outro.
+    meta = resumo["metas"]["kcal"]
+    normal = kcal(base.refeicoes)
+    pendentes = so_o_que_falta(base)
+    previsto = resumo["consumido"]["kcal"] + a_comer + kcal(pendentes.refeicoes)
+    if previsto > max(meta, normal):  # um cardápio que já passa da meta não é cortado por isso
+        original = next(m for m in cardapio.modelos if m.nome == base.nome)
+        pendentes = reduzir(pendentes, alimentos, previsto - max(meta, normal), so_o_que_falta(original))
+    elif previsto < normal and evento is None:  # subir, só a pedido e até o que o cardápio daria
+        pendentes = aumentar(pendentes, alimentos, normal - previsto)
+
+    refeicoes = list(atual.modelo.refeicoes)
     for i, r in zip(faltam, pendentes.refeicoes, strict=True):
         refeicoes[i] = r
-    ajuste = AjusteDoDia(
-        modelo=base.model_copy(update={"refeicoes": refeicoes}), evento=evento, no_lugar_de=fora
-    )
-    if ajuste == (anterior or AjusteDoDia(modelo=base)):
-        raise AjusteInvalido("nada muda: o que falta hoje já está dentro da meta, ou já foi ajustado")
+    ajuste = AjusteDoDia(modelo=base.model_copy(update={"refeicoes": refeicoes}), eventos=eventos)
+    if ajuste == atual:
+        raise AjusteInvalido("nada muda: o que falta hoje já fecha o dia, ou já foi ajustado")
 
-    total = round(comprometido + kcal(pendentes.refeicoes))
+    total = round(resumo["consumido"]["kcal"] + a_comer + kcal(pendentes.refeicoes))
     mudancas = []
-    for antes, depois in zip(base.refeicoes, refeicoes, strict=True):
+    for i in faltam:
+        antes, depois = atual.modelo.refeicoes[i], refeicoes[i]
         itens = [
             {"nome": alimentos[a.alimento_id]["nome"], "antes": a.gramas, "depois": d.gramas}
             for a, d in zip(antes.itens, depois.itens, strict=True)
@@ -122,8 +146,11 @@ def planejar(
             )
     card = {
         "data": dia,
-        "evento": evento.model_dump() if evento else None,
-        "no_lugar_de": None if fora is None else base.refeicoes[fora].nome,
+        "eventos": [
+            e.model_dump()
+            | {"no_lugar_de": None if e.no_lugar_de is None else base.refeicoes[e.no_lugar_de].nome}
+            for e in eventos
+        ],
         "mudancas": mudancas,
         "meta": meta,
         "total": total,
@@ -143,15 +170,7 @@ def aplicar(db, user_id: int, dia: str, evento: Evento | None, no_lugar_de: str 
             (user_id, dia, normalizar(evento.nome)),
         )
     db.execute(
-        "INSERT OR REPLACE INTO dias_ajustados (user_id, data, base, modelo, evento, no_lugar_de) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (
-            user_id,
-            dia,
-            base.model_dump_json(),
-            ajuste.modelo.model_dump_json(),
-            ajuste.evento.model_dump_json() if ajuste.evento else None,
-            ajuste.no_lugar_de,
-        ),
+        "INSERT OR REPLACE INTO dias_ajustados (user_id, data, base, ajuste) VALUES (?, ?, ?, ?)",
+        (user_id, dia, base.model_dump_json(), ajuste.model_dump_json()),
     )
     return card

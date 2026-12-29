@@ -667,8 +667,9 @@ def criar_tools(
         justificativa: str, evento: Evento | None = None, no_lugar_de: str | None = None
     ) -> str:
         """Ajusta SÓ HOJE o que falta comer do cardápio. evento: algo fora do cardápio que o aluno vai comer
-        hoje e ainda não registrou (ex.: "Pizza, 2 fatias"), com kcal e macros estimados por você; se forem
-        várias coisas, some tudo num evento só. no_lugar_de: o nome da refeição do cardápio que ele troca pelo
+        hoje e ainda não registrou (ex.: "Pizza, 2 fatias"), com kcal e macros estimados por você. Um evento
+        novo se soma aos já combinados (ajuste_do_dia em saldo_do_dia); para corrigir um deles, repita
+        exatamente o nome. no_lugar_de: o nome da refeição do cardápio que ele troca pelo
         evento (vazio se vai comer além das refeições). Sem evento: redistribui no que falta hoje o que ele
         pulou, ou desconta o que já registrou a mais. O sistema calcula as porções: não calcule você. O
         cardápio, a meta e os outros dias não mudam. O aluno vê as porções e aprova antes de valer; se

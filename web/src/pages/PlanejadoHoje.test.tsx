@@ -357,7 +357,7 @@ describe("Planejado hoje", () => {
   it("evento combinado com o coach: registra os valores estimados num toque", async () => {
     const chamadas = servidor({
       ...PLANEJADO,
-      ajuste: { evento: PIZZA.nome, no_lugar_de: "Jantar" },
+      ajuste: { eventos: [{ nome: PIZZA.nome, no_lugar_de: "Jantar" }] },
       refeicoes: [PIZZA],
     });
     const user = userEvent.setup();
@@ -381,7 +381,7 @@ describe("Planejado hoje", () => {
   });
 
   it("voltar ao normal desfaz o ajuste do dia que a tela mostra", async () => {
-    const chamadas = servidor({ ...PLANEJADO, ajuste: { evento: null, no_lugar_de: null } });
+    const chamadas = servidor({ ...PLANEJADO, ajuste: { eventos: [] } });
     const user = userEvent.setup();
     renderHoje();
     const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
@@ -409,6 +409,39 @@ describe("Planejado hoje", () => {
     const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
     await user.click(within(bloco).getByRole("button", { name: /redistribuir com o coach/i }));
     expect(screen.getByTestId("local")).toHaveTextContent("/coach?msg=Pulei Almoço hoje.");
+  });
+
+  it("só falta o evento: não oferece redistribuir, porque não há onde", async () => {
+    servidor({ ...PLANEJADO, refeicoes: [...PLANEJADO.refeicoes.map((r) => ({ ...r, pulada: !r.feita })), PIZZA] });
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    expect(within(bloco).getByRole("heading", { name: PIZZA.nome })).toBeInTheDocument();
+    expect(within(bloco).queryByRole("button", { name: /redistribuir/i })).not.toBeInTheDocument();
+  });
+
+  it("desfazer o pular com o dia ajustado avisa que as porções não mudaram sozinhas", async () => {
+    servidor({
+      ...PLANEJADO,
+      ajuste: { eventos: [] },
+      refeicoes: PLANEJADO.refeicoes.map((r, i) => ({ ...r, pulada: i === 1 })),
+    });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: "Desfazer: Almoço" }));
+    expect(await within(bloco).findByText(/as porções ajustadas continuam/i)).toBeInTheDocument();
+  });
+
+  it("cancelar depois de uma falha limpa o erro", async () => {
+    servidor(PLANEJADO, () => json({ detail: "falhou" }, 500));
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    await user.click(within(bloco).getByRole("button", { name: /^registrar$/i }));
+    await within(bloco).findByRole("alert");
+    await user.click(within(bloco).getByRole("button", { name: /cancelar/i }));
+    expect(within(bloco).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("sem cardápio, o bloco não aparece", async () => {

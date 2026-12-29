@@ -228,15 +228,15 @@ function numero(v: unknown): number | null {
 
 /** O que entra fora do cardápio, as porções que mudam hoje e se o dia passa da meta. */
 function PorcoesDeHoje({ ajuste }: { ajuste: AjusteDoDia }) {
-  const { evento, no_lugar_de: lugar, mudancas, meta, total, passa } = ajuste;
+  const { eventos, mudancas, meta, total, passa } = ajuste;
   return (
     <div className="aprovacao__semana">
-      {evento && (
-        <p>
-          <strong>{evento.nome}</strong>: cerca de {milhar(Math.round(evento.kcal))} kcal (estimativa),{" "}
-          {lugar ? `no lugar de ${lugar}` : "além das refeições"}.
+      {eventos.map((e) => (
+        <p key={e.nome}>
+          <strong>{e.nome}</strong>: cerca de {milhar(Math.round(e.kcal))} kcal (estimativa),{" "}
+          {e.no_lugar_de ? `no lugar de ${e.no_lugar_de}` : "além das refeições"}.
         </p>
-      )}
+      ))}
       {mudancas.map((m, i) => (
         <section key={i} className="aprovacao__dia">
           <h4>

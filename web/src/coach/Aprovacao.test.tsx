@@ -329,7 +329,7 @@ describe("Ajuste de hoje", () => {
         pendente={{
           ferramenta: "propor_ajuste_do_dia",
           descricao: "x",
-          args: { justificativa: "pizza", evento: null, no_lugar_de: null, mudancas: [], meta: 2692, total: 2690, passa: 0, ...args },
+          args: { justificativa: "pizza", eventos: [], mudancas: [], meta: 2692, total: 2690, passa: 0, ...args },
         }}
       />,
     );
@@ -338,7 +338,7 @@ describe("Ajuste de hoje", () => {
 
   it("mostra o que entra, as porções que mudam e quanto passa da meta", () => {
     const c = card({
-      evento: { nome: "Pizza, 2 fatias", kcal: 600 },
+      eventos: [{ nome: "Pizza, 2 fatias", kcal: 600, no_lugar_de: null }],
       mudancas: [{ nome: "Almoço", kcal_antes: 880, kcal_depois: 640, itens: [{ nome: "Arroz", antes: 250, depois: 120 }] }],
       total: 2872,
       passa: 180,
@@ -349,7 +349,7 @@ describe("Ajuste de hoje", () => {
   });
 
   it("no lugar de uma refeição e dentro da meta: não fala em passar", () => {
-    const c = card({ evento: { nome: "Pizza", kcal: 600 }, no_lugar_de: "Jantar" });
+    const c = card({ eventos: [{ nome: "Pizza", kcal: 600, no_lugar_de: "Jantar" }] });
     expect(c).toHaveTextContent("no lugar de Jantar");
     expect(c).toHaveTextContent("As outras refeições de hoje ficam como estão.");
     expect(c).not.toHaveTextContent(/vai passar/i);

@@ -573,8 +573,7 @@ export interface RefeicaoPlanejada {
 
 /** O que o card "Ajuste de hoje" do coach mostra. */
 export interface AjusteDoDia {
-  evento: { nome: string; kcal: number } | null;
-  no_lugar_de: string | null;
+  eventos: { nome: string; kcal: number; no_lugar_de: string | null }[];
   mudancas: {
     nome: string;
     kcal_antes: number;
@@ -589,7 +588,7 @@ export interface AjusteDoDia {
 /** O dia-modelo do cardápio para hoje (data local do app). */
 export interface PlanejadoHoje {
   /** As porções de hoje foram ajustadas com o coach. */
-  ajuste: { evento: string | null; no_lugar_de: string | null } | null;
+  ajuste: { eventos: { nome: string; no_lugar_de: string | null }[] } | null;
   /** Havia um ajuste, mas o cardápio mudou depois e ele deixou de valer. */
   ajuste_caiu: boolean;
   data: string;

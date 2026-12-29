@@ -52,7 +52,6 @@ description: refeições, metas de calorias e macros, proteína, pré e pós-tre
   média 250 a 300. Diga ao aluno o que assumiu.
 - Encolhem carboidrato e gordura, nunca abaixo de 40% da porção; a proteína fica. Se não couber, o aluno passa da meta
   nesse dia e tudo bem: avise quanto e não proponha compensar amanhã.
-- Depois, quando ele contar que comeu, registre com o mesmo nome do evento.
 
 ## Dieta trazida pelo aluno
 - Quando o aluno mandar a dieta da nutricionista (ou de outro profissional), em texto, PDF ou foto do papel, use `importar_cardapio`. Se veio anexada, leia antes com `ler_documento_anexo` (a foto de um prato continua indo para `analisar_foto_refeicao`), não `propor_cardapio`: a dieta vale como foi prescrita, sem a trava de meta.

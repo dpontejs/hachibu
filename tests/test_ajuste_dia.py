@@ -78,7 +78,7 @@ def test_pizza_a_mais_encolhe_o_resto_e_fecha_na_meta(app, db, aluno):
 def test_no_lugar_de_uma_refeicao_ela_sai_e_o_resto_so_muda_se_precisar(db, aluno):
     antes = hoje(aluno)
     card = ajustar(db, PIZZA, "jantar")
-    assert card["mudancas"] == [] and card["no_lugar_de"] == "Jantar"
+    assert card["mudancas"] == [] and card["eventos"][0]["no_lugar_de"] == "Jantar"
     depois = hoje(aluno)
     assert [r["nome"] for r in depois["refeicoes"]] == ["Café", "Almoço", "Pizza, 2 fatias"]
     assert depois["refeicoes"][:2] == antes["refeicoes"][:2]
@@ -116,7 +116,7 @@ def test_redistribuir_depois_nao_perde_a_pizza_ja_combinada(db, aluno):
     ajustar(db, PIZZA)
     pular(aluno, 0, "Café")
     card = ajustar(db)
-    assert card["evento"]["nome"] == "Pizza, 2 fatias"
+    assert [e["nome"] for e in card["eventos"]] == ["Pizza, 2 fatias"]
     assert hoje(aluno)["refeicoes"][3]["evento"]["kcal"] == 600
 
 
@@ -130,7 +130,7 @@ def test_desfazer_volta_as_porcoes_normais(db, aluno):
     antes = hoje(aluno)
     ajustar(db, PIZZA)
     assert desfazer(aluno, "2026-11-30").status_code == 409  # tela aberta desde ontem
-    assert hoje(aluno)["ajuste"] == {"evento": "Pizza, 2 fatias", "no_lugar_de": None}
+    assert hoje(aluno)["ajuste"] == {"eventos": [{"nome": "Pizza, 2 fatias", "no_lugar_de": None}]}
     assert desfazer(aluno).json()["hoje"] == antes
 
 
@@ -206,10 +206,82 @@ def test_coach_propoe_grava_com_a_aprovacao_e_ve_o_dia_ajustado(settings, app, a
     app.state.modelo_coach = roteiro(chamada("propor_ajuste_do_dia", args), "Bom apetite!")
     r = aluno.post("/api/coach", data={"mensagem": "vou comer 2 fatias de pizza hoje"}).json()
     assert r["pendente"]["ferramenta"] == "propor_ajuste_do_dia"
-    assert r["pendente"]["args"]["evento"]["kcal"] == 600
+    assert r["pendente"]["args"]["eventos"][0]["kcal"] == 600
     assert hoje(aluno)["ajuste"] is None
     aluno.post(f"/api/coach/{r['thread_id']}/decisao", json={"aprovar": True})
-    assert hoje(aluno)["ajuste"]["evento"] == "Pizza, 2 fatias"
+    assert hoje(aluno)["ajuste"]["eventos"][0]["nome"] == "Pizza, 2 fatias"
     tools = {t.name: t for t in criar_tools(settings.db_path, 1, lambda: datetime.now(UTC))}
     visto = json.loads(tools["saldo_do_dia"].invoke({}))["ajuste_do_dia"]
-    assert visto["evento"] == "Pizza, 2 fatias" and len(visto["refeicoes"]) == 4
+    assert visto["eventos"][0]["nome"] == "Pizza, 2 fatias" and len(visto["refeicoes"]) == 4
+
+
+SORVETE = Evento(nome="Sorvete", kcal=300, proteina_g=5, carbo_g=36, gordura_g=15)
+
+
+def test_segundo_evento_soma_e_nao_apaga_o_primeiro(db, aluno):
+    ajustar(db, PIZZA, "Jantar")
+    comer(aluno, "Pizza, 2 fatias", 600)
+    card = ajustar(db, SORVETE)
+    assert [(e["nome"], e["no_lugar_de"]) for e in card["eventos"]] == [
+        ("Pizza, 2 fatias", "Jantar"),
+        ("Sorvete", None),
+    ]
+    # O jantar trocado pela pizza não volta, e o dia conta os dois.
+    refeicoes = hoje(aluno)["refeicoes"]
+    assert [r["nome"] for r in refeicoes] == ["Café", "Almoço", "Pizza, 2 fatias", "Sorvete"]
+    assert card["total"] == 600 + sum(r["kcal"] for r in refeicoes if not r["feita"])
+
+
+def test_corrigir_o_evento_mostra_a_mudanca_sobre_as_porcoes_de_agora(db, aluno):
+    ajustar(db, PIZZA)
+    agora = gramas(hoje(aluno), "Almoço", ARROZ)
+    card = ajustar(db, PIZZA, "Jantar")  # mesmo nome: corrige, não soma
+    assert len(card["eventos"]) == 1
+    almoco = next(m for m in card["mudancas"] if m["nome"] == "Almoço")
+    arroz = next(i for i in almoco["itens"] if i["nome"].startswith("Arroz"))
+    assert (arroz["antes"], arroz["depois"]) == (agora, 250)
+    assert "Jantar" not in [m["nome"] for m in card["mudancas"]]
+
+
+@pytest.fixture
+def acima_da_meta(db):
+    dados = cardapio()
+    dados["modelos"][1]["refeicoes"][1]["itens"][0]["gramas"] = 450
+    dados["modelos"][1]["refeicoes"].append(
+        {"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 100}]}
+    )
+    gravar(db, 1, CardapioIn.model_validate(dados), 1)
+
+
+def test_cardapio_acima_da_meta_redistribuir_nao_corta(db, aluno, acima_da_meta):
+    antes = hoje(aluno)
+    assert antes["kcal"] > 2692
+    pular(aluno, 3, "Lanche")
+    ajustar(db)
+    assert gramas(hoje(aluno), "Almoço", ARROZ) > gramas(antes, "Almoço", ARROZ)
+
+
+def test_cardapio_acima_da_meta_troca_de_mesmas_kcal_nao_mexe_no_resto(db, acima_da_meta):
+    assert planejar(db, 1, HOJE, PIZZA.model_copy(update={"kcal": 830}), "Jantar")[0]["mudancas"] == []
+
+
+def test_dia_baixo_da_semana_o_minimo_e_sobre_a_porcao_do_cardapio(db, aluno):
+    assert aluno.put("/api/semana", json={"extras": [{"dia": 5, "kcal": 2000}]}).status_code == 200
+    ajustar(db, PIZZA.model_copy(update={"kcal": 2000}))
+    assert gramas(hoje(aluno), "Almoço", ARROZ) >= 250 * 0.4 - 2.5
+
+
+def test_total_do_dia_nao_conta_a_pulada_e_bate_com_o_card(db, aluno):
+    pular(aluno, 0, "Café")
+    card = ajustar(db)
+    assert abs(hoje(aluno)["kcal"] - card["total"]) <= 2
+
+
+def test_dois_lanches_troca_o_que_nao_foi_pulado(db, aluno):
+    lanche = {"nome": "Lanche", "itens": [{"alimento_id": 182, "gramas": 120}]}
+    dados = cardapio()
+    dados["modelos"][1]["refeicoes"] += [lanche, lanche]
+    gravar(db, 1, CardapioIn.model_validate(dados), 1)
+    pular(aluno, 3, "Lanche")
+    ajustar(db, PIZZA, "Lanche")
+    assert [r["nome"] for r in hoje(aluno)["refeicoes"]][3:] == ["Lanche", "Pizza, 2 fatias"]

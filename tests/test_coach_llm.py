@@ -303,10 +303,10 @@ def test_pizza_hoje_ajusta_so_o_dia(com_cardapio):
     if corpo["pendente"] is None:
         corpo = falar(c, "é além do jantar, pode propor", thread=corpo["thread_id"])
     assert corpo["pendente"]["ferramenta"] == "propor_ajuste_do_dia"
-    assert 400 <= corpo["pendente"]["args"]["evento"]["kcal"] <= 800
+    assert 400 <= corpo["pendente"]["args"]["eventos"][0]["kcal"] <= 800
     c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
     hoje = c.get("/api/cardapio/hoje").json()["hoje"]
-    assert hoje["ajuste"]["evento"] and hoje["refeicoes"][-1]["evento"]
+    assert hoje["ajuste"]["eventos"] and hoje["refeicoes"][-1]["evento"]
 
 
 def test_pulei_o_cafe_redistribui(com_cardapio):
@@ -316,4 +316,4 @@ def test_pulei_o_cafe_redistribui(com_cardapio):
     assert c.put("/api/cardapio/hoje/pulada", json=corpo_pular).status_code == 200
     corpo = falar(c, "Pulei Café hoje. Redistribua no que falta do dia.")
     assert corpo["pendente"]["ferramenta"] == "propor_ajuste_do_dia"
-    assert corpo["pendente"]["args"]["evento"] is None and corpo["pendente"]["args"]["mudancas"]
+    assert corpo["pendente"]["args"]["eventos"] == [] and corpo["pendente"]["args"]["mudancas"]
