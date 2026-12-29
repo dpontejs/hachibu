@@ -14,7 +14,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field, ValidationError
 
-from hachibu.cardapio import CardapioIn, DiaAlto, SemanaIn
+from hachibu.cardapio import CardapioIn, DiaAlto, Evento, SemanaIn
 from hachibu.coach import ferramentas as f
 from hachibu.coach.foto import NaoEPrato, analisar_foto, casar_com_taco, ler_rotulo, transcrever_documento
 from hachibu.coach.skills import criar_tool_carregar_skill
@@ -192,7 +192,8 @@ def criar_tools(
     @tool
     def saldo_do_dia() -> str:
         """Metas, quanto o aluno já consumiu hoje, quanto falta, água, as refeições do dia e, em puladas, as
-        do cardápio que ele avisou que não vai fazer hoje."""
+        do cardápio que ele avisou que não vai fazer hoje. Se ajuste_do_dia não for vazio, são essas as
+        porções de hoje, e não as de ler_cardapio."""
         return rodar(f.saldo_do_dia, agora(), fuso=fuso)
 
     @tool
@@ -662,6 +663,37 @@ def criar_tools(
         return aplicado(f.aplicar_semana, dados, decisao["visto"]["dias"], agora(), fuso)
 
     @tool
+    def propor_ajuste_do_dia(
+        justificativa: str, evento: Evento | None = None, no_lugar_de: str | None = None
+    ) -> str:
+        """Ajusta SÓ HOJE o que falta comer do cardápio. evento: algo fora do cardápio que o aluno vai comer
+        hoje e ainda não registrou (ex.: "Pizza, 2 fatias"), com kcal e macros estimados por você; se forem
+        várias coisas, some tudo num evento só. no_lugar_de: o nome da refeição do cardápio que ele troca pelo
+        evento (vazio se vai comer além das refeições). Sem evento: redistribui no que falta hoje o que ele
+        pulou, ou desconta o que já registrou a mais. O sistema calcula as porções: não calcule você. O
+        cardápio, a meta e os outros dias não mudam. O aluno vê as porções e aprova antes de valer; se
+        `passa` vier maior que 0, avise que ele vai passar essas kcal da meta de hoje."""
+        db = connect(db_path)
+        try:
+            card = f.planejar_ajuste_do_dia(db, user_id, evento, no_lugar_de, agora(), fuso)
+        except f.ErroFerramenta as e:
+            return f"erro: {e}"
+        finally:
+            db.close()
+        passa = f" Passa {card['passa']} kcal da meta." if card["passa"] else ""
+        decisao = interrupt(
+            {
+                "ferramenta": "propor_ajuste_do_dia",
+                "args": {"justificativa": justificativa, **card},
+                "descricao": f"Ajuste de hoje: {evento.nome if evento else 'redistribuir o dia'}.{passa}",
+            }
+        )
+        if not decisao.get("aprovar"):
+            motivo = decisao.get("motivo") or "sem motivo informado"
+            return f"recusado pelo aluno, nada mudou. Motivo: {motivo}"
+        return aplicado(f.aplicar_ajuste_do_dia, evento, no_lugar_de, decisao["visto"], agora(), fuso)
+
+    @tool
     def ler_lista_compras() -> str:
         """Lista de compras da semana, calculada do cardápio (cozido já convertido em cru, ovo em unidades),
         por categoria, com o que o aluno já marcou como comprado. Não muda nada."""
@@ -865,6 +897,7 @@ def criar_tools(
         propor_treino_do_dia,
         ler_cardapio,
         propor_semana,
+        propor_ajuste_do_dia,
         ler_lista_compras,
         propor_cardapio,
         importar_cardapio,

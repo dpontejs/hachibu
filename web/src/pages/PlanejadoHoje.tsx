@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router";
 import { api, mensagemDeErro, type PlanejadoHoje as Planejado, type RefeicaoPlanejada } from "../api";
-import { EVENTO_CARDAPIO } from "../coach/abrir";
+import { abrirCoachCom, EVENTO_CARDAPIO } from "../coach/abrir";
 import EscolhaOpcao from "../components/EscolhaOpcao";
 import { decimal, gramasValidas } from "../formato";
 
@@ -17,8 +18,9 @@ export default function PlanejadoHoje({
   registradas: string;
   aoRegistrar: () => Promise<void>;
 }) {
+  const navegar = useNavigate();
   const [plano, setPlano] = useState<Planejado | null>(null);
-  const [pulando, setPulando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -49,7 +51,8 @@ export default function PlanejadoHoje({
   if (!plano) return null;
   const feitas = plano.refeicoes.filter((r) => r.feita).length;
   const indice = plano.refeicoes.findIndex((r) => !r.feita && !r.pulada);
-  const puladas = plano.refeicoes.filter((r) => r.pulada).length;
+  const nomesPuladas = plano.refeicoes.filter((r) => r.pulada).map((r) => r.nome);
+  const puladas = nomesPuladas.length;
   const proxima = indice >= 0 ? plano.refeicoes[indice] : null;
 
   // Registrou: a refeição sai da vez na hora, antes de o servidor confirmar (senão o mesmo "comi isso"
@@ -60,19 +63,23 @@ export default function PlanejadoHoje({
     void aoRegistrar();
   }
 
-  async function pular(i: number, pulada: boolean) {
-    if (pulando) return;
-    setPulando(true);
+  const pular = (i: number, pulada: boolean) =>
+    mudar(() => api.pularRefeicao(plano!.data, i, plano!.refeicoes[i].nome, pulada));
+  const desfazerAjuste = () => mudar(() => api.desfazerAjusteDoDia(plano!.data));
+
+  async function mudar(pedir: () => Promise<{ hoje: Planejado | null }>) {
+    if (ocupado) return;
+    setOcupado(true);
     setErro(null);
     try {
-      const { hoje } = await api.pularRefeicao(plano!.data, i, plano!.refeicoes[i].nome, pulada);
+      const { hoje } = await pedir();
       pedido.current++;
       setPlano(hoje);
     } catch (e) {
       setErro(mensagemDeErro(e));
       carregar(); // se o cardápio mudou em outro lugar, a tela passa a mostrar o de agora
     } finally {
-      setPulando(false);
+      setOcupado(false);
       titulo.current?.focus(); // o botão tocado some da tela, ou perdeu o foco ao desabilitar
     }
   }
@@ -91,14 +98,34 @@ export default function PlanejadoHoje({
         {feitas} de {plano.refeicoes.length} refeições do plano registradas
         {puladas > 0 && ` · ${puladas} ${puladas === 1 ? "pulada" : "puladas"}`}
       </p>
+      {plano.ajuste && !editando && (
+        <div className="planejado__ajuste">
+          <span>
+            Porções ajustadas para hoje
+            {plano.ajuste.evento && `: ${plano.ajuste.evento}`}
+            {plano.ajuste.no_lugar_de && ` no lugar de ${plano.ajuste.no_lugar_de}`}
+          </span>
+          <button type="button" className="botao-fantasma" disabled={ocupado} onClick={() => void desfazerAjuste()}>
+            Voltar ao normal
+          </button>
+        </div>
+      )}
+      {plano.ajuste_caiu && !editando && (
+        <div className="planejado__ajuste">
+          <span>O cardápio mudou, e o ajuste de hoje deixou de valer. Peça outro ao coach se precisar.</span>
+          <button type="button" className="botao-fantasma" disabled={ocupado} onClick={() => void desfazerAjuste()}>
+            Entendi
+          </button>
+        </div>
+      )}
       {proxima ? (
         // A chave muda se o cardápio mudar a refeição: o editor recomeça com os itens novos.
         <Proxima
-          key={`${indice}:${proxima.nome}:${JSON.stringify(proxima.opcoes ?? proxima.itens)}`}
+          key={`${indice}:${proxima.nome}:${JSON.stringify(proxima.evento ?? proxima.opcoes ?? proxima.itens)}`}
           refeicao={proxima}
           aoRegistrar={registrada}
           aoPular={() => void pular(indice, true)}
-          pulando={pulando}
+          ocupado={ocupado}
           aoEditar={setEditando}
         />
       ) : puladas > 0 ? (
@@ -123,7 +150,7 @@ export default function PlanejadoHoje({
                     type="button"
                     className="botao-fantasma"
                     aria-label={`Desfazer: ${r.nome}`}
-                    disabled={pulando}
+                    disabled={ocupado}
                     onClick={() => void pular(i, false)}
                   >
                     Desfazer
@@ -132,6 +159,20 @@ export default function PlanejadoHoje({
               ),
           )}
         </ul>
+      )}
+      {puladas > 0 && proxima && !editando && (
+        <button
+          type="button"
+          className="botao-fantasma planejado__redistribuir"
+          onClick={() =>
+            abrirCoachCom(
+              `Pulei ${new Intl.ListFormat("pt-BR").format(nomesPuladas)} hoje. Redistribua no que falta do dia.`,
+              navegar,
+            )
+          }
+        >
+          Redistribuir com o coach
+        </button>
       )}
     </section>
   );
@@ -147,13 +188,13 @@ function Proxima({
   refeicao,
   aoRegistrar,
   aoPular,
-  pulando,
+  ocupado,
   aoEditar,
 }: {
   refeicao: RefeicaoPlanejada;
   aoRegistrar: () => void;
   aoPular: () => void;
-  pulando: boolean;
+  ocupado: boolean;
   aoEditar: (editando: boolean) => void;
 }) {
   const ajuda = useId();
@@ -178,6 +219,20 @@ function Proxima({
     setErro(null);
   };
   const validos = linhas !== null && linhas.length > 0 && linhas.every((l) => gramasValidas(l.gramas) !== null);
+
+  // Fora do cardápio não há itens nem gramas: registra os valores estimados, que dá para corrigir na lista.
+  async function registrarEvento(evento: NonNullable<RefeicaoPlanejada["evento"]>) {
+    if (salvando) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      await api.addRefeicao({ nome: refeicao.nome, ...evento });
+      aoRegistrar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+      setSalvando(false);
+    }
+  }
 
   async function registrar(ev: FormEvent) {
     ev.preventDefault();
@@ -214,6 +269,7 @@ function Proxima({
               refeicao={refeicao.nome}
             />
           )}
+          {refeicao.evento && <p className="mudo">Fora do cardápio, com valores estimados.</p>}
           <ul className="planejado__itens">
             {atual.itens.map((i, k) => (
               <li key={k}>
@@ -222,7 +278,12 @@ function Proxima({
             ))}
           </ul>
           <div className="planejado__acoes">
-            <button type="button" className="botao" onClick={abrir} disabled={pulando}>
+            <button
+              type="button"
+              className="botao"
+              onClick={() => (refeicao.evento ? void registrarEvento(refeicao.evento) : abrir())}
+              disabled={ocupado || salvando}
+            >
               COMI ISSO
             </button>
             <button
@@ -230,11 +291,16 @@ function Proxima({
               className="botao-fantasma"
               aria-label={`Pular ${refeicao.nome}`}
               onClick={aoPular}
-              disabled={pulando}
+              disabled={ocupado || salvando}
             >
               Pular
             </button>
           </div>
+          {erro && (
+            <p className="aviso" role="alert">
+              {erro}
+            </p>
+          )}
         </>
       ) : (
         <form onSubmit={registrar} className="planejado__edicao" aria-label={`Registrar ${refeicao.nome}`}>

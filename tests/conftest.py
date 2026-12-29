@@ -36,6 +36,7 @@ MIGRACOES = [
     "029_exercicios_proprios.sql",
     "030_ciclo.sql",
     "031_refeicoes_puladas.sql",
+    "032_dias_ajustados.sql",
 ]
 
 CONVITE = "convite-teste"

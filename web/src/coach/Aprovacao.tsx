@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import {
   api,
+  type AjusteDoDia,
   type ArgsAjusteMetas,
   type ExercicioProprioIn,
   type Metas,
@@ -225,6 +226,49 @@ function numero(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+/** O que entra fora do cardápio, as porções que mudam hoje e se o dia passa da meta. */
+function PorcoesDeHoje({ ajuste }: { ajuste: AjusteDoDia }) {
+  const { evento, no_lugar_de: lugar, mudancas, meta, total, passa } = ajuste;
+  return (
+    <div className="aprovacao__semana">
+      {evento && (
+        <p>
+          <strong>{evento.nome}</strong>: cerca de {milhar(Math.round(evento.kcal))} kcal (estimativa),{" "}
+          {lugar ? `no lugar de ${lugar}` : "além das refeições"}.
+        </p>
+      )}
+      {mudancas.map((m, i) => (
+        <section key={i} className="aprovacao__dia">
+          <h4>
+            {m.nome}{" "}
+            <span className="vt mudo">
+              {milhar(m.kcal_antes)} → {milhar(m.kcal_depois)} kcal
+            </span>
+          </h4>
+          <ul>
+            {m.itens.map((item, j) => (
+              <li key={j}>
+                {item.nome}: {milhar(item.antes)} → {milhar(item.depois)} g
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {mudancas.length === 0 && <p>As outras refeições de hoje ficam como estão.</p>}
+      {passa > 0 ? (
+        <p className="aviso">
+          Você vai passar cerca de {milhar(passa)} kcal da meta de hoje ({milhar(total)} de {milhar(meta)}).
+        </p>
+      ) : (
+        <p className="mudo aprovacao__meta">
+          O dia fica em {milhar(total)} de {milhar(meta)} kcal.
+        </p>
+      )}
+      <p className="mudo aprovacao__meta">Só hoje. O cardápio e os outros dias não mudam.</p>
+    </div>
+  );
+}
+
 /**
  * Card de aprovação de uma ação que o coach quer fazer (ajustar a meta, propor o plano de treino).
  * Nada muda no plano até o aluno tocar em Aprovar.
@@ -255,6 +299,8 @@ export default function Aprovacao({
     ? pendente.args.avisos.filter((a): a is string => typeof a === "string")
     : [];
   const semanaAjustada = pendente.ferramenta === "propor_semana";
+  const ajusteDoDia =
+    pendente.ferramenta === "propor_ajuste_do_dia" ? (pendente.args as unknown as AjusteDoDia) : null;
   const treinoDoDia = pendente.ferramenta === "propor_treino_do_dia";
   const ciclo = pendente.ferramenta === "propor_ciclo";
   const exercicios =
@@ -325,6 +371,8 @@ export default function Aprovacao({
                       ? Array.isArray(pendente.args.dias) && pendente.args.dias.some((d) => d.delta > 0)
                         ? "DIAS EM QUE VOCÊ VAI COMER MAIS"
                         : "SEMANA VOLTA AO NORMAL"
+                    : ajusteDoDia
+                      ? "AJUSTE DE HOJE"
                     : ciclo
                       ? "CICLO DE TREINO"
                     : exercicios
@@ -410,6 +458,8 @@ export default function Aprovacao({
         <Semana dias={semana} />
       ) : semanaAjustada && Array.isArray(args.dias) ? (
         <DiasDaSemana semana={args as unknown as Pick<SemanaAjuste, "dias" | "saldo">} />
+      ) : ajusteDoDia ? (
+        <PorcoesDeHoje ajuste={ajusteDoDia} />
       ) : exercicios ? (
         <ul className="aprovacao__mudancas" aria-label="Exercícios">
           {exercicios.map((e) => (

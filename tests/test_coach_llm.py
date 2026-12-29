@@ -283,3 +283,37 @@ def test_coach_continua_um_cardapio_comecado_a_mao(c):
     c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
     refeicoes = c.get("/api/cardapio").json()["cardapio"]["modelos"][0]["refeicoes"]
     assert [r["nome"] for r in refeicoes][0] == "Café" and len(refeicoes) == 2
+
+
+@pytest.fixture
+def com_cardapio(c):
+    from hachibu.cardapio import CardapioIn, gravar
+    from hachibu.db import connect
+    from tests.test_cardapio import cardapio
+
+    db = connect(c.app.state.settings.db_path)
+    gravar(db, 1, CardapioIn.model_validate(cardapio()), None)
+    db.close()
+    return c
+
+
+def test_pizza_hoje_ajusta_so_o_dia(com_cardapio):
+    c = com_cardapio
+    corpo = falar(c, "hoje à noite vou comer 2 fatias de pizza, ajusta o resto da minha dieta de hoje")
+    if corpo["pendente"] is None:
+        corpo = falar(c, "é além do jantar, pode propor", thread=corpo["thread_id"])
+    assert corpo["pendente"]["ferramenta"] == "propor_ajuste_do_dia"
+    assert 400 <= corpo["pendente"]["args"]["evento"]["kcal"] <= 800
+    c.post(f"/api/coach/{corpo['thread_id']}/decisao", json={"aprovar": True})
+    hoje = c.get("/api/cardapio/hoje").json()["hoje"]
+    assert hoje["ajuste"]["evento"] and hoje["refeicoes"][-1]["evento"]
+
+
+def test_pulei_o_cafe_redistribui(com_cardapio):
+    c = com_cardapio
+    data = c.get("/api/cardapio/hoje").json()["hoje"]["data"]
+    corpo_pular = {"data": data, "indice": 0, "nome": "Café", "pulada": True}
+    assert c.put("/api/cardapio/hoje/pulada", json=corpo_pular).status_code == 200
+    corpo = falar(c, "Pulei Café hoje. Redistribua no que falta do dia.")
+    assert corpo["pendente"]["ferramenta"] == "propor_ajuste_do_dia"
+    assert corpo["pendente"]["args"]["evento"] is None and corpo["pendente"]["args"]["mudancas"]

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { PlanejadoHoje as Planejado } from "../api";
 import { EVENTO_CARDAPIO } from "../coach/abrir";
@@ -16,25 +16,28 @@ const HOJE = {
 
 const PLANEJADO: Planejado = {
   data: "2026-12-01",
+  ajuste: null,
+  ajuste_caiu: false,
   dia: "terça",
   modelo: "B",
   kcal: 2513,
   proteina_g: 177,
   refeicoes: [
-    { nome: "Café", kcal: 800, proteina_g: 31, feita: true, pulada: false, itens: [{ alimento_id: 53, nome: "Pão, trigo, francês", gramas: 100 }] },
+    { nome: "Café", kcal: 800, proteina_g: 31, feita: true, pulada: false, evento: null, itens: [{ alimento_id: 53, nome: "Pão, trigo, francês", gramas: 100 }] },
     {
       nome: "Almoço",
       kcal: 880,
       proteina_g: 80,
       feita: false,
       pulada: false,
+      evento: null,
       itens: [
         { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 250 },
         { alimento_id: 561, nome: "Feijão, carioca, cozido", gramas: 200 },
         { alimento_id: 410, nome: "Frango, peito, sem pele, grelhado", gramas: 200 },
       ],
     },
-    { nome: "Jantar", kcal: 833, proteina_g: 66, feita: false, pulada: false, itens: [{ alimento_id: 377, nome: "Carne, bovina, patinho, sem gordura, grelhado", gramas: 150 }] },
+    { nome: "Jantar", kcal: 833, proteina_g: 66, feita: false, pulada: false, evento: null, itens: [{ alimento_id: 377, nome: "Carne, bovina, patinho, sem gordura, grelhado", gramas: 150 }] },
   ],
 };
 
@@ -63,6 +66,7 @@ function servidor(
       const method = init?.method ?? "GET";
       chamadas.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (u === "/api/cardapio/hoje") return planejadoGet();
+      if (u.startsWith("/api/cardapio/hoje/ajuste")) return json({ hoje: PLANEJADO });
       if (u === "/api/cardapio/hoje/pulada") return pulada(JSON.parse(String(init!.body)));
       if (u === "/api/refeicoes" && method === "POST") {
         const r = post();
@@ -77,6 +81,11 @@ function servidor(
     }),
   );
   return chamadas;
+}
+
+function Local() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="local">{decodeURIComponent(pathname + search)}</p>;
 }
 
 function renderHoje() {
@@ -163,6 +172,7 @@ describe("Planejado hoje", () => {
           proteina_g: 10,
           feita: false,
           pulada: false,
+          evento: null,
           itens: [
             { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 100 },
             { alimento_id: 3, nome: "Arroz, tipo 1, cozido", gramas: 50 },
@@ -203,6 +213,7 @@ describe("Planejado hoje", () => {
       proteina_g: 31,
       feita: false,
       pulada: false,
+      evento: null,
       itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }],
       opcoes: [
         { nome: "Opção 1", kcal: 353, proteina_g: 31, itens: [{ alimento_id: 182, nome: "Banana, prata, crua", gramas: 80 }] },
@@ -331,6 +342,73 @@ describe("Planejado hoje", () => {
     expect(bloco).toHaveTextContent("Não falta nenhuma refeição do plano de hoje.");
     expect(bloco).not.toHaveTextContent(/foram registradas/i);
     expect(within(bloco).getAllByRole("button", { name: /desfazer/i })).toHaveLength(2);
+  });
+
+  const PIZZA = {
+    nome: "Pizza, 2 fatias",
+    kcal: 600,
+    proteina_g: 24,
+    feita: false,
+    pulada: false,
+    evento: { kcal: 600, proteina_g: 24, carbo_g: 66, gordura_g: 26 },
+    itens: [],
+  };
+
+  it("evento combinado com o coach: registra os valores estimados num toque", async () => {
+    const chamadas = servidor({
+      ...PLANEJADO,
+      ajuste: { evento: PIZZA.nome, no_lugar_de: "Jantar" },
+      refeicoes: [PIZZA],
+    });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    expect(bloco).toHaveTextContent("Porções ajustadas para hoje: Pizza, 2 fatias no lugar de Jantar");
+    expect(bloco).toHaveTextContent(/valores estimados/i);
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    await waitFor(() => expect(chamadas.some((c) => c.method === "POST")).toBe(true));
+    expect(chamadas.find((c) => c.method === "POST")!.body).toEqual({ nome: "Pizza, 2 fatias", ...PIZZA.evento });
+  });
+
+  it("falha ao registrar o evento avisa e deixa tentar de novo", async () => {
+    servidor({ ...PLANEJADO, refeicoes: [PIZZA] }, () => json({ detail: "falhou" }, 500));
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /comi isso/i }));
+    expect(await within(bloco).findByRole("alert")).toBeInTheDocument();
+    expect(within(bloco).getByRole("button", { name: /comi isso/i })).toBeEnabled();
+  });
+
+  it("voltar ao normal desfaz o ajuste do dia que a tela mostra", async () => {
+    const chamadas = servidor({ ...PLANEJADO, ajuste: { evento: null, no_lugar_de: null } });
+    const user = userEvent.setup();
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /voltar ao normal/i }));
+    await waitFor(() => expect(bloco).not.toHaveTextContent(/porções ajustadas/i));
+    expect(chamadas.find((c) => c.method === "DELETE")!.url).toBe("/api/cardapio/hoje/ajuste?data=2026-12-01");
+  });
+
+  it("cardápio mudou depois do ajuste: diz que ele deixou de valer", async () => {
+    servidor({ ...PLANEJADO, ajuste_caiu: true });
+    renderHoje();
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    expect(bloco).toHaveTextContent(/o ajuste de hoje deixou de valer/i);
+  });
+
+  it("depois de pular, oferece redistribuir e leva a mensagem pronta para o coach", async () => {
+    servidor({ ...PLANEJADO, refeicoes: PLANEJADO.refeicoes.map((r, i) => ({ ...r, pulada: i === 1 })) });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Hoje />
+        <Local />
+      </MemoryRouter>,
+    );
+    const bloco = await screen.findByRole("region", { name: /planejado hoje/i });
+    await user.click(within(bloco).getByRole("button", { name: /redistribuir com o coach/i }));
+    expect(screen.getByTestId("local")).toHaveTextContent("/coach?msg=Pulei Almoço hoje.");
   });
 
   it("sem cardápio, o bloco não aparece", async () => {

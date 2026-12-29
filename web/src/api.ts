@@ -564,13 +564,34 @@ export interface RefeicaoPlanejada {
   feita: boolean;
   /** O aluno avisou que não vai fazer esta refeição hoje. */
   pulada: boolean;
+  /** Fora do cardápio (ex.: pizza), combinado com o coach: só valores estimados, sem itens. */
+  evento: { kcal: number; proteina_g: number; carbo_g: number; gordura_g: number } | null;
   itens: { alimento_id: number; nome: string; gramas: number }[];
   /** A padrão (a primeira) e as alternativas da dieta, para o aluno escolher a que comeu. */
   opcoes?: { nome: string; kcal: number; proteina_g: number; itens: { alimento_id: number; nome: string; gramas: number }[] }[];
 }
 
+/** O que o card "Ajuste de hoje" do coach mostra. */
+export interface AjusteDoDia {
+  evento: { nome: string; kcal: number } | null;
+  no_lugar_de: string | null;
+  mudancas: {
+    nome: string;
+    kcal_antes: number;
+    kcal_depois: number;
+    itens: { nome: string; antes: number; depois: number }[];
+  }[];
+  meta: number;
+  total: number;
+  passa: number;
+}
+
 /** O dia-modelo do cardápio para hoje (data local do app). */
 export interface PlanejadoHoje {
+  /** As porções de hoje foram ajustadas com o coach. */
+  ajuste: { evento: string | null; no_lugar_de: string | null } | null;
+  /** Havia um ajuste, mas o cardápio mudou depois e ele deixou de valer. */
+  ajuste_caiu: boolean;
   data: string;
   dia: string;
   modelo: string;
@@ -1093,6 +1114,8 @@ export const api = {
   planejadoHoje: () => request<{ hoje: PlanejadoHoje | null }>("GET", "/cardapio/hoje"),
   pularRefeicao: (data: string, indice: number, nome: string, pulada: boolean) =>
     request<{ hoje: PlanejadoHoje | null }>("PUT", "/cardapio/hoje/pulada", { data, indice, nome, pulada }),
+  desfazerAjusteDoDia: (data: string) =>
+    request<{ hoje: PlanejadoHoje | null }>("DELETE", `/cardapio/hoje/ajuste?data=${data}`),
   compras: () => request<{ lista: ListaCompras | null }>("GET", "/compras"),
   marcarCompra: (alimentoId: number, comprado: boolean) =>
     request<{ alimento_id: number; comprado: boolean }>("PUT", `/compras/${alimentoId}`, { comprado }),
